@@ -19,7 +19,7 @@ Gamma keeps a PDF and your notes on it side by side. Highlight a passage and it 
 On a Mac, press Cmd wherever this page says Ctrl.
 
 > [!tip] Rather be shown?
-> Account menu → **Tours** → *Your first paper* walks you through it in two minutes. Every tour can be replayed from there.
+> Press **F1**, or **Help** in the account menu: under *Start here*, **Your first paper** → **Take the tour** walks you through it in two minutes.
 
 ## Practice on this PDF
 

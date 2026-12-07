@@ -4,7 +4,7 @@ import React from "react";
 import { API, apiJson } from "../shared/lib/utils";
 import { t } from "../shared/i18n/i18n.js";
 import { ExternalLinkIcon } from "../shared/ui/Icons";
-import { Field, SubDialog } from "./SettingsKit";
+import { Field, SubDialog } from "./DialogKit";
 import { CLAUDE_ACCOUNT, claudeAccountVisible, claudeSignInAttempt } from "./claudeAccount.js";
 
 const base = `${API}/ai/${CLAUDE_ACCOUNT}`;
@@ -125,7 +125,7 @@ export function ClaudeAccountDialog({ connected, onChanged, onClose, onBack }) {
         </> : connected ? <>
           <p role="status">{t("Claude Code connected.")}</p>
           <div className="reportModalBtns settingsAlignStart">
-            <button className="uiBtn" disabled={busy} title={t("Send a tiny AI request through this credential to check it still works")}
+            <button className="uiBtn" disabled={busy} title={t("Send a tiny AI request through this connection to check it still works")}
               onClick={() => act("test")}>{t("Test")}</button>
             <button className="uiBtn" disabled={busy} onClick={() => act("start")}>{t("Reconnect")}</button>
             <button className="uiBtn danger" disabled={busy} onClick={() => {

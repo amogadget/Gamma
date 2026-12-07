@@ -1,103 +1,25 @@
-/* Settings dialog: layout for the two-column modal and the pane primitives
-   (Section / Row / Stat / Card / accordion) that every pane is built from.
-   Controls themselves are the shared ones — uiBtn, aiKeyInput, switch. */
+/* The Settings kit, in the startup CSS: the pane primitives (Section, Row,
+   Empty, Segmented, SubDialog, PersonRow, the pickers) that every pane is
+   built from and that dialogs and popovers outside the Settings dialog
+   draw too. The dialog's own shell, pane head, tiles, accordion and
+   colour editor are settingsDialog.css's, lazy with the dialog. Controls
+   themselves are the shared ones — uiBtn, aiKeyInput, switch.
+   Every padding, margin, gap and inset is a token (--space-*, the grid's
+   --layout-*) or a calc() of them: docs/dev/ui-design.md "Grid and
+   alignment", which the kit below is the reference composition of. */
 
-/* --- shell: category rail on the left, one pane on the right --- */
-.settingsModal {
-  position: relative;
-  display: flex;
-  border-radius: var(--radius-lg);
-  width: min(calc(1000px * var(--ui-scale, 1)), calc(100vw - 32px));
-  height: min(800px, calc(100dvh - 48px));
-  overflow: hidden;
-  box-shadow: var(--shadow-3);
-}
-.settingsSidebar {
-  flex: 0 0 calc(224px * var(--ui-scale, 1)); /* "Language & translation" on one line */
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  padding: 14px 8px;
-  overflow-y: auto;
-  background: var(--bg-page); /* chrome, around the pane's content surface */
-  border-right: 1px solid var(--border);
-}
-/* Rail group caption — same small-caps voice as the section rules in a pane. */
-.settingsNavGroup {
-  font-size: var(--fs-xs);
-  font-weight: 600;
-  letter-spacing: normal;
-  text-transform: none;
-  color: var(--text-dim);
-  padding: 11px 10px 3px;
-}
-.settingsNavGroup:first-of-type { padding-top: 2px; }
-.settingsNavBtn {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  background: none;
-  border: none;
-  text-align: left;
-  font-size: var(--fs-md);
-  color: var(--text-secondary);
-  padding: 5px 12px;
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-}
-.settingsNavBtn svg { flex-shrink: 0; color: var(--text-muted); }
-.settingsNavBtn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.settingsNavBtn.active { background: var(--bg-active); color: var(--text-primary); font-weight: 600; }
-.settingsNavBtn.active svg { color: var(--accent); }
-.settingsPane {
-  flex: 1;
-  min-width: 0;
-  overflow-y: auto;
-  padding: 24px 30px 32px;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-
-/* --- pane header: one icon, one title, one line of context --- */
-.setHead {
-  display: flex;
-  align-items: center;
-  gap: 11px;
-  padding: 0 34px 10px 0; /* room for the close button */
-  margin-bottom: 2px;
-  border-bottom: 1px solid var(--border-subtle);
-}
-.setHeadIcon {
-  width: 34px; height: 34px; flex-shrink: 0;
-  display: inline-flex; align-items: center; justify-content: center;
-  border-radius: var(--radius-lg);
-  background: var(--accent-bg);
-  color: var(--accent);
-}
-.settingsPaneTitle { font-size: var(--fs-body); font-weight: 600; color: var(--text-primary); }
-/* PaneHead's breadcrumbs (a page one level down) and its right-hand action. */
-.setHead .setCrumb { font-weight: 500; color: var(--text-muted); padding: 0; }
-.setHead .setCrumb:hover { color: var(--accent); }
-.setHead .crumbSep { margin: 0 6px; font-weight: 400; }
-.setHeadAction { margin-left: auto; flex-shrink: 0; display: inline-flex; gap: 6px; }
-.settingsPaneHint { font-size: var(--fs-xs); color: var(--text-muted); line-height: 1.45; }
+/* A pane's or a form's line of note (FormNotice, a dialog's hint). */
+.settingsPaneHint { font-size: var(--fs-xs); color: var(--text-hint); line-height: 1.45; }
 
 /* --- section rule: small-caps label, hairline, optional action button --- */
 .setSection {
   display: flex;
   align-items: center;
-  gap: 10px;
-  margin: 15px 0 3px;
+  gap: var(--space-4);
+  margin: var(--space-6) 0 var(--space-1);
 }
-.setSectionLabel {
-  font-size: var(--fs-xs);
-  font-weight: 600;
-  letter-spacing: normal;
-  text-transform: none;
-  color: var(--text-dim);
-  flex-shrink: 0;
-}
+/* An h3, in the shared label style (app.css). */
+.setSectionLabel { margin: 0; flex-shrink: 0; }
 .setSectionRule { flex: 1; height: 1px; background: var(--border-subtle); }
 /* Section tone="danger": red label and rule, the rows in a red-edged box. */
 .setSection.danger .setSectionLabel { color: var(--danger); }
@@ -107,13 +29,182 @@
 /* A section a tour points at (Section's `guide`): header and rows in one box. */
 .setSectionGroup { display: flex; flex-direction: column; }
 
+/* A Section in the Settings dialog's panes (SectionLookContext "card"): its
+   header one line of --layout-label-line on the pane column's lines, its
+   label (an h3, the pane section title: 14/600) on S0, the card's edge,
+   its tag and actions ending on E0, 8 apart; --layout-label-gap above its card,
+   --layout-section-gap below the block before (a pane head's hairline:
+   the head gap). The card (role="group", named by the label) holds the
+   rows, a quiet fill and a hairline edge on the pane's column. What else
+   sits in a card starts on S1; a list's box (ScrollBox, a log) runs to its
+   edges, its own frame given up (scrollBox.css). A jump lands a header at
+   --layout-pane-top (under a PaneIndex: --set-landing, its bar's). */
+.setSection.card {
+  height: var(--layout-label-line);
+  flex-shrink: 0; /* a long pane's flex column would squeeze the line to its label */
+  margin: var(--layout-section-gap) 0 var(--layout-label-gap);
+  scroll-margin-top: var(--set-landing, var(--layout-pane-top));
+}
+:is(.setHead, .paneIndex) + :is(.setSection.card, .settingsPaneHint),
+:is(.setHead, .paneIndex) + .setSectionGroup > .setSection.card:first-child { margin-top: 0; }
+.setSection.card .setSectionLabel { flex: 1 1 auto; min-width: 0; font-size: var(--fs-md); line-height: var(--lh-label); }
+/* A section that folds (Section's `fold`): header and card in one column
+   whose gap, the label gap, Collapse folds with the card; its title the
+   button that folds it, the line's width, the chevron at its end, its hover
+   fill drawn a little outside the line so the title keeps S0. The button
+   takes the title's size through the control reset's 1em, scaled once. */
+.setFold { display: flex; flex-direction: column; flex-shrink: 0; min-width: 0; gap: var(--layout-label-gap); }
+.setFold > .setSection.card { margin-bottom: 0; }
+.setFoldBtn {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  min-height: var(--layout-label-line);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font-family: inherit;
+  font-weight: inherit;
+  line-height: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.setFoldBtn::before {
+  content: "";
+  position: absolute;
+  inset: 0 calc(-1 * var(--space-4));
+  z-index: -1;
+  border-radius: var(--radius-sm);
+  transition: background-color var(--dur-fast);
+}
+.setFoldBtn:hover:not(:disabled)::before { background: var(--bg-hover); }
+.setFoldBtn:disabled { cursor: default; opacity: 1; }
+.setFoldBtn > .turnChev { flex-shrink: 0; margin-inline-start: auto; color: var(--text-muted); }
+.setGroup {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  min-width: 0;
+  background: var(--bg-block);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+}
+.setGroup:empty { display: none; }
+.setGroup.danger { border-color: var(--danger-border); }
+/* Card rows. A card's rows, those of any list that reads as one card's
+   (`setRows`: a ScrollBox's content, a widget's own card of rows), a
+   ListMotion's in either, and the rows nested under one (`setSubRows`,
+   whose S1 is its parent's S2: icon on 48, words on 80): the icon's slot
+   on S1 (the card's 1 px edge inside the inset: --set-pad-x), the words
+   on S2, the control ending on E1; a setting row's height at least (a
+   nested row's, a `compact` list's), divided by hairlines from their text
+   (a ::before, so a row's own ::after stays free). A Collapse that
+   unfolds nested rows (Reading's Custom) is looked through. A media row
+   (PersonRow) has its 32 px mark on S1, its words on S2m. */
+:is(.setGroup, .setRows) { --set-pad-x: calc(var(--layout-inset) - 1px); }
+.setRow { --set-rule-at: calc(var(--layout-text) - 1px); --set-hit: calc(44px / var(--ui-scale, 1)); }
+.setRow.noIcon { --set-rule-at: var(--set-pad-x); }
+.aiProvRow { --set-rule-at: calc(var(--layout-text-media) - 1px); }
+:is(.setGroup, .setRows) > :is(.setRow, .aiProvRow),
+:is(.setGroup, .setRows) > :is(.listMotion, .setSubRows) > :is(.setRow, .aiProvRow),
+.setGroup > .collapse > .collapseBody > .setSubRows > .setRow {
+  --set-icon-col: var(--layout-icon);
+  position: relative;
+  min-height: var(--layout-row);
+  padding: var(--space-4) var(--set-pad-x);
+  column-gap: var(--layout-gutter);
+}
+:is(.setGroup, .setRows, .setGroup > .collapse > .collapseBody) > .setSubRows > .setRow { min-height: var(--layout-row-nested); }
+/* a compact row's block padding is half a setting row's, so one around a
+   small button (31) lands on its 40 as a line of text does */
+:is(.setGroup, .setRows).compact > :is(.setRow, .listMotion > .setRow) { min-height: var(--layout-row-compact); padding-block: var(--space-2); }
+:is(.setGroup, .setRows) > :is(.setRow, .aiProvRow, .setSubRows, .collapse) + :is(.setRow, .aiProvRow, .setEmpty)::before,
+:is(.setGroup, .setRows) > :is(.listMotion, .setSubRows) > :is(.setRow, .aiProvRow) + :is(.setRow, .aiProvRow)::before,
+.setGroup > .collapse > .collapseBody > .setSubRows > .setRow + .setRow::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  inset-inline: var(--set-rule-at) 0;
+  height: 1px;
+  background: var(--border-subtle);
+  pointer-events: none;
+}
+:is(.setGroup, .setRows) > .aiProvRow::after,
+:is(.setGroup, .setRows) > .listMotion > .aiProvRow::after { content: none; }
+/* its mark at the top of its words, as an icon with a hint is */
+:is(.setGroup, .setRows) .aiProvAvatar { width: var(--layout-media); height: var(--layout-media); align-self: start; }
+:is(.setGroup, .setRows) .aiProvActions { gap: var(--space-4); } /* a media row's buttons, 8 apart */
+/* A media card (Section density="media": connections, people): a setting
+   row among its media rows takes their lead, its glyph centred in the
+   mark's 32 px slot from S1, its words and hairline on S2m, so the card
+   keeps one text line. */
+.setGroup.media > :is(.setRow, .listMotion > .setRow) { --set-icon-col: var(--layout-media); --set-rule-at: calc(var(--layout-text-media) - 1px); }
+.setGroup.media > :is(.setRow, .listMotion > .setRow) > .setIcon { width: var(--layout-media); justify-content: center; }
+/* At any depth in a card (a widget's own rows too) a row under the pointer
+   takes the shared hover fill (.settingRow, .aiProvRow in app.css), as rows
+   did before cards, and its glyph a step brighter (below). The fill runs
+   edge to edge in the card: square, with the card's corners where the row
+   is the card's first or last (a nested last row starts indented, so only
+   its far corner is the card's), as a scroll box straight in a card takes
+   them for its rows. A widget that wants its rows otherwise says so in its
+   own stylesheet (Appearance's and Toolbars' rows have no fill). */
+.setGroup { --set-card-radius: calc(var(--radius-lg) - 1px); }
+:is(.setGroup, .setRows) :is(.settingRow, div.aiProvRow) { border-radius: 0; }
+.setGroup > :is(.settingRow, .aiProvRow, .scrollBox):first-child,
+.setGroup > .listMotion:first-child > :is(.settingRow, .aiProvRow):first-child {
+  border-start-start-radius: var(--set-card-radius);
+  border-start-end-radius: var(--set-card-radius);
+}
+.setGroup > :is(.settingRow, .aiProvRow, .scrollBox):last-child,
+.setGroup > .listMotion:last-child > :is(.settingRow, .aiProvRow):last-child {
+  border-end-start-radius: var(--set-card-radius);
+  border-end-end-radius: var(--set-card-radius);
+}
+.setGroup > .setSubRows:last-child > .settingRow:last-child,
+.setGroup > .collapse:last-child > .collapseBody > .setSubRows > .settingRow:last-child { border-end-end-radius: var(--set-card-radius); }
+:is(.setGroup, .setRows, .setGroup > .collapse > .collapseBody) > .setSubRows { gap: 0; padding-inline-start: calc(var(--layout-text) - var(--layout-inset)); }
+/* What else sits in a card starts on S1: a text block (a note, a caption,
+   a notice, a table) 12 above and below, a media block (`setMedia`: a
+   gallery, a chart, a preview) 16 all round. */
+.settingsPane .setGroup > :not(.setRow, .aiProvRow, .setSubRows, .setEmpty, .scrollBox, .listMotion, .reportOverlay) { margin: var(--layout-block-pad) var(--set-pad-x); } /* a row's dialog, drawn beside it, keeps the window's edges */
+.settingsPane .setGroup > .setMedia { margin: var(--set-pad-x); }
+/* A sub-group's caption inside a card (Appearance's "Color groups",
+   Integrations' groups): its words on S2, its box ending on E1 as any
+   block's in a card does, 16 above and 4 below, in the hint colour; after
+   a row, a hairline over it from S2 to the card's edge, as between rows,
+   and its 16 under that. */
+.settingsPane .setGroup > .setSubCaption { margin: var(--layout-inset) var(--set-pad-x) var(--layout-label-gap) calc(var(--layout-text) - 1px); font-size: var(--fs-xs); line-height: var(--lh-caption); font-weight: 600; color: var(--text-hint); }
+.settingsPane .setGroup > :is(.setRow, .aiProvRow, .setSubRows, .listMotion) + .setSubCaption { position: relative; margin-top: 0; padding-top: var(--layout-inset); }
+.settingsPane .setGroup > :is(.setRow, .aiProvRow, .setSubRows, .listMotion) + .setSubCaption::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  inset-inline: 0 calc(-1 * var(--set-pad-x));
+  height: 1px;
+  background: var(--border-subtle);
+  pointer-events: none;
+}
+/* Two columns (a list and its inspector, a timeline and its detail): the
+   aside --layout-aside wide, a gutter apart, their tops aligned; under a
+   40rem pane the aside goes below. */
+.setSplit { display: grid; grid-template-columns: minmax(0, 1fr) var(--layout-aside); gap: var(--layout-gutter); align-items: start; min-width: 0; }
+@container settings-pane (max-width: 40rem) { .setSplit { grid-template-columns: minmax(0, 1fr); } }
+/* A key and its value, in two columns (TimelinePanel's facts, a detail). */
+.setFacts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--space-4) var(--space-6); margin: 0; font-size: var(--fs-sm); line-height: var(--lh-label); }
+.setFacts > dt { color: var(--text-secondary); }
+.setFacts > dd { margin: 0; min-width: 0; color: var(--text-primary); overflow-wrap: anywhere; }
+
 /* Compact rows use the shared icon tiles and controls; explanations appear on hover. */
 .setRow {
   display: grid;
-  grid-template-columns: 28px minmax(0, 1fr) auto;
+  grid-template-columns: var(--set-icon-col, 28px) minmax(0, 1fr) var(--set-control-col, auto);
   align-items: center;
-  gap: 11px;
-  padding: 7px 8px;
+  gap: var(--space-5);
+  padding: var(--space-4);
   cursor: default; /* the control on the right is the click target, not the row */
 }
 .setIcon {
@@ -126,29 +217,80 @@
   transition: color var(--dur-fast), border-color var(--dur-fast);
 }
 .settingRow:hover .setIcon { color: var(--text-secondary); border-color: var(--border-hover); }
+/* In a card (above) the icon is a muted glyph at the start of its slot,
+   a step brighter under the pointer, on the label's line: a row with a hint
+   (Row's hasHint) holds its slot and words at its top, so the glyph stays
+   with its label however the row grows. The glyph follows the interface
+   size, as a control's does. */
+:is(.setGroup, .setRows) .setRow > .setIcon,
+.setGroup > .setAccList .setIcon,
+.settingsSearchResult > .setIcon { width: auto; height: var(--lh-label); justify-content: flex-start; background: none; border: 0; border-radius: 0; color: var(--text-muted); }
+:is(.setGroup, .setRows) .settingRow:hover > .setIcon { color: var(--text-secondary); }
+:is(.setGroup, .setRows) .setRow.hasHint > :is(.setIcon, .settingText) { align-self: start; }
+:is(.setHeadIcon, :is(.setGroup, .setRows) .setRow > .setIcon) > svg { width: var(--glyph-md); height: var(--glyph-md); }
 /* A row with no icon (a dialog's switch) gives up the icon's column rather
    than show an empty tile. Row marks it: a :has() over the row's children,
    such as :has(> .setIcon:empty), is checked again on every DOM change of
    any page, which cost a page of 400 text boxes ~50 ms a change. */
-.settingRow.setRow.noIcon { grid-template-columns: minmax(0, 1fr) auto; }
+.settingRow.setRow.noIcon { grid-template-columns: minmax(0, 1fr) var(--set-control-col, auto); }
 .settingRow.setRow.wide.noIcon > :last-child:not(.settingText) { grid-column: 1 / -1; }
 .settingsPane .settingRow { flex-shrink: 0; }
+/* Type roles in a Settings card and a SubDialog (docs/dev/ui-design.md
+   "Type"): a row's label 14/20 medium over its hint 12/16, nothing between
+   them (8 + 20 + 16 + 8: a setting row's 52); a compact list's item
+   regular. Elsewhere (the share popover, a page's rows) the shared
+   .settingLabel and .settingDesc stay as they are. */
+:where(.setGroup, .setRows, .subDialog) :is(.settingText, .aiProvMeta) { gap: 0; }
+:where(.setGroup, .setRows, .subDialog) :is(.settingLabel, .aiProvName) { font-size: var(--fs-md); line-height: var(--lh-label); font-weight: 500; }
+:where(.setGroup, .setRows, .subDialog) :is(.settingDesc, .aiProvDesc) { font-size: var(--fs-xs); line-height: var(--lh-caption); text-wrap: pretty; } /* no word alone on a last line */
+:where(.setGroup, .setRows, .subDialog) .aiProvDesc { color: var(--text-hint); }
+:where(.setGroup, .setRows).compact .settingLabel { font-weight: 400; }
+/* A frameless control at a row's end (a ghost link, "Language &
+   translation ›") is moved out by its padding and edge (its box keeps its
+   room), so what it draws ends on E1 with the framed controls above and
+   below it. */
+:where(.setGroup, .setRows) .setRow > .uiBtn.ghost:last-child { position: relative; inset-inline-end: calc(-1 * (var(--space-5) + 1px)); }
+/* A row's switch and its lone small button take a press 44 px square, their
+   look unchanged (--set-hit: 44 px on screen, through a control's zoom). */
+.setRow > .switch > input { inset: calc((100% - var(--set-hit)) / 2); width: auto; height: auto; }
+.setRow.btnRow > :last-child { position: relative; }
+.setRow.btnRow > :last-child::before { content: ""; position: absolute; inset: min(0px, calc((100% - var(--set-hit)) / 2)); }
 
 /* --- controls sitting in the right-hand cell of a row --- */
 /* Number box, alone or paired with a slider / Save button. */
-.setSlider { display: inline-flex; align-items: center; gap: 8px; flex-shrink: 0; }
-.setNum { width: 92px; flex: 0 0 auto; margin-bottom: 0; text-align: right; }
+.setSlider { display: inline-flex; align-items: center; gap: var(--space-4); flex-shrink: 0; }
+.setNum { width: 92px; flex: 0 0 auto; margin-bottom: 0; text-align: end; }
 .setRange { width: 108px; cursor: pointer; }
 
 /* Joined pill buttons (segmented choice). The buttons are .uiBtn, and
    .uiBtn.on (app.css) carries the selected look until the sliding frame
    (.slidePill, motion.css) is placed: then the frame draws the choice
-   over the buttons and slides to the next one chosen. */
-.segGroup { position: relative; display: inline-flex; flex-shrink: 0; }
-.segGroup .uiBtn { border-radius: 0; padding: 4px 10px; }
+   over the buttons and slides to the next one chosen.
+   It never wraps, which would break its joined buttons apart: on a line
+   too short for it, it scrolls sideways (Segmented marks it data-more,
+   useScrollEdges), its scrollbar hidden, the side with more fading out
+   and the chosen option kept in view; a focus ring is drawn inside its
+   button there, where the scroller would cut one outside. A caller with
+   more options than a narrow line holds picks a MenuSelect instead. */
+.segGroup { position: relative; display: inline-flex; flex-shrink: 0; max-width: 100%; }
+.segGroup[data-more] {
+  --fade-start: 0px;
+  --fade-end: 0px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 var(--fade-start), #000 calc(100% - var(--fade-end)), transparent);
+  mask-image: linear-gradient(to right, transparent, #000 var(--fade-start), #000 calc(100% - var(--fade-end)), transparent);
+}
+.segGroup[data-more]::-webkit-scrollbar { display: none; }
+.segGroup[data-more~="start"] { --fade-start: var(--space-6); }
+.segGroup[data-more~="end"] { --fade-end: var(--space-6); }
+.segGroup[data-more] > .uiBtn:focus-visible { outline-offset: -2px; }
+.segGroup .uiBtn { border-radius: 0; padding: var(--space-2) calc(var(--space-4) + var(--space-1)); }
 .segGroup .uiBtn:first-of-type { border-radius: var(--radius-md) 0 0 var(--radius-md); }
 .segGroup .uiBtn:last-child { border-radius: 0 var(--radius-md) var(--radius-md) 0; }
-.segGroup .uiBtn + .uiBtn { margin-left: -1px; }
+.segGroup .uiBtn + .uiBtn { margin-inline-start: -1px; }
 .segGroup .uiBtn.on { z-index: 1; }
 /* The frame lies over the labels, so its tint is see-through in every
    theme (a theme may pin --accent-bg-light to a solid colour). */
@@ -163,50 +305,36 @@
   border-color: var(--border);
 }
 
-/* Stepper: −/+ around a readout; the readout is a quiet button (click = reset). */
+/* Segmented's count after an option's label (a filter's "Errors 3"). */
+.segCount { margin-inline-start: var(--space-3); font-weight: 400; color: var(--text-hint); font-variant-numeric: tabular-nums; }
+.uiBtn:is(.on, :hover) > .segCount { color: var(--text-secondary); } /* on a fill, a step brighter */
+
+/* Stepper: −/+ around a plain readout; the Reset button after them is the
+   one way back to the default. */
 .stepper { display: inline-flex; align-items: center; gap: 2px; flex-shrink: 0; }
-.stepper .uiBtn { font-size: var(--fs-body); line-height: 1; }
+.stepper .uiBtn.iconSq { font-size: var(--fs-body); line-height: 1; } /* the − and + glyphs; Reset is any small button */
 .stepperValue {
-  min-width: 52px;
-  padding: 0 6px;
-  background: none;
-  border: none;
+  min-width: calc(52px * var(--ui-scale, 1));
+  padding: 0 var(--space-3);
   color: var(--text-primary);
-  font: inherit;
   font-size: var(--fs-sm);
   font-variant-numeric: tabular-nums;
   text-align: center;
-  cursor: pointer;
-  border-radius: var(--radius-sm);
 }
-.stepperValue:hover:not(:disabled) { background: var(--bg-hover); }
-.stepperValue:disabled { cursor: default; color: var(--text-primary); }
+.stepper > .uiBtn:not(.iconSq) { margin-inline-start: var(--space-3); } /* Reset, 8 from + */
 /* ToggleGroup: independent on/off chips (multi-select). Layout only — the
    chips are plain uiBtn sm with the shared .on state. */
-.toggleGroup { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
-.toggleGroup .uiBtn { padding: 4px 9px; min-height: var(--ctl-icon-btn); }
+.toggleGroup { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-4); }
+.toggleGroup .uiBtn { padding: var(--space-2) var(--space-4); min-height: var(--ctl-icon-btn); }
 /* A chip row's control column is capped so a long set wraps onto a second
    line instead of squeezing the label + hint column. */
-.setRow:has(> .toggleGroup) { grid-template-columns: 28px minmax(0, 1fr) minmax(0, 340px); }
+.setRow:has(> .toggleGroup) { --set-control-col: minmax(0, 340px); }
 .setRow > .toggleGroup { justify-self: end; }
 
-/* Tool permissions: named rows and aligned chat columns, using shared switches. */
-.agentToolMatrix, .agentToolPicker { border: 0; padding: 0; margin: 0; min-width: 0; }
-.agentToolMatrix { container-type: inline-size; margin-top: var(--space-5); }
-.agentToolTable { width: 100%; border-collapse: collapse; table-layout: fixed; }
-.agentToolColumn { width: 140px; }
-.agentToolTable th, .agentToolTable td { padding: var(--space-4); vertical-align: middle; }
-.agentToolTable thead th { position: sticky; top: calc(-1 * var(--space-7)); z-index: 1; background: var(--bg-surface); text-align: center; font-weight: 500; }
-.agentToolTable thead .agentToolIntro { text-align: left; }
-.agentToolKind { display: flex; align-items: center; justify-content: center; gap: var(--space-3); margin-bottom: var(--space-4); font-size: var(--fs-sm); }
-.agentToolTable .uiSelectBtn { max-width: 100%; padding-inline: var(--space-4); }
-.agentToolTable .uiSelectLabel { white-space: normal; }
-.agentToolGroup th { padding-top: var(--space-6); color: var(--text-muted); font-size: var(--fs-xs); font-weight: 600; text-align: left; border-bottom: 1px solid var(--border-subtle); }
-.agentToolDescription { text-align: left; font-weight: 400; }
-.agentToolDescription > svg { float: left; margin-top: var(--space-1); color: var(--text-muted); }
-.agentToolDescription > span { display: block; margin-left: var(--space-7); }
-.agentToolDescription .settingDesc, .agentToolIntro .settingDesc { display: block; margin-top: var(--space-1); }
-.agentToolTable td { text-align: center; }
+/* Tool permissions: the chat popover's picker (AgentToolPicker) and the
+   state menu it shares with Tools & permissions' table, whose own rules
+   are settingsTools.css's. */
+.agentToolPicker { border: 0; padding: 0; margin: 0; min-width: 0; }
 /* A permission's state menu (Allow / Ask / Off): its icon says the state at
    a glance, a green check, the accent's question mark or a muted ban. */
 .agentPermState { display: inline-flex; min-width: 0; max-width: 100%; vertical-align: middle; }
@@ -215,98 +343,34 @@
 .agentPermState.ask .uiSelectBtn > svg:first-child { color: var(--accent); }
 .agentPermState.off .uiSelectBtn { color: var(--text-muted); }
 .agentToolPicker:disabled { opacity: 0.45; }
-.agentToolUnavailable { color: var(--text-dim); }
-.agentToolMobileLabel { display: none; }
-.agentToolNote { margin: var(--space-6) var(--space-4) 0; line-height: var(--lh-read); }
+/* The chat popover's picker: the preset tiles, two to a row with a smaller
+   glyph, then Each tool, a full-width disclosure saying how many tools
+   stand in each state, over the grouped rows. */
+.agentToolPicker { display: flex; flex-direction: column; gap: var(--space-3); }
+.agentToolPicker .setIconTiles { margin: 0; }
+.agentToolPicker .setTileIcon { flex-basis: 28px; width: 28px; height: 28px; }
+.agentToolEach.uiBtn { justify-content: flex-start; gap: var(--space-2); width: 100%; padding-inline: var(--space-2); }
+.agentToolEachName { font-weight: 600; }
+.agentToolEachCount { margin-inline-start: auto; font-size: var(--fs-xs); color: var(--text-hint); font-variant-numeric: tabular-nums; }
+.agentToolGroupRows > .popoverSection { padding: var(--space-2) var(--space-3) var(--space-1); }
 .agentToolPicker .chatToolPermRow { min-height: var(--ctl-btn-sm); }
 .agentToolPicker .chatToolPermRow.select { cursor: default; }
 .agentToolPicker .chatToolPermRow.select:hover { background: none; }
 .chatToolPermLabel { flex: 1; min-width: 0; }
-@container (max-width: 560px) {
-  .agentToolTable colgroup { display: none; }
-  .agentToolTable, .agentToolTable thead, .agentToolTable tbody { display: block; }
-  .agentToolTable tr { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .agentToolTable thead th { position: static; }
-  .agentToolTable thead .agentToolIntro { grid-column: 1 / -1; padding-bottom: var(--space-5); }
-  .agentToolGroup th, .agentToolDescription { grid-column: 1 / -1; }
-  .agentToolTable td { display: flex; align-items: center; justify-content: center; gap: var(--space-3); padding-top: 0; padding-bottom: var(--space-5); }
-  .agentToolMobileLabel { display: inline; font-size: var(--fs-xs); color: var(--text-muted); }
-  .agentToolTable th, .agentToolTable td { min-width: 0; }
-  /* The column's name over its state menu, so the menu has the column's width. */
-  .agentToolTable td { flex-direction: column; gap: var(--space-1); }
-  .agentPermState .uiSelectChev { display: none; }
-}
 
-/* --- card: a full-width block that is a reading, not a control --- */
-.setCard {
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-lg);
-  background: var(--bg-block);
-  padding: 11px 13px 9px;
-  margin: 3px 0 2px;
-  flex-shrink: 0;
-}
-.setCardHead { display: flex; align-items: center; gap: 11px; }
-.setCardVal {
-  margin-left: auto;
-  font-size: var(--fs-sm);
-  font-weight: 600;
-  color: var(--text-primary);
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
-.setCardVal em { font-style: normal; font-weight: 500; color: var(--text-dim); }
-.setCard .quotaBar { margin-bottom: 0; }
-
-/* --- coverage tiles: big number, what it counts, how far along --- */
-.setStats {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
-  margin: 6px 0 4px;
-  flex-shrink: 0;
-}
-.setStat {
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-lg);
-  background: var(--bg-block);
-  padding: 8px 11px 9px;
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-}
-.setStatTop { display: flex; align-items: baseline; gap: 4px; }
-.setStatNum { font-size: var(--fs-xl); font-weight: 600; color: var(--text-primary); font-variant-numeric: tabular-nums; line-height: 1; }
-.setStatOf { font-size: var(--fs-2xs); color: var(--text-dim); font-variant-numeric: tabular-nums; }
-.setStatLabel { display: flex; align-items: center; gap: 5px; font-size: var(--fs-2xs); color: var(--text-muted); }
-.setStatLabel svg { flex-shrink: 0; }
-.setStatBar { display: block; height: 3px; border-radius: 2px; background: var(--bg-active); overflow: hidden; }
-.setStatBar > i { display: block; height: 100%; border-radius: 2px; background: var(--accent-fill); transition: width var(--dur-slow) var(--ease-out); }
-.setStatBar > i.ok { background: var(--ok); }
-.setStatBar > i.warn { background: var(--warn); }
-/* Text tiles (StatText): version, uptime, counts — a smaller value, a hint line, a toned frame. */
-.setStatText .setStatNum { font-size: var(--fs-body); line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.setStatHint { font-size: var(--fs-2xs); color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.setStat.warn { border-color: color-mix(in srgb, var(--warn) 55%, transparent); }
-.setStat.error { border-color: color-mix(in srgb, var(--danger) 55%, transparent); }
-/* .fit: as many tiles to a row as fit at 150px or more (Settings → AI →
-   Usage), their hint lines wrapping, more room under them. */
-.setStats.fit { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); margin: var(--space-1) 0 var(--space-5); }
-.setStats.fit > .setStat { min-width: 0; }
-.setStats.fit .setStatHint { white-space: normal; }
-/* Several controls at the end of one settings row (a filter + Copy on the log row). */
-.setRowControls { display: flex; align-items: center; gap: 6px; flex-shrink: 0; flex-wrap: wrap; justify-content: flex-end; }
+/* Several controls at the end of one settings row (a filter + Copy on the log row), 8 apart. */
+.setRowControls { display: flex; align-items: center; gap: var(--space-4); flex-shrink: 0; flex-wrap: wrap; justify-content: flex-end; }
 /* A text field in a row's control slot, alone or beside its tag and button,
-   is one width (--set-field-w), which it gives up before its button wraps. */
-.setRow { --set-field-w: calc(260px * var(--ui-scale, 1)); }
-:is(.setRow, .setRowControls) > :is(.aiKeyInput, .pwField) { flex: 0 1 var(--set-field-w); width: var(--set-field-w); min-width: 0; max-width: 100%; margin-bottom: 0; }
+   is one width (--layout-field), which it gives up before its button wraps. */
+:is(.setRow, .setRowControls) > :is(.aiKeyInput, .pwField) { flex: 0 1 var(--layout-field); width: var(--layout-field); min-width: 0; max-width: 100%; margin-bottom: 0; }
 .setRowControls:has(> :is(.aiKeyInput, .pwField)) { flex-wrap: nowrap; }
 /* A Test's answer beside its button (TestResult): a field's width at most,
    its words wrapping, so a long failure leaves the row its text. */
-.setRowControls > .aiKeyCheck { flex: 0 1 auto; min-width: 0; max-width: var(--set-field-w); overflow-wrap: anywhere; }
+.setRowControls > .aiKeyCheck { flex: 0 1 auto; min-width: 0; max-width: var(--layout-field); overflow-wrap: anywhere; }
 /* Rows that belong to the row above (an agent's, under its switch), indented
-   by the icon's column: layout only, as Users nests a row's workspaces. */
-.setSubRows { display: flex; flex-direction: column; gap: 3px; padding-left: calc(28px + 11px); flex-shrink: 0; }
+   by the icon's column (a flat row's 28 px tile and its gap; in a card, to
+   the parent's words): layout only, as Users nests a row's workspaces. */
+.setSubRows { display: flex; flex-direction: column; gap: var(--space-1); padding-inline-start: calc(var(--space-8) + var(--space-4)); flex-shrink: 0; }
 /* Row `wide`: a list (a textarea) or a pair of fields, its control on a
    second line under the text and spanning to the row's end; the field takes
    the line, its buttons beside it. .setFieldPair: two equal columns (a user
@@ -314,82 +378,89 @@
 .setRow.wide > :last-child:not(.settingText) { grid-column: 2 / -1; grid-row: 2; justify-self: stretch; }
 .setRow.wide > .setRowControls { align-items: flex-start; }
 .setRow.wide > .setRowControls > :is(.aiKeyInput, .pwField, .setFieldPair) { flex: 1 1 0; width: auto; }
-.setFieldPair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.setFieldPair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); }
 .setFieldPair > :is(.aiKeyInput, .pwField) { margin-bottom: 0; }
 /* A field with its button beside it (the bucket's prefix and its Browse…). */
 .setFieldWithButton { display: flex; align-items: center; gap: var(--space-3); }
 .setFieldWithButton > .aiKeyInput { flex: 1 1 auto; min-width: 0; }
-/* Level badge in a log row (LogBox entries with a tone). */
-.sysLogLevel { flex: none; align-self: flex-start; font-size: var(--fs-2xs); font-weight: 600; letter-spacing: 0.04em; padding: 1px 4px; border-radius: var(--radius-xs); }
-.sysLogLevel.warn { color: var(--warn); background: var(--warn-bg); }
-.sysLogLevel.error { color: var(--danger); background: color-mix(in srgb, var(--danger) 14%, transparent); }
-.sysLogRow:has(.sysLogLevel) .sysLogMsg { color: var(--text-secondary); }
 
-/* --- empty / loading state: a glyph and one sentence, centred --- */
+/* --- empty / loading state: a glyph and one sentence, centred where it
+   stands alone (a popover, the search results) --- */
 .setEmpty {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
-  padding: 26px 12px;
+  gap: var(--space-4);
+  padding: var(--space-7) var(--space-5);
   text-align: center;
   font-size: var(--fs-xs);
   line-height: 1.5;
-  color: var(--text-muted);
+  color: var(--text-hint);
   flex-shrink: 0;
 }
 .setEmpty svg { color: var(--text-dim); opacity: 0.6; }
-
-/* --- prompt accordion: one editor open at a time --- */
-.setAccList { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; flex-shrink: 0; }
-.setAcc { border: 1px solid var(--border-subtle); border-radius: var(--radius-md); overflow: hidden; }
-.setAcc.open { border-color: var(--border-hover); }
-.setAccHead {
-  display: flex;
+.setEmptyText { display: contents; }
+.setEmptyAction { display: inline-flex; flex-wrap: wrap; gap: var(--space-4); }
+/* In a section's card or a list's box it reads as a row does, a compact
+   one at least: the glyph on S1 (a card row's muted glyph, at full
+   strength, centred on the first line's height), the words on S2 (on S1
+   with no glyph: Empty's noIcon), the first line in a list item's size in
+   the secondary voice (a state, quieter than the rows' labels, however
+   long its sentence), a second line in the hint voice (a .settingDesc
+   child), the action (`action`) ending on E1; after a row, a hairline
+   from its words, as between rows. A button among the words keeps its
+   own width; a loading line stays in the hint voice. */
+:is(.setGroup, .setRows, .tlEmpty) > .setEmpty {
+  --set-rule-at: calc(var(--layout-text) - 1px);
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--layout-icon) minmax(0, 1fr) auto;
   align-items: center;
-  gap: 10px;
-  width: 100%;
-  padding: 7px 10px;
-  background: none;
-  border: none;
-  color: var(--text-primary);
-  font: inherit;
+  column-gap: var(--layout-gutter);
+  min-height: var(--layout-row-compact);
+  padding: var(--space-4) var(--set-pad-x);
+  text-align: start;
   font-size: var(--fs-md);
-  text-align: left;
-  cursor: pointer;
+  line-height: var(--lh-label);
+  color: var(--text-secondary);
 }
-.setAccHead:hover { background: var(--bg-hover); }
-.setAccName { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.setAccChevron { color: var(--text-dim); font-size: var(--fs-2xs); flex-shrink: 0; }
-.setAccBody { padding: 0 10px 8px; }
-.setAccBody .promptTextarea { margin-bottom: 6px; }
+:is(.setGroup, .setRows, .tlEmpty) > .setEmpty.noIcon { --set-rule-at: var(--set-pad-x); grid-template-columns: minmax(0, 1fr) auto; }
+:is(.setGroup, .setRows, .tlEmpty) > .setEmpty.loadingHint { color: var(--text-hint); }
+:is(.setGroup, .setRows, .tlEmpty) > .setEmpty > svg { width: var(--glyph-md); height: var(--lh-label); color: var(--text-muted); opacity: 1; }
+:is(.setGroup, .setRows, .tlEmpty) > .setEmpty > .setEmptyText { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; }
+/* Caption (SettingsKit.jsx): an instruction in the rows' hint voice. */
+.setCaption { margin: 0; line-height: var(--lh-caption); }
 
 /* --- AI provider rows and their editor form --- */
 .oauthInstructions {
-  margin: 2px 0 4px;
-  padding-left: 18px;
+  margin: var(--space-1) 0 var(--space-2);
+  padding-inline-start: calc(var(--space-5) + var(--space-3));
   display: grid;
-  gap: 3px;
+  gap: var(--space-1);
   font-size: var(--fs-xs);
   line-height: 1.5;
-  color: var(--text-muted);
+  color: var(--text-hint);
 }
 .settingsAlignStart { justify-content: flex-start; }
 /* Editor-form body inside a SubDialog (add/edit key, account editor, add
    user): the dialog owns the chrome, this just stacks Steps / Fields. */
 .settingsForm { display: flex; flex-direction: column; }
-.settingsForm > .quotaMeter { margin-bottom: 8px; }
-.settingsForm .reportModalBtns { margin-top: 10px; }
+.settingsForm > .quotaMeter { margin-bottom: var(--space-4); }
+.settingsForm .reportModalBtns { margin-top: var(--space-2); }
+/* DialogButtons: 24 above it, with the 12 under the block before. */
+.reportModalBtns.setDialogBtns { margin-top: var(--layout-gutter); }
 /* The Zotero link dialog's counts once it gave up asking a busy Zotero:
    the sentence beside Try again (ZoteroLinkDialog.jsx). */
-.zoteroCountsFailed { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.zoteroCountsFailed { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4); }
 .zoteroCountsFailed .settingsPaneHint { flex: 1 1 200px; min-width: 0; }
-/* Numbered stage of a dialog flow (the add/edit-key wizard). */
-.setStep { display: flex; flex-direction: column; gap: 7px; margin-bottom: 14px; }
-.setStep:last-of-type { margin-bottom: 4px; }
-.setStepHead { display: flex; align-items: center; gap: 10px; }
+/* Numbered stage of a dialog flow (the add/edit-key wizard): its number in
+   the icon's slot, a gutter to its title (a block title), its body under
+   the title; 12 to the next block, as a Field. */
+.setStep { display: flex; flex-direction: column; gap: var(--space-4); margin-bottom: var(--layout-gutter); }
+.setStep:last-of-type { margin-bottom: var(--space-2); }
+.setStepHead { display: flex; align-items: flex-start; gap: var(--layout-gutter); } /* the number on the title's line, a 20 px box beside a 20 px line */
 .setStepNum {
-  width: 20px; height: 20px; flex-shrink: 0;
+  width: var(--layout-icon); height: var(--layout-icon); flex-shrink: 0;
   display: inline-flex; align-items: center; justify-content: center;
   border-radius: 50%;
   background: var(--accent-bg);
@@ -397,13 +468,13 @@
   font-size: var(--fs-2xs);
   font-weight: 600;
 }
-.setStepTitle { font-size: var(--fs-md); font-weight: 600; color: var(--text-primary); }
-.setStepBody { display: flex; flex-direction: column; padding-left: 30px; }
+.setStepTitle { font-size: var(--fs-md); line-height: var(--lh-label); font-weight: 600; color: var(--text-primary); }
+.setStepBody { display: flex; flex-direction: column; padding-inline-start: calc(var(--layout-icon) + var(--layout-gutter)); }
 .setStepBody .oauthInstructions { margin-top: 0; }
 /* One labeled control: the label on its own line, one hint line, the input below. */
-.setField { display: flex; flex-direction: column; gap: 3px; margin-bottom: 10px; }
+.setField { display: flex; flex-direction: column; gap: var(--space-2); margin-bottom: var(--layout-gutter); }
 .setField:last-child { margin-bottom: 0; }
-.setFieldLabel { font-size: var(--fs-sm); font-weight: 600; color: var(--text-primary); }
+.setFieldLabel { font-size: var(--fs-sm); line-height: var(--lh-label); font-weight: 600; color: var(--text-primary); }
 .setFieldHint { display: block; margin: -1px 0 2px; font-weight: 400; }
 .setField .aiKeyInput { margin-bottom: 0; }
 /* DialogButtons' footnote: what the disabled primary button is waiting for. */
@@ -411,39 +482,52 @@
   flex: 1 1 160px;
   align-self: center;
   font-size: var(--fs-xs);
-  color: var(--text-muted);
+  color: var(--text-hint);
   line-height: var(--lh-ui);
 }
-/* Number input with a fixed unit suffix (MB) hugging its right edge. */
+/* Number input with a unit suffix (MB, chars) hugging its right edge. The
+   number keeps clear of it by the suffix's length (--unit-ch, UnitInput's)
+   at the suffix's own font size, so a larger interface text moves both
+   apart together. */
 .unitInput { position: relative; display: block; }
-.unitInput .aiKeyInput { width: 100%; margin-bottom: 0; padding-right: 44px; }
-.unitInput.wideUnit .aiKeyInput { padding-right: 62px; }
+.unitInput .aiKeyInput {
+  width: 100%;
+  margin-bottom: 0;
+  padding-inline-end: calc(var(--space-5) + var(--space-3) + var(--unit-ch, 0) * 0.65 * var(--fs-2xs));
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+/* The kit's number boxes (UnitInput, CharSlider's) draw no spin buttons:
+   the browser's took a box's room from its digits and its unit ("6000(").
+   ↑ and ↓ still step the value. */
+:is(.unitInput .aiKeyInput, .setNum) { -moz-appearance: textfield; appearance: textfield; }
+:is(.unitInput .aiKeyInput, .setNum)::-webkit-inner-spin-button,
+:is(.unitInput .aiKeyInput, .setNum)::-webkit-outer-spin-button { -webkit-appearance: none; appearance: none; margin: 0; }
 .unitSuffix {
   position: absolute;
-  right: 11px;
+  inset-inline-end: var(--space-5);
   top: 50%;
   transform: translateY(-50%);
   font-size: var(--fs-2xs);
-  color: var(--text-dim);
+  color: var(--text-hint);
   pointer-events: none;
 }
-/* In a settings row (admin defaults) the unit input stays compact. */
 /* AccountPicker: search box over a short list of account rows. The list is
    part of the field (not a floating menu), so a dialog grows with it. */
-.setPick { display: flex; flex-direction: column; gap: 4px; }
+.setPick { display: flex; flex-direction: column; gap: var(--space-2); }
 .setPick .aiKeyInput { margin-bottom: 0; }
 .setPickList {
   display: flex; flex-direction: column; gap: 1px;
   max-height: 208px; overflow-y: auto;
-  padding: 3px;
+  padding: var(--space-1);
   border: 1px solid var(--border-subtle); border-radius: var(--radius-md);
   background: var(--bg-block);
 }
 .setPickItem {
-  display: flex; align-items: center; gap: 8px;
-  padding: 5px 7px; border: 0; border-radius: var(--radius-sm);
+  display: flex; align-items: center; gap: var(--space-4);
+  padding: var(--space-3) var(--space-4); border: 0; border-radius: var(--radius-sm);
   background: transparent; color: var(--text-primary);
-  font: inherit; font-size: var(--fs-xs); text-align: left; cursor: pointer;
+  font: inherit; font-size: var(--fs-xs); text-align: start; cursor: pointer;
 }
 .setPickItem.cursor, .setPickItem:hover { background: var(--bg-hover); }
 .setPickItem.picked { background: var(--accent-bg); }
@@ -454,196 +538,34 @@
   color: var(--text-muted);
 }
 .setPickName { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.setPickItem .uiTag { margin-left: 0; }
+.setPickItem .uiTag { margin-inline-start: 0; }
 .setPickCheck { color: var(--accent); flex-shrink: 0; }
-.setPickEmpty { padding: 6px 8px; font-size: var(--fs-2xs); color: var(--text-muted); }
+.setPickEmpty { padding: var(--space-3) var(--space-4); font-size: var(--fs-2xs); color: var(--text-hint); }
 /* A dialog with a members list inside scrolls its body, not the overlay. */
 .subDialog .settingsForm { overflow-y: auto; min-height: 0; }
-/* Backups › Google Drive's Connect (BackupDrive.jsx): the link that copies
-   the code and opens Google's page, drawn as the dialog's button. */
-.driveOpenGoogle { align-self: flex-start; gap: var(--space-2); text-decoration: none; }
-/* Backups › Cloud copies' dialogs (CloudCopies.jsx): wider, the list
-   scrolling under its bar of filters. */
-.reportModal.cloudCopies { width: min(640px, calc(100vw - 32px)); }
-.cloudCopiesBar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4); margin-bottom: var(--space-4); }
-.cloudCopiesBar .aiKeyInput { flex: 1; min-width: 140px; margin: 0; }
-.cloudCopiesList { overflow-y: auto; min-height: 0; flex: 1; display: grid; align-content: start; gap: var(--space-5); }
-.cloudCopiesHead { display: flex; align-items: center; gap: var(--space-3); margin-bottom: var(--space-1); }
-.cloudCopyPick { cursor: pointer; }
-.setSlider .unitInput { width: 116px; }
-.setSlider .unitInput .aiKeyInput { text-align: right; padding-right: 36px; }
+/* Backups › a cloud's Connect (BackupCloud.jsx): the link that opens the
+   service's page (and copies the code), drawn as the dialog's button. */
+.cloudOpenPage { align-self: flex-start; gap: var(--space-2); text-decoration: none; }
 .settingsNoMargin { margin: 0; }
-/* Model chips in the provider form — .categoryTag, same look as page labels. */
-.aiModelChips { display: flex; flex-wrap: wrap; gap: 5px; }
 /* The connect dialog's key step: "Get a key at …", then the live check. */
-.aiKeyLink { display: inline-flex; align-items: center; gap: 4px; align-self: flex-start; font-size: var(--fs-xs); color: var(--accent); text-decoration: none; }
+.aiKeyLink { display: inline-flex; align-items: center; gap: var(--space-2); align-self: flex-start; font-size: var(--fs-xs); color: var(--accent-text); text-decoration: none; }
 .aiKeyLink:hover { text-decoration: underline; }
-.aiKeyCheck { display: flex; align-items: center; gap: 5px; font-size: var(--fs-xs); color: var(--text-muted); }
-.aiMoreOptions { margin-top: 6px; }
+.aiKeyCheck { display: flex; align-items: center; gap: var(--space-2); font-size: var(--fs-xs); color: var(--text-hint); }
+.aiMoreOptions { margin-top: var(--space-3); }
 .aiMoreOptions > summary { cursor: pointer; font-size: var(--fs-xs); color: var(--text-muted); }
-.aiMoreOptions[open] > summary { margin-bottom: 6px; }
-/* …and the same chips on the saved-provider rows, each with what the tool
-   check found (a check or a ban glyph); a button where a click checks the
-   model again. */
-.aiProvModels { display: inline-flex; flex-wrap: wrap; gap: 4px; margin-top: 2px; }
-.aiModelTag { gap: 3px; padding-right: 8px; }
-button.aiModelTag { border: none; font-family: inherit; cursor: pointer; }
-button.aiModelTag:hover:not(:disabled) { background: var(--bg-hover); }
-button.aiModelTag:disabled { cursor: default; }
-.aiUsage {
-  display: grid;
-  gap: 6px;
-  width: min(100%, 360px);
-  margin-top: 4px;
-}
-.aiUsageWindow { display: block; min-width: 0; }
-.aiUsageHead {
-  display: flex;
-  justify-content: space-between;
-  gap: 10px;
-  min-width: 0;
-  white-space: nowrap;
-  font-size: var(--fs-2xs);
-  color: var(--text-secondary);
-  font-variant-numeric: tabular-nums;
-}
-.aiUsageHead > :first-child { flex-shrink: 0; text-transform: capitalize; }
-.aiUsageHead > :last-child {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--text-muted);
-  text-align: right;
-  text-overflow: ellipsis;
-}
-.aiUsageWindow .quotaMeter { max-width: none; }
-.aiUsageWindow .quotaBar { margin: 3px 0 2px; }
-.aiProvModelsLabel { color: var(--text-dim); font-size: var(--fs-2xs); align-self: center; margin-right: 2px; }
-/* Settings → AI → Usage (SettingsAiUsage.jsx): the period's tiles (a
-   .setStats.fit row of StatText), then the chart, then the tables. The
-   subscription tile holds each plan's quota bars. */
-.aiUsagePeriod { display: flex; margin: var(--space-5) 0 var(--space-4); }
-.aiUsageTilePlan { display: flex; flex-direction: column; gap: var(--space-1); margin-top: var(--space-2); min-width: 0; }
-.aiUsageTilePlan .aiUsage { width: 100%; margin-top: 0; }
-/* The chart: a bar per day or month, stacked by what its calls were billed
-   as, each kind in its own colour (bottom up: pay per token in the theme's
-   accent, subscription, shared, local, unknown), a 2px gap between them. */
-.usageChart { border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 18px; margin-bottom: 12px; min-width: 0; flex-shrink: 0; font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
-.usageChartHead, .usageChartFooter { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
-.usageChartHead { margin: 0 0 14px; }
-.usageChartLegend { display: flex; flex-wrap: wrap; gap: 4px 14px; color: var(--text-muted); font-size: var(--fs-2xs); }
-.usageChartHead + .usageChartLegend { margin: -4px 0 12px; }
-.usageChartLegend > span { display: inline-flex; align-items: center; gap: 5px; }
-.usageChartSwatch { display: inline-block; width: 8px; height: 8px; border-radius: 2px; }
-.usageChartPlot { display: grid; grid-template-columns: 34px minmax(0, 1fr); grid-template-rows: 150px auto; gap: 10px 8px; }
-.usageChartAxis { display: flex; flex-direction: column; justify-content: space-between; text-align: right; color: var(--text-dim); font-size: var(--fs-2xs); }
-.usageChartBars { position: relative; display: flex; gap: 3px; min-width: 0; }
-.usageChartGrid { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: space-between; pointer-events: none; }
-.usageChartGrid i { border-top: 1px solid var(--border-subtle); }
-.usageChartBar { position: relative; flex: 1; min-width: 0; display: flex; align-items: flex-end; justify-content: center; padding: 0; border: 0; background: transparent; cursor: pointer; border-radius: var(--radius-xs); }
-.usageChartFill { display: flex; flex-direction: column-reverse; gap: 2px; width: 100%; max-width: 38px; overflow: hidden; border-radius: var(--radius-xs) var(--radius-xs) 0 0; pointer-events: none; }
-.usageChartBar:not([data-value="0"]) .usageChartFill { min-height: 2px; }
-.usageChartBar[data-value="0"]::after { content: ""; position: absolute; bottom: 0; height: 2px; width: 100%; max-width: 38px; background: var(--border); }
-.usageChartBar:hover, .usageChartBar[aria-pressed="true"] { background: var(--bg-selected); }
-:is(.usageChartSeg, .usageChartSwatch)[data-kind="api"] { --usage-kind: var(--accent); }
-:is(.usageChartSeg, .usageChartSwatch)[data-kind="subscription"] { --usage-kind: var(--callout-tip); }
-:is(.usageChartSeg, .usageChartSwatch)[data-kind="shared"] { --usage-kind: var(--callout-warning); }
-:is(.usageChartSeg, .usageChartSwatch)[data-kind="local"] { --usage-kind: var(--callout-important); }
-:is(.usageChartSeg, .usageChartSwatch)[data-kind="unknown"] { --usage-kind: var(--text-dim); }
-.usageChartSeg { flex: 1 1 0; min-height: 1px; background: color-mix(in oklab, var(--usage-kind) 65%, var(--bg-surface)); }
-.usageChartSwatch, .usageChartBar:hover .usageChartSeg, .usageChartBar[aria-pressed="true"] .usageChartSeg { background: var(--usage-kind); }
-.usageChartDates { grid-column: 2; display: flex; justify-content: space-between; gap: 8px; color: var(--text-muted); font-size: var(--fs-2xs); }
-.usageChartDetail { display: flex; flex-direction: column; gap: 4px; margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--border-subtle); color: var(--text-muted); line-height: 1.6; min-height: 54px; }
-.usageChartDetail strong { color: var(--text-primary); font-weight: 500; }
-.usageChartFooter { margin-top: 10px; color: var(--text-dim); font-size: var(--fs-2xs); }
-@media (max-width: 600px) {
-  .usageChart { padding: 12px; }
-  .usageChartBars { gap: 2px; }
-  .usageChartPlot { grid-template-columns: 28px minmax(0, 1fr); column-gap: 5px; }
-}
-/* Usage by model and by task: a compact grid table, numbers right-aligned;
-   the by-model headers sort it. */
-.aiUsageTable {
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  font-size: var(--fs-xs);
-  margin: 6px 0 4px;
-  flex-shrink: 0;
-  overflow: hidden;
-}
-.aiUsageRow {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 44px 56px 56px 52px 84px;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 10px;
-  min-height: 28px;
-  border-bottom: 1px solid var(--border-subtle);
-  font-variant-numeric: tabular-nums;
-}
-.aiUsageRow > span:not(:first-child) { text-align: right; color: var(--text-muted); }
-.aiUsageRow:last-child { border-bottom: none; }
-.aiUsageRow .uiTag { margin-left: 0; }
-.aiUsageHeader { font-weight: 600; color: var(--text-muted); background: var(--bg-surface); }
-.aiUsageHeader > span:first-child { color: var(--text-muted); }
-.aiUsageSort { display: inline-flex; align-items: center; gap: 2px; max-width: 100%; padding: 0; border: 0; background: none; color: inherit; font-family: inherit; font-size: inherit; font-weight: inherit; cursor: pointer; }
-.aiUsageSort:hover { color: var(--text-primary); }
-.aiUsageKind { background: var(--bg-block); }
-.aiUsageModel { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-primary); }
-.aiUsageModel em { font-style: normal; color: var(--text-dim); }
-.setSection + .toggleGroup { margin: 2px 0 4px; }
-@media (max-width: 600px) {
-  .aiUsageRow { grid-template-columns: minmax(0, 1fr) 36px 48px 48px 64px; }
-  .aiUsageRow > span:nth-child(5) { display: none; }
-}
-/* The connect dialog's service cards, a group per way to connect under a
-   caption with its icon, and the Models step's checklist with what the
-   catalogs know of each model (the model menu's ModelFacts). */
-.aiServiceGroup { display: flex; flex-direction: column; gap: var(--space-3); margin-top: var(--space-4); }
-.aiServiceCaption { display: inline-flex; align-items: center; gap: var(--space-3); }
-.aiServiceCaption svg { flex-shrink: 0; color: var(--text-muted); }
-/* The checklist is a grid whose rows share its columns (subgrid): the
-   checkbox, the name, a "not listed" tag, then each fact in a column of
-   its own (pictures, context, price), so they line up down the list. */
-.aiModelList {
-  display: grid; grid-template-columns: auto minmax(0, 1fr) repeat(4, auto); align-content: start;
-  column-gap: var(--space-4); max-height: min(260px, 40vh); margin: var(--space-2) 0 var(--space-5);
-}
-.aiModelList > * { grid-column: 1 / -1; }
-.aiModelList .docPickerItem { display: grid; grid-template-columns: subgrid; column-gap: inherit; }
-.aiModelList .uiTag { grid-column: 3; justify-self: start; margin-left: 0; }
-.aiModelList .modelMenuFacts { display: contents; }
-.aiModelList [data-fact="vision"] { grid-column: 4; }
-.aiModelList [data-fact="context"] { grid-column: 5; justify-self: end; }
-.aiModelList [data-fact="price"] { grid-column: 6; justify-self: end; }
-/* A phone: the name takes the row's width, its tag and facts a line under
-   it, still in their columns. */
-@media (max-width: 480px) {
-  .aiModelList .docPickerItem { row-gap: var(--space-1); }
-  .aiModelList .attachName { grid-column: 2 / -1; }
-  .aiModelList :is(.uiTag, [data-fact]) { grid-row: 2; }
-}
+.aiMoreOptions[open] > summary { margin-bottom: var(--space-3); }
+.setSection + .toggleGroup { margin: var(--space-1) 0 var(--space-2); }
 /* The row is avatar · meta · actions — meta takes the slack so the text starts
    right after the glyph instead of floating in the middle of the row. */
 /* min-width is the wrap trigger: below it the actions move to their own
    line rather than squeezing the name/description text (see .aiProvRow). */
 .aiProvRow .aiProvMeta { flex: 1; min-width: 170px; }
-/* A connection's status at its last Test or login check (SettingsAi.jsx
-   ProviderRow): green while it works, red while it does not. */
-.aiProvDot {
-  display: inline-block;
-  width: 7px;
-  height: 7px;
-  margin-right: var(--space-3);
-  border-radius: 50%;
-  vertical-align: 1px;
-}
-.aiProvDot.ok { background: var(--ok); }
-.aiProvDot.failed { background: var(--danger); }
-/* A task whose model is no longer offered (Models for each task), and
-   dictation with no connection to transcribe: the row's line says so in
-   red, its menu's button in amber. */
+/* A task whose model is no longer offered (Models › What each task uses,
+   Language & translation's Translate with), and speech to text with no
+   connection to transcribe: the row's line says so in red, its button in
+   amber. */
 .aiTaskMissing .settingDesc { color: var(--danger); }
-.aiTaskMissing .uiSelectBtn { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 45%, transparent); }
+.aiTaskMissing .uiSelectBtn { color: var(--warn-text); border-color: color-mix(in srgb, var(--warn) 45%, transparent); }
 /* Leading glyph tile — same language as .setIcon, one size up for a list row. */
 .aiProvAvatar {
   width: 30px; height: 30px; flex-shrink: 0;
@@ -655,192 +577,72 @@ button.aiModelTag:disabled { cursor: default; }
   align-self: center;
 }
 .aiProvAvatar.active { background: var(--accent-bg); border-color: transparent; color: var(--accent); }
-/* Nested rows under a list row (an account's personal workspaces in Users):
-   a full-width block below the avatar · meta · actions line, indented past
-   the avatar so it reads as belonging to the row above. */
-.aiProvSub { flex-basis: 100%; display: flex; flex-direction: column; padding-left: 40px; }
-.aiProvSubRow {
-  display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
-  padding: 5px 0;
-  border-top: 1px solid var(--border-subtle);
-}
-.aiProvSubIcon { display: inline-flex; color: var(--text-dim); flex-shrink: 0; }
-.aiProvSubMeta { display: flex; flex-direction: column; flex: 1; min-width: 150px; }
-.aiProvSubName { font-size: var(--fs-xs); font-weight: 500; color: var(--text-primary); }
-
-/* --- Library pane: per-paper status table + batch retry --- */
-.metaStatActions { display: flex; gap: 5px; align-items: center; }
-.metaStatTable {
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  max-height: 290px;
-  flex-shrink: 0; /* don't get squished by other pane content; the pane scrolls */
-  overflow-y: auto;
-  font-size: var(--fs-xs);
-}
-.metaStatRow {
-  display: grid;
-  grid-template-columns: 24px 1fr 84px 72px 76px 76px 26px;
-  align-items: center;
-  gap: 6px;
-  padding: 3px 10px;
-  min-height: 32px;
-  border-bottom: 1px solid var(--border-subtle);
-  cursor: pointer;
-}
-.metaStatRow .searchToggle { width: var(--ctl-icon-btn-xs); height: var(--ctl-icon-btn-xs); color: var(--text-dim); }
-.metaStatRow .searchToggle:hover { color: var(--text-primary); }
-.metaStatRow:last-child { border-bottom: none; }
-.metaStatRow:hover { background: var(--bg-hover); }
-.metaStatRow input[type="checkbox"] { margin: 0; }
-.metaStatHeader {
-  position: sticky;
-  top: 0;
-  background: var(--bg-surface);
-  font-weight: 600;
-  color: var(--text-muted);
-  cursor: default;
-  z-index: 1;
-}
-.metaStatTitle {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--text-primary);
-}
-.metaStatRow:not(.metaStatHeader) .metaStatTitle:hover { text-decoration: underline; }
-/* Status cell: a colour-coded dot carries the verdict, the word qualifies it. */
+/* PersonRow's: round, as the rail's account avatar is. */
+.aiProvAvatar.person { border-radius: var(--radius-full); }
+/* --- Paper status cells (Settings › Maintenance's table, maintenance.css, and
+   the metadata popover): a colour-coded dot carries the verdict, the word
+   qualifies it. --- */
 .metaCell {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-3);
   min-width: 0;
   color: var(--text-muted);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.setDot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; background: currentColor; }
-.metaCell.ok { color: var(--ok); }
+/* The words read the tone's text colour, the dot keeps the tone itself
+   (a light theme's warn-text is brown: a dot in it would read neutral). */
+.setDot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; background: var(--dot, currentColor); }
+.metaCell.ok { color: var(--ok-text); --dot: var(--ok); }
 .metaCell.bad { color: var(--danger); }
-.metaCell.muted { color: var(--text-dim); }
-.metaCell.busy { color: var(--accent); }
-.metaStatBatchRow { display: flex; align-items: center; gap: 8px; margin-top: 8px; flex-shrink: 0; }
-.metaStatProgress {
-  font-size: var(--fs-xs);
-  color: var(--text-muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  flex: 1;
-}
+.metaCell.warn { color: var(--warn-text); --dot: var(--warn); } /* work to do, not a failure (Maintenance's "not indexed") */
+.metaCell.muted { color: var(--text-hint); --dot: var(--text-dim); }
+.metaCell.busy { color: var(--accent-text); --dot: var(--accent); }
 
-/* Settings shell: a stable header, labeled navigation, and one scrolling page. */
-.settingsModal { flex-direction: column; background: var(--bg-surface); }
+/* A dialog's content (SubDialog): it scrolls, its header and buttons stay. */
 .settingsDialogContent { min-height: 0; overflow-y: auto; }
-.settingsTopbar { display: flex; align-items: center; gap: 16px; padding: 16px 20px; border-bottom: 1px solid var(--border-subtle); flex-shrink: 0; }
-.settingsTopTitle { font-size: var(--fs-lg); font-weight: 600; flex: 1; }
-.settingsSearch { display: flex; align-items: center; gap: 8px; width: min(310px, 45%); color: var(--text-muted); }
-.settingsSearch .aiKeyInput { min-width: 0; width: 100%; margin: 0; }
-.settingsBody { display: flex; flex: 1; min-height: 0; }
-.settingsMobileBack { display: none; }
-.settingsSidebar { padding: 16px 10px; overflow: hidden; }
-.settingsNavBtn { flex-shrink: 0; line-height: var(--lh-tight); } /* one row height for Latin and CJK faces alike */
-/* The groups between the account card and Help: an admin's twenty panes
-   fit the dialog's full height, the rows touching and the captions 4 px
-   apart; a shorter window scrolls this list alone, the card and Help
-   staying where they are. A thin scrollbar keeps the rail's width for
-   "Language & translation" on one line. */
-.settingsNavList { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; display: flex; flex-direction: column; }
-.settingsNavGroup { display: flex; align-items: center; margin-top: 4px; padding: 4px 12px; line-height: var(--lh-tight); }
-.settingsNavGroup .uiTag { margin-left: 7px; }
-/* Help & diagnostics, pinned under the groups at the rail's bottom. */
-.settingsNavBottom { padding-top: 6px; display: flex; flex-direction: column; }
-/* NavAccountCard: the account at the top of the rail. */
-.setNavAccount {
-  display: flex; align-items: center; gap: 10px; flex-shrink: 0;
-  width: 100%; padding: 9px 10px; margin-bottom: 4px;
-  border: 1px solid var(--border-subtle); border-radius: var(--radius-lg);
-  background: var(--bg-surface); color: var(--text-primary);
-  font-family: inherit; font-weight: inherit; line-height: inherit; text-align: left; cursor: pointer;
-}
-.setNavAccount:hover { border-color: var(--border-hover); }
-.setNavAccount.active { border-color: var(--accent-fill); background: var(--accent-bg); }
-.setNavAvatar {
-  width: 30px; height: 30px; flex-shrink: 0; border-radius: 50%;
-  display: inline-flex; align-items: center; justify-content: center;
-  background: var(--accent-bg); color: var(--accent);
-  font-size: var(--fs-md); font-weight: 600;
-}
-.setNavAccount.active .setNavAvatar { background: var(--bg-surface); }
-.setNavAccountText { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
-.setNavAccountName { display: flex; align-items: center; gap: 6px; font-size: var(--fs-md); font-weight: 600; }
-.setNavAccountName > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.setNavAccountText .settingDesc { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.setNavAccount .quotaBar { margin: 3px 0 0; }
-.settingsNavBtn span { white-space: normal; }
-.settingsPane { overscroll-behavior: contain; }
-.setHead { padding: 0 0 18px; gap: 12px; }
 .setRow > .settingText { min-width: 0; }
 .setRow > :last-child { min-width: 0; max-width: 100%; }
 .setRow > .unitInput { width: 130px; }
-.setScope { display: inline-flex; align-items: center; gap: 4px; margin-left: 8px; font-size: var(--fs-2xs); color: var(--text-muted); font-weight: 400; min-width: 0; text-align: right; cursor: default; }
+.setScope { display: inline-flex; align-items: center; gap: var(--space-2); margin-inline-start: var(--space-4); font-size: var(--fs-2xs); line-height: var(--lh-caption); color: var(--text-hint); font-weight: 500; min-width: 0; text-align: end; cursor: default; } /* the tag role */
 .setScope svg { flex-shrink: 0; }
 .setScope.error { color: var(--danger); }
-.setNotice { font-size: var(--fs-sm); line-height: 1.6; color: var(--text-muted); margin: 8px 0; }
-.setControlGroup { border: 0; padding: 0; margin: 0; min-width: 0; display: inline-flex; align-items: center; gap: 6px; }
+.setControlGroup { border: 0; padding: 0; margin: 0; min-width: 0; display: inline-flex; align-items: center; gap: var(--space-4); }
 .setControlGroup:disabled { opacity: .5; }
-/* Settings search results: a row-like button — the pane's icon tile, the
-   label with the query marked, its hint, "Pane › Section" on the right. */
-.settingsSearchResult.uiBtn {
-  display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; align-items: center; gap: 11px;
-  height: auto; padding: 8px 12px; margin-top: 5px; flex-shrink: 0;
-  text-align: left; white-space: normal; font-weight: 400; border-radius: var(--radius-lg);
-}
-.settingsSearchResult .settingLabel { font-weight: 600; }
-.settingsSearchResult small { color: var(--text-muted); text-align: right; font-size: var(--fs-xs); }
 .settingsSearchMark { background: var(--accent-bg); color: inherit; border-radius: var(--radius-xs); padding: 0 1px; }
-.settingsSearchGroup {
-  margin: 12px 2px 0;
-  font-size: var(--fs-xs); font-weight: 600; color: var(--text-dim);
-}
-/* The search boxes carry their own ×; hide the browser's. */
-.settingsModal input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; display: none; }
 /* The unsaved-edits question (SubDialog, SettingsDialog): a tinted bar the
-   eye lands on, its two buttons always side by side — on the question's
-   line while it fits, else right-aligned under it. */
-.settingsUnsaved { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 16px; border-top: 1px solid var(--danger-border); padding: 14px 20px; font-size: var(--fs-sm); font-weight: 600; background: var(--danger-bg); }
+   eye lands on, saying what is unsaved, its buttons (Keep editing, Discard
+   changes, Save where the drafts can be saved) always side by side — on the
+   question's line while they fit, else right-aligned under it. */
+.settingsUnsaved { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-5) var(--space-6); border-top: 1px solid var(--danger-border); padding: var(--space-5) calc(var(--space-4) + var(--space-5)); font-size: var(--fs-sm); font-weight: 600; background: var(--danger-bg); }
 .settingsUnsaved > span:first-child { flex: 1 1 220px; min-width: 0; }
-.settingsUnsavedBtns { display: flex; align-items: center; gap: 8px; margin-left: auto; flex-shrink: 0; }
+.settingsUnsavedBtns { display: flex; align-items: center; gap: var(--space-4); margin-inline-start: auto; flex-shrink: 0; }
 .settingsUnsavedBtns .uiBtn { white-space: nowrap; }
 /* While a SubDialog asks, its question stands in the footer's place: the
    content's last button row (an inline one, settingsAlignStart, stays). */
 .reportModal:has(> .settingsUnsaved) > .settingsDialogContent .reportModalBtns:last-child:not(.settingsAlignStart) { display: none; }
-.settingsPane [data-setting]:focus { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: var(--radius-sm); }
-
-/* Appearance: comparable palette sketches, then the page and interface controls. */
-:is(.appearanceSettings, .toolbarSettings) { min-width: 0; }
-.settingsPane:has(> :is(.appearanceSettings, .toolbarSettings)) { padding-bottom: 18px; }
-.settingsDialogHeader { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-shrink: 0; }
+.settingsDialogHeader { display: flex; align-items: center; justify-content: space-between; gap: var(--layout-gutter); flex-shrink: 0; }
 .settingsDialogHeader .reportModalTitle { min-width: 0; margin: 0; }
-.setPictureChoices { display: grid; grid-template-columns: repeat(var(--picture-columns, 3), minmax(0, 1fr)); gap: 8px; }
+.setPictureChoices { display: grid; grid-template-columns: repeat(var(--picture-columns, 3), minmax(0, 1fr)); gap: var(--space-4); }
 .setPictureChoice.uiBtn {
   display: flex; align-items: center; justify-content: start;
-  min-width: 0; height: auto; padding: 8px; gap: 8px; white-space: normal; text-align: left;
+  min-width: 0; height: auto; padding: var(--space-4); gap: var(--space-4); white-space: normal; text-align: start;
 }
 .setPicturePreview { display: block; flex: 0 0 48px; width: 48px; height: 32px; border-radius: var(--radius-xs); }
-.setPictureCaption { position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; padding-right: 18px; }
+.setPictureCaption { position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--space-1); padding-inline-end: calc(var(--space-5) + var(--space-3)); }
 .setPictureName { font-size: var(--fs-xs); font-weight: 600; line-height: 1.3; }
 .setPictureHint { color: var(--text-secondary); font-size: var(--fs-2xs); font-weight: 400; line-height: var(--lh-ui); }
-.setPictureCheck { position: absolute; right: 0; top: 0; width: 14px; height: 14px; display: grid; place-items: center; }
+.setPictureCheck { position: absolute; inset-inline-end: 0; top: 0; width: 14px; height: 14px; display: grid; place-items: center; }
 .setPictureChoice.on .setPictureCheck { border-radius: 50%; background: var(--accent); color: var(--on-accent); }
 
 /* IconChoices: stacked tiles — glyph over name over hint, centered. */
-.setIconTiles { margin: 2px 0 4px; }
-.setIconTiles .setPictureChoice.uiBtn { position: relative; flex-direction: column; align-items: center; gap: 6px; padding: 10px 8px 8px; }
+.setIconTiles { margin: var(--space-1) 0 var(--space-2); }
+.setIconTiles .setPictureChoice.uiBtn { position: relative; flex-direction: column; align-items: center; gap: var(--space-3); padding: var(--space-5) var(--space-4) var(--space-4); }
 /* The check sits in the tile's top-right corner, not beside the caption. */
 .setIconTiles .setPictureCaption { position: static; flex: auto; width: 100%; align-items: center; text-align: center; padding-right: 0; gap: 1px; }
-.setIconTiles .setPictureCheck { top: 6px; right: 6px; }
+.setIconTiles .setPictureCheck { top: var(--space-3); inset-inline-end: var(--space-3); }
 .setTileIcon {
   flex: 0 0 34px; width: 34px; height: 34px;
   display: inline-flex; align-items: center; justify-content: center;
@@ -854,229 +656,105 @@ button.aiModelTag:disabled { cursor: default; }
   .setIconTiles .setPictureChoices { grid-template-columns: repeat(var(--picture-columns, 3), minmax(0, 1fr)); }
   .setIconTiles .setPictureHint { display: block; }
 }
-/* GlyphChoices: the glyph beside a one-line name over a one-line hint, at
-   every width (no stacking on a phone), so every tile is one height; a
-   tile is wide enough for a name like "Qwen Coding Plan", and as many fit
-   to a row as the width takes. */
+/* GlyphChoices: the glyph beside a one-line name over a hint of up to two
+   lines (the hint is what tells the tiles apart, so it wraps rather than
+   being cut), at every width (no stacking on a phone), the tiles of a row
+   one height; a tile is wide enough for a name like "Qwen Coding Plan",
+   and as many fit to a row as the width takes. */
 .setGlyphTiles .setPictureChoices { grid-template-columns: repeat(auto-fill, minmax(min(100%, 168px), 1fr)); }
-.setGlyphTiles .setPictureChoice.uiBtn { flex-direction: row; gap: var(--space-3); padding: var(--space-3) var(--space-4); }
+/* Top-aligned, so every name in a row sits on one line whether its hint
+   takes one line or two; the glyph centred on the name's line. */
+.setGlyphTiles .setPictureChoice.uiBtn { flex-direction: row; align-items: flex-start; gap: var(--space-3); padding: var(--space-3) var(--space-4); }
+.setGlyphTiles .setPictureCaption { padding-top: var(--space-1); }
 .setGlyphTiles .setPictureCaption { flex: 1; gap: 1px; padding-right: 0; }
 /* Only the name's line keeps room for the check in the corner. */
-.setGlyphTiles .setPictureName { padding-right: 18px; }
-.setGlyphTiles :is(.setPictureName, .setPictureHint) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.setGlyphTiles .setPictureName { padding-inline-end: calc(var(--space-5) + var(--space-3)); }
+.setGlyphTiles .setPictureName { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.setGlyphTiles .setPictureHint { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
 .setTileGlyph { flex: 0 0 auto; display: inline-flex; }
-.appearancePdf { display: flex; align-items: center; gap: 12px; border: 1px solid var(--border-subtle); border-radius: var(--radius-md); padding: 8px 10px; }
-.appearancePdfPreview { flex: 0 0 40px; width: 40px; height: 49px; }
-.appearancePdfControls { flex: 1; min-width: 0; }
-/* Appearance › Colors: one card per colour group — its name, its swatches
-   drawn at their alpha, a "+" swatch — and, under a selected swatch, the
-   editor: the native colour picker (the tool strip's custom-colour swatch),
-   the opacity slider and Remove. */
-.paletteGroup { display: flex; flex-direction: column; gap: 8px; margin: 4px 8px; }
-.paletteGroupHead { display: flex; align-items: center; gap: 6px; }
-.paletteGroupName {
-  flex: 1 1 auto; min-width: 0;
-  font: inherit; font-weight: 600; color: var(--text-primary); /* ui-allow font-inherit: an input, which the control reset does not zoom */
-  background: transparent; border: 1px solid transparent; border-radius: var(--radius-md);
-  padding: 2px 6px; margin-left: -6px;
-}
-.paletteGroupName:hover { border-color: var(--border-subtle); }
-.paletteGroupName:focus { outline: none; border-color: var(--accent); background: var(--bg-input, var(--bg-block)); }
-.paletteGroupCount { font-size: var(--fs-xs); color: var(--text-dim); white-space: nowrap; }
-.paletteSwatches { display: flex; flex-wrap: wrap; gap: 6px; }
-.paletteSwatch { width: 22px; height: 22px; display: inline-flex; align-items: center; justify-content: center; }
-.paletteSwatch.selected { box-shadow: 0 0 0 2px var(--accent); border-color: var(--bg); }
-.paletteAdd { background: var(--bg-block); color: var(--text-muted); border-style: dashed; }
-.paletteAdd:hover:not(:disabled) { color: var(--text-primary); border-color: var(--text-muted); }
-.paletteAdd:disabled { opacity: 0.4; cursor: default; }
-.paletteEditor {
-  display: flex; align-items: flex-start; gap: 14px;
-  padding: 10px; border-radius: var(--radius-md);
-  background: var(--bg-subtle); border: 1px solid var(--border-subtle);
-}
-.paletteEditorSide { display: flex; flex-direction: column; gap: 8px; min-width: 0; flex: 1 1 auto; }
-.paletteEditorName { font-weight: 600; color: var(--text-primary); }
-.paletteEditorSide .uiBtn { align-self: flex-start; }
-.paletteEditor > .uiClose { margin-left: auto; }
-@media (max-width: 560px) { .paletteEditor { flex-wrap: wrap; } }
-/* Toolbars › Text highlighters (TextHighlighters.jsx): a row per
-   highlighter — grip, look, name, key, On the strip, Edit, Duplicate,
-   Remove — the hidden ones muted under their line, and a row's editor (its
-   style, its colours) under it. */
-.hlHint { margin: 0 8px 6px; }
-.hlRow { display: flex; flex-direction: column; gap: 8px; padding: 4px 8px; border-radius: var(--radius-md); transition: opacity var(--dur-fast); }
-.hlRow.lifted { opacity: 0.4; }
-/* on a narrow pane its buttons wrap under the name rather than widen it */
-.hlRowHead { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.hlRowHead .hlName { flex: 1 1 6em; min-width: 6em; font-weight: 500; }
-.hlRow.off .hlName, .hlRow.off .markGlyph { opacity: 0.6; }
-.hlKey {
-  min-width: 18px; height: 18px; padding: 0 4px; box-sizing: border-box;
-  display: inline-flex; align-items: center; justify-content: center;
-  border: 1px solid var(--border-subtle); border-radius: var(--radius-xs);
-  color: var(--text-dim); font-size: var(--fs-2xs); font-variant-numeric: tabular-nums;
-}
-.hlKey.none { border-color: transparent; }
-.hlOpen { transform: rotate(180deg); }
-.hlRowEditor { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 0 0 6px 28px; }
-.hlSep { margin: 6px 8px 2px; color: var(--text-dim); font-size: var(--fs-xs); border-top: 1px solid var(--border-subtle); padding-top: 6px; }
-.hlActions { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px; }
 
-/* The colour picker (shared/ui/ColorPicker.jsx): the square, the two bars
-   and the fields. Its gradients are inline styles. */
-.colorPicker { display: flex; flex-direction: column; gap: 8px; width: 220px; max-width: 100%; flex-shrink: 0; }
-.cpArea, .cpBar { position: relative; border-radius: var(--radius-md); border: 1px solid var(--border-subtle); cursor: crosshair; touch-action: none; }
-.cpArea { height: 140px; }
-.cpBar { height: 14px; cursor: ew-resize; }
-.cpArea:focus-visible, .cpBar:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.cpHandle {
-  position: absolute; width: 14px; height: 14px; border-radius: var(--radius-full);
-  border: 2px solid var(--bg); box-shadow: 0 0 0 1px var(--text-muted);
-  transform: translate(-50%, -50%); pointer-events: none;
-}
-.cpBar .cpHandle { top: 50%; }
-.cpFields { display: flex; align-items: center; gap: 6px; }
-.cpPreview { width: 26px; height: 26px; border-radius: var(--radius-full); border: 1px solid var(--border-subtle); overflow: hidden; flex-shrink: 0; }
-.cpPreview > span { display: block; width: 100%; height: 100%; }
-.cpHex, .cpAlphaField input {
-  font: inherit; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; color: var(--text-primary);
-  background: var(--bg-input, var(--bg-block)); border: 1px solid var(--border-subtle); border-radius: var(--radius-md);
-  padding: 4px 6px; min-width: 0;
-}
-.cpHex { flex: 1 1 auto; width: 90px; font-family: var(--font-mono); }
-.cpAlphaField { display: inline-flex; align-items: center; gap: 2px; color: var(--text-muted); font-size: var(--fs-sm); }
-.cpAlphaField input { width: 52px; text-align: right; }
-.appearancePdf .setRow { padding: 0; grid-template-columns: minmax(0, 1fr) auto; }
-.appearancePdf .setIcon { display: none; }
-.appearanceInterface { border: 1px solid var(--border-subtle); border-radius: var(--radius-md); padding: 2px 10px; }
-.appearanceInterface .setRow { padding: 8px 0; border-radius: 0; }
-.appearanceInterface .setRow + .setRow { border-top: 1px solid var(--border-subtle); }
-.appearanceInterface .stepper { flex-wrap: wrap; row-gap: 6px; }
-/* These rows contain controls; the row itself is not an interactive surface.
-   Suppress the shared settingRow hover fill; buttons keep their shared states. */
-:is(.appearanceSettings, .toolbarSettings) .setRow:hover { background: transparent; }
-
-/* A bar's layout (BarLayoutSection): its rows in the bar's order, each led
-   by a ⋮⋮ grip that drags it up or down (the shared .dropBar marks where it
-   lands, the .dragGhost rides with the pointer) or moves it with the arrow
-   keys. A hidden item's row reads muted, as the bar would leave it out:
-   its icon faded and its label in the hint's colour, the hint as it was. */
-.barLayoutList { position: relative; display: flex; flex-direction: column; }
-.barLayoutRow { display: flex; align-items: center; gap: 2px; flex-shrink: 0; transition: opacity var(--dur-fast); }
-.barLayoutList .barLayoutRow > .setRow { flex: 1 1 0; min-width: 0; padding-left: 4px; }
-/* A row's mode, then its place while pages are side by side (the top bar's). */
-.barLayoutChoices { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
-.barLayoutGrip {
-  width: var(--ctl-icon-btn-xs); height: var(--ctl-icon-btn); flex-shrink: 0; padding: 0;
-  display: inline-flex; align-items: center; justify-content: center;
-  border: none; border-radius: var(--radius-xs); background: transparent;
-  color: var(--text-muted);
-  cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none;
-  transition: color var(--dur-fast), background var(--dur-fast);
-}
-.barLayoutGrip:hover { background: var(--bg-subtle); color: var(--text-bright); }
-.barLayoutGrip:active { cursor: grabbing; }
-.barLayoutRow.off .setIcon { opacity: 0.55; }
-.barLayoutRow.off .settingLabel { color: var(--text-muted); }
-.barLayoutRow.lifted { opacity: 0.4; }
-.dragGhost.barLayoutGhost {
-  transform: translate(-6px, -50%);
-  display: inline-flex; align-items: center; gap: 6px;
-  padding: 4px 10px;
-  font-size: var(--fs-sm);
-  white-space: nowrap;
-}
-
-.libraryDisplay { margin: 8px 0; }
-.libraryDisplayDemo { display: grid; grid-template-columns: minmax(0, 260px) minmax(0, 1fr); align-items: center; gap: 24px; padding: 18px; border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); }
-.libraryDisplayExample { margin: 0; min-width: 0; }
-.libraryDisplayExample figcaption { margin-bottom: 8px; font-size: var(--fs-2xs); color: var(--text-muted); }
-.libraryDisplayCard .pageCardBody { min-height: 97px; }
-.libraryDisplayCard .pageCardCover .tileGlyph { width: 48px; height: 48px; }
-.libraryDisplayControls { min-width: 0; }
-.libraryDisplayControls .setRow { grid-template-columns: 28px minmax(0, 1fr) auto; }
-.libraryDisplayControls .setRow > .settingText { padding-right: 0; grid-column: 2; grid-row: 1; }
-.libraryDisplayControls .setRow > .switch { grid-column: 3; grid-row: 1; }
-
-.integrationDetails { display: grid; gap: 10px; padding: 8px 0; }
+.integrationDetails { display: grid; gap: var(--space-5); padding: var(--space-4) 0; }
 .integrationDetails p { margin: 0; font-size: var(--fs-sm); line-height: 1.5; }
-.integrationDetails textarea { width: 100%; box-sizing: border-box; resize: vertical; font-family: var(--font-mono); }
 .integrationDetails > button { justify-self: start; }
-.integrationActions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+/* CopyField's box is as tall as its text wraps (SettingsKit.jsx fits it):
+   no grip, nothing to scroll; every line keeps clear of the copy button. */
+.integrationCode textarea { display: block; width: 100%; box-sizing: border-box; resize: none; overflow: hidden; font-family: var(--font-mono); }
 .integrationCode { position: relative; }
-.integrationCode .aiKeyInput { margin: 0; padding-right: 44px; }
-.integrationCopy { position: absolute; top: 6px; right: 6px; }
+/* At least as tall as its copy button and the inset around it, so a one-line
+   command holds the button inside its edge (the fitted height yields to
+   min-height; a longer one still grows), its line centred beside it. */
+.integrationCode .aiKeyInput {
+  margin: 0; padding-inline-end: calc(var(--ctl-btn-sm) + var(--space-2) + var(--space-4)); padding-block: var(--space-4);
+  min-height: calc(var(--ctl-icon-btn) + 2 * var(--space-2));
+}
+.integrationCopy { position: absolute; top: var(--space-2); inset-inline-end: var(--space-2); }
 .integrationCopy.on { color: var(--accent); }
 .integrationCopyStatus:empty { display: none; }
-.integrationAdvanced { margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--border-subtle); }
-.integrationAdvanced summary, .integrationDetails summary { cursor: pointer; font-size: var(--fs-sm); }
-.integrationAdvanced > summary { font-weight: 600; }
-.integrationDetails .setStep { margin-bottom: 4px; }
-/* Four assistants no longer fit one line on a phone. */
-.integrationDetails [role="group"] > .segGroup { flex-shrink: 1; flex-wrap: wrap; row-gap: 4px; }
+.integrationDetails .setStep { margin-bottom: var(--space-2); }
+/* A terminal platform's choice scrolls sideways on a phone (.segGroup). */
+.integrationDetails [role="group"] > .segGroup { flex-shrink: 1; min-width: 0; }
 /* The workspaces a connection may read: a checklist under a step or a row. */
 .integrationSpaces { min-height: 0; max-height: 240px; }
 /* A workspace row: the checkbox and name as one label, then what the connection may do there. */
 .integrationSpace { cursor: default; }
-.integrationSpace > label { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; cursor: pointer; }
-.integrationEdit { padding: 0 0 12px 36px; }
-.integrationCreateControls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.integrationCreateControls .aiKeyInput { flex: 1; width: 100px; min-width: 0; margin: 0; }
+.integrationSpace > label { display: flex; align-items: center; gap: var(--space-4); flex: 1; min-width: 0; cursor: pointer; }
 
+/* --- narrow --------------------------------------------------------------
+   The dialog's own layout follows the window (settingsDialog.css): a
+   narrower rail at 820 px, at 620 px the phone's, full screen with the
+   rail as the category index (the index first when Settings opened on no
+   pane; a pane's "‹ Settings" back to it). A row follows the width it has: inside the dialog only the
+   pane's (@container settings-pane, 36rem, a size that grows with the
+   Interface size), elsewhere (the share popover, a page's dialogs, which
+   use the same rows) the window's, the same rules for both. A narrow row
+   puts its control under its text, from the text's column to the row's
+   end (from the row's start when it has no icon), a Segmented too (on one
+   line, scrolling sideways when it must); a switch (Toggle's `switchRow`)
+   stays beside its words, ending on E1, and so does a lone small button
+   (Row's `btnRow`: Report…, Open, Edit…), in a column of at most half
+   the row, its words wrapping inside it if they must. The pane's padding
+   follows the window (the pane is the container its rows ask). */
 @media (max-width: 820px) {
-  .settingsSidebar { flex-basis: 180px; }
-  .settingsPane { padding: 20px; }
-  .agentToolTable thead th { top: calc(-1 * (var(--space-6) + var(--space-3))); }
-  .setRow { grid-template-columns: 28px minmax(0, 1fr); gap: 8px 11px; }
-  .setRow > :last-child:not(.settingText) { grid-column: 2; justify-self: start; }
-  .setRow > .switch { justify-self: end !important; grid-column: 2; grid-row: 1; }
-  .setRow:has(> .switch) > .settingText { padding-right: 60px; grid-column: 2; grid-row: 1; }
-  .setRow:has(> .toggleGroup) { grid-template-columns: 28px minmax(0, 1fr); }
-  .setRow > .segGroup { grid-column: 1 / -1 !important; flex-wrap: wrap; row-gap: 4px; }
-  .setRow > .barLayoutChoices { grid-column: 1 / -1 !important; justify-content: flex-start; }
-  .setRow > .barLayoutChoices > .segGroup { flex-shrink: 1; flex-wrap: wrap; row-gap: 4px; }
-  .setSlider .setRange { width: min(160px, 35vw); }
+  .setRow:not(.settingsPane *, .switchRow, .btnRow) { grid-template-columns: var(--set-icon-col, 28px) minmax(0, 1fr); row-gap: var(--space-4); }
+  .settingRow.setRow.noIcon:not(.settingsPane *, .switchRow, .btnRow) { grid-template-columns: minmax(0, 1fr); }
+  .setRow:not(.settingsPane *, .switchRow, .btnRow, .wide) > :last-child:not(.settingText) { grid-column: 2 / -1; justify-self: start; }
+  .setRow.noIcon:not(.settingsPane *, .switchRow, .btnRow, .wide) > :last-child:not(.settingText) { grid-column: 1 / -1; }
+  .setRow.btnRow:not(.settingsPane *) { grid-template-columns: var(--set-icon-col, 28px) minmax(0, 1fr) fit-content(50%); }
+  .settingRow.setRow.btnRow.noIcon:not(.settingsPane *) { grid-template-columns: minmax(0, 1fr) fit-content(50%); }
+  .setRow.btnRow:not(.settingsPane *) > :last-child:not(.settingText) { white-space: normal; }
+  .setSlider:not(.settingsPane *) .setRange { width: min(160px, 35vw); }
+  .setPictureChoices:not(.settingsPane *) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .setPictureChoice.uiBtn:not(.settingsPane *) { flex-direction: column; gap: var(--space-2); }
+  .setPicturePreview:not(.settingsPane *) { flex-basis: auto; width: 70px; height: 28px; max-width: 100%; }
+  .setPictureCaption:not(.settingsPane *) { flex: auto; width: 100%; }
+  .setPictureHint:not(.settingsPane *) { display: none; }
+}
+@container settings-pane (max-width: 36rem) {
+  .setRow:not(.switchRow, .btnRow) { grid-template-columns: var(--set-icon-col, 28px) minmax(0, 1fr); row-gap: var(--space-4); }
+  .settingRow.setRow.noIcon:not(.switchRow, .btnRow) { grid-template-columns: minmax(0, 1fr); }
+  .setRow:not(.switchRow, .btnRow, .wide) > :last-child:not(.settingText) { grid-column: 2 / -1; justify-self: start; }
+  .setRow.noIcon:not(.switchRow, .btnRow, .wide) > :last-child:not(.settingText) { grid-column: 1 / -1; }
+  .setRow.btnRow { grid-template-columns: var(--set-icon-col, 28px) minmax(0, 1fr) fit-content(50%); }
+  .settingRow.setRow.btnRow.noIcon { grid-template-columns: minmax(0, 1fr) fit-content(50%); }
+  .setRow.btnRow > :last-child:not(.settingText) { white-space: normal; }
+  .setSlider .setRange { width: min(160px, 35cqi); }
+  /* A stacked row's menu never runs past the row; a card's header whose
+     actions do not fit beside its label puts them on a line of their own. */
+  .setRow .uiSelectBtn { max-width: 100%; }
+  .setSection.card { flex-wrap: wrap; row-gap: var(--space-2); height: auto; min-height: var(--layout-label-line); }
   .setPictureChoices { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .setPictureChoice.uiBtn { flex-direction: column; gap: 4px; }
+  .setPictureChoice.uiBtn { flex-direction: column; gap: var(--space-2); }
   .setPicturePreview { flex-basis: auto; width: 70px; height: 28px; max-width: 100%; }
   .setPictureCaption { flex: auto; width: 100%; }
   .setPictureHint { display: none; }
-  .libraryDisplayDemo { grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 14px; }
-  .libraryDisplayExample { width: min(260px, 100%); justify-self: center; }
-  .libraryDisplayControls .setRow:has(> .switch) > .settingText { padding-right: 0; }
-  .libraryDisplayControls .setRow > .switch { grid-column: 3; }
-  .appearancePdf .setRow > .settingText { grid-column: 1; }
-  .appearancePdf .setRow > .switch { grid-column: 2; }
-  .appearancePdf .setRow:has(> .switch) > .settingText { padding-right: 0; }
 }
 @media (max-width: 620px) {
-  .settingsModal { width: 100vw; height: 100dvh; border-radius: 0; }
-  .settingsTopbar { padding: 12px; gap: 8px; flex-wrap: wrap; }
-  .settingsSearch { order: 2; width: 100%; }
-  .settingsTopTitle { font-size: var(--fs-body); }
-  .settingsMobileBack { display: inline-flex; }
-  .settingsSidebar { display: none; }
-  .settingsIndexOpen .settingsSidebar { display: flex; flex: 1; border-right: 0; }
-  .settingsIndexOpen .settingsPane, .settingsIndexOpen .settingsMobileBack { display: none; }
-  .settingsNavBtn { padding: 14px 12px; }
-  .settingsPane { padding: 18px; }
-  .setStats { gap: 6px; }
-  .metaStatRow { grid-template-columns: 18px minmax(0, 1fr) 58px 50px 58px 58px 24px; padding: 3px 6px; font-size: var(--fs-2xs); }
-  .settingsUnsaved { padding: 12px; }
+  .settingsUnsaved { padding: var(--space-5); }
 }
-
-/* --- Keyboard pane (SettingsKeyboard.jsx): layout only --------------------- */
-.keyFilterBox { display: inline-flex; align-items: center; gap: 4px; }
-.keyFilter { width: 220px; margin: 0; }
-.keyGroupLabel {
-  margin: 10px 8px 2px;
+@container settings-pane (max-width: 32rem) {
+  .setIconTiles .setPictureChoices { grid-template-columns: repeat(var(--picture-columns, 3), minmax(0, 1fr)); }
+  .setIconTiles .setPictureHint { display: block; }
+  /* Glyph tiles two to a row (their hints clamp at two lines), not one
+     tile per line pushing what follows them down a phone's screen. */
+  .setGlyphTiles .setPictureChoices { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
-.keyBinding { display: inline-flex; align-items: center; gap: 6px; }
-.keyChip { min-width: 72px; justify-content: center; }
-.keyChip:disabled { opacity: 1; cursor: default; }
-.keyChip .keyState { font-size: var(--fs-2xs); color: var(--text-muted); }
-.keyChip.recording { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-bg); }
-.keyChip.unbound .keyState { font-style: italic; }
-.keyChip.conflict .keyCap { border-color: var(--danger); color: var(--danger); }
-.keyboardPane [data-conflict="true"] .settingDesc { color: var(--danger); }
-.keyboardPane .setRow:has(.keyBinding) { padding-block: 5px; }

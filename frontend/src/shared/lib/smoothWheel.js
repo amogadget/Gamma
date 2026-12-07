@@ -1,4 +1,4 @@
-// Smooth scrolling for a notched mouse wheel (Settings → Reading › PDFs).
+// Smooth scrolling for a notched mouse wheel (Settings → Reading & editing › Viewing PDFs).
 //
 // A wheel with notches scrolls in jumps, one notch at a time (Chromium moves
 // 100 px per three lines of the system's wheel setting), and a browser

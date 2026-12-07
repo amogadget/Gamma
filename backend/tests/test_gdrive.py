@@ -1,5 +1,5 @@
 """Google Drive as a backup destination (gamma/gdrive.py,
-gamma/cloud_account.py, docs/dev/debugging.md "Google Drive") against an
+gamma/cloud_account.py, docs/dev/backups.md "Google Drive") against an
 in-memory Google (tests/gdrive_fake.py), and through it what every cloud
 connection does alike: connecting through the device flow or the sign-in
 page with Gamma's own app (or a server's own), the client's files (folders
@@ -468,7 +468,7 @@ def test_the_copies_in_drive_through_the_api(drive, google):
 
 
 def test_several_copies_come_back_as_new_workspaces_in_one_job(drive, google):
-    """Cloud copies' Restore all: the workspaces this server lacks, each
+    """Saved snapshots' Restore all: the workspaces this server lacks, each
     from its copy, in one job; a copy that cannot be restored is reported,
     its workspace goes again, and the rest go on."""
     make_user("gd_many", "gd-many-pw", is_admin=1)

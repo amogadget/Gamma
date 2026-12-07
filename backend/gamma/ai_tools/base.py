@@ -22,6 +22,7 @@ from ..blocks_store import (FOLDERS, LABELS, PATH_SEP, TRASH, descend, filed_fol
                             valid_block_id)
 from ..documents.model import file_hash, page_document
 from ..ops import ensure_filing
+from ..page_reading import READING_PREFIX, refusal as reading_refusal
 from ..work_folders import paths as work_paths
 from ..work_folders.library import work_folder_of
 from ..work_folders.marks import Tree
@@ -45,7 +46,7 @@ _LIST_CAP = 400         # lines one listing call shows: list_pages' `limit` at m
 _TITLE_MAX = 300
 # read_page's document-text window: what one call returns when the model
 # doesn't ask (default) and the most it may ask for (cap). The cap is the
-# Settings → AI → Tool usage "Read window" preference — requests carry it as
+# Settings → AI → Chat › What a message reads "Read window" preference — requests carry it as
 # read_char_limit and it rides in the scope dict; these are the fallbacks.
 READ_CHARS_DEFAULT = 6000
 READ_CHARS_CAP = 20000
@@ -283,7 +284,10 @@ def _load_scoped_page(conn, scope: dict, args: dict, reach=_NO_REACH):
     is filed in, which for a sub-page are its top page's (blocks_store's
     filing rule); exactly one side is set. ``reach``: the chat's
     (``_reach``) when the caller worked it out already. Without a
-    ``page_id``, a ``path`` names a work folder's file (``_page_by_path``)."""
+    ``page_id``, a ``path`` names a work folder's file (``_page_by_path``).
+    A call that changes the page (``writes_page``, the registry's from the
+    tool's ``page_write``) is refused on a page the account set to Reading
+    (gamma/page_reading.py), read now, so a lock set mid-reply holds."""
     page_id = str(args.get("page_id") or "").strip()
     path = args.get("path")
     if not page_id and isinstance(path, str) and path.strip():
@@ -300,7 +304,10 @@ def _load_scoped_page(conn, scope: dict, args: dict, reach=_NO_REACH):
     folders = filed_folders(conn, page_id)
     if not _page_in_scope(conn, scope, page_id, folders, reach):
         return None, "error: page is outside this chat's scope"
-    return (page_id, row[1] or "Untitled", props, folders), None
+    title = row[1] or "Untitled"
+    if scope.get("writes_page") and (refused := reading_refusal(conn, scope.get("actor") or "", page_id, title)):
+        return None, refused
+    return (page_id, title, props, folders), None
 
 
 def _scope_pages(conn, scope: dict) -> dict:
@@ -342,7 +349,8 @@ def _scope_page(title: str, view) -> dict:
 def _load_scoped_block(conn, scope: dict, block_id) -> tuple:
     """Fetch any block (a page root or a nested note block) and enforce the
     scope via the page it lives in. Returns
-    ``((row_dict, page_id, page_title), error)`` — exactly one side is set."""
+    ``((row_dict, page_id, page_title), error)`` — exactly one side is set;
+    the error of a page in Reading is ``_load_scoped_page``'s own."""
     block_id = str(block_id or "").strip()
     row = conn.execute(
         "SELECT id, parent_id, position, content, properties FROM unified_blocks WHERE id = ?",
@@ -353,7 +361,7 @@ def _load_scoped_block(conn, scope: dict, block_id) -> tuple:
     page_id = block_id if row[1] == "root" else page_root_id(conn, block_id)
     loaded, error = _load_scoped_page(conn, scope, {"page_id": page_id})
     if error:
-        return None, "error: block is outside this chat's scope"
+        return None, error if error.startswith(READING_PREFIX) else "error: block is outside this chat's scope"
     _, page_title, _, _ = loaded
     try:
         props = json.loads(row[4] or "{}")

@@ -1,0 +1,41 @@
+/* BudgetSlider (settings/BudgetSlider.jsx): a text budget read in pages.
+   The track, then the pages, then the exact characters in the kit's
+   UnitInput. The pages' readout has one width, room for the longest
+   ("≈ 556 pages", the most 1,000,000 characters reads as), so every
+   track and every box in a card sits in the same column. */
+.budgetSlider {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+  flex-shrink: 0;
+  min-width: 0;
+}
+.budgetRange { width: calc(150px * var(--ui-scale, 1)); min-width: 0; margin: 0; cursor: pointer; }
+.budgetPages {
+  flex-shrink: 0;
+  width: 11ch;
+  color: var(--text-primary);
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  text-align: end;
+}
+/* The characters' box has room for the longest budget, 1,000,000 (seven
+   digits), beside its unit: 7ch at the box's own size (--fs-sm), its start
+   padding and border, and the unit's room (settings.css .unitInput), so no
+   figure is cut. */
+.budgetChars { flex-shrink: 0; font-size: var(--fs-sm); }
+.budgetChars .unitInput {
+  width: calc(7ch + 10px + 11px + var(--space-3) + var(--unit-ch, 0) * 0.65 * var(--fs-2xs) + 2px + var(--space-2));
+}
+
+/* A narrow pane: the row's control goes under its text (settings.css) and
+   spans its cell, S2 to E1: the track on a line of its own, then the pages
+   from S2 and the characters' box ending on E1, as every control there
+   ends. */
+@container settings-pane (max-width: 36rem) {
+  .budgetSlider { display: flex; flex-wrap: wrap; justify-content: space-between; row-gap: var(--space-2); width: 100%; }
+  .budgetRange { flex: 1 0 100%; width: auto; }
+  .budgetPages { width: auto; text-align: start; }
+}

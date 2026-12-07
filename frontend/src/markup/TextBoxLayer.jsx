@@ -27,7 +27,7 @@ import { BlockMarkdown, renderNoteTable } from "../editor/BlockTree";
 import { sourceOffsetAtPoint } from "../editor/clickToSource";
 import { pickerColors } from "../shared/model/palette.js";
 import { usePalette } from "../shared/ui/paletteContext.js";
-import { ColorChoices, InkTooltips, useSelectionMenuAnchor } from "../ink/InkLayer";
+import { ColorChoices, InkTooltips, PAGE_CONTROLS, useSelectionMenuAnchor } from "../ink/InkLayer";
 import { swallowClick } from "../shared/ui/press.js";
 import { isTextField } from "../shared/lib/hotkeys.js";
 import { t } from "../shared/i18n/i18n.js";
@@ -71,9 +71,10 @@ export function TextBoxLayer({ surface, wrapRef, width, height, marks }) {
       if (!L.armed || !L.width) return;
       if (press) { end(); return; } // a second finger: a pinch, not a box
       // a box, the ruler (its band moves it, ink/InkLayer.jsx InkRuler), a
-      // selected picture and its controls (markup/PictureLayer.jsx) or a
-      // comment card beside the page keeps its press
-      if (e.button !== 0 || e.target.closest?.(".textBox, .inkRuler, .pagePicture.selected, .pictureHandle, .pictureCrop, .commentMargin")) return;
+      // selected picture and its controls (markup/PictureLayer.jsx) or the
+      // page's own controls (ink/InkLayer.jsx PAGE_CONTROLS: a comment card
+      // beside the page, an agent's change's buttons) keeps its press
+      if (e.button !== 0 || e.target.closest?.(`.textBox, .inkRuler, .pagePicture.selected, .pictureHandle, .pictureCrop, ${PAGE_CONTROLS}`)) return;
       e.preventDefault();
       e.stopPropagation();
       // The box being typed in is left at the press, an edit before the new box exists.
@@ -132,7 +133,6 @@ const TextBox = React.memo(function TextBox({ block, width, height, readOnly, ar
   // shaded until the moment it was written, and a click plays from there.
   const replayState = useBlockFrame(block.properties?.t0);
   const ref = useRef(null);
-  const editorRef = useRef(null);
   // A press on the box, its band or its width handle: {id, mode ("move" |
   // "width"), x, y, shown (its size as drawn), el (the element holding the
   // pointer), moved, dead (a second contact made it a pinch), off (its
@@ -159,12 +159,13 @@ const TextBox = React.memo(function TextBox({ block, width, height, readOnly, ar
     return { w: r.width / k, h: r.height / k, k };
   };
 
-  // A selected box: a press anywhere else but its menu and the tool strip
-  // (whose Text options restyle it) lets go of it; its keys (a focused
-  // field or dialog keeps its own) move, delete, open or leave it.
+  // A selected box: a press anywhere else but its menu, the tool strip
+  // (whose Text options restyle it) and its text's selection toolbar lets
+  // go of it; its keys (a focused field or dialog keeps its own) move,
+  // delete, open or leave it.
   useEffect(() => {
     if (!selected) return undefined;
-    const away = (e) => { if (!ref.current?.contains(e.target) && !e.target.closest?.(".pdfInkBar, .textBoxMenu")) actions.onBoxDeselect(); };
+    const away = (e) => { if (!ref.current?.contains(e.target) && !e.target.closest?.(".pdfInkBar, .textBoxMenu, .selTools")) actions.onBoxDeselect(); };
     const key = (e) => {
       if (isTextField(e.target) || e.target.closest?.(".reportOverlay") || e.ctrlKey || e.metaKey || e.altKey) return;
       const step = ARROWS[e.key], d = e.shiftKey ? 10 : 1;
@@ -294,12 +295,12 @@ const TextBox = React.memo(function TextBox({ block, width, height, readOnly, ar
       onPointerCancel={cancel} onLostPointerCapture={lost} onClickCapture={onClick}>
       <div className="textBoxBody" style={{ color: box.color, background: box.bg || undefined }}>
         {editing ? (
-          <BlockCmEditor ref={editorRef} autoFocus className="blockEditorCm textBoxEditor" value={block.content || ""}
+          <BlockCmEditor autoFocus formatting className="blockEditorCm textBoxEditor" value={block.content || ""}
             clickPos={editing.at} pinScroll refLabels={NO_LABELS} renderTable={renderNoteTable}
             onChange={(e) => actions.onBoxText(block.id, e.target.value)}
             onBlur={() => actions.onBoxLeave(block.id, false)}
             onKeyDown={(e) => {
-              if (e.key !== "Escape") { actions.onBoxKey(e, editorRef.current); return; }
+              if (e.key !== "Escape") return;
               e.preventDefault();
               e.stopPropagation();
               actions.onBoxLeave(block.id, true);

@@ -3,8 +3,7 @@ import { test } from "node:test";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
-import remarkMath from "remark-math";
+import { remarkGfmParse as remarkGfm, remarkMathParse as remarkMath } from "../src/shared/lib/markdown.js";
 import { diagramFence, diagramWidth, mermaidMath, normalizeChatMarkdown, remarkDiagrams, remarkLoneDisplayMath, scanDiagramFences,
   setDiagramWidth } from "../src/shared/lib/diagramMarkdown.js";
 

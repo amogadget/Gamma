@@ -1,0 +1,137 @@
+<svg viewBox="0 0 320 200" xmlns="http://www.w3.org/2000/svg" focusable="false" data-len="7.4" data-beats="1.2 1.75 3.15 5.2" aria-label="A theme picked on one server reaches the other through Gamma Cloud; the API key stays">
+  <!-- Settings sync with Gamma Cloud (docs/dev/settings.md "Where settings
+       are stored", docs/dev/cloud_accounts.md "The preference profile";
+       settings/SettingsCloudSignIn.jsx CloudSyncRow, SettingsAppearance.jsx).
+       Two of your Gamma servers side by side, each named by its host, each
+       showing Settings: Appearance's Theme section (an account section: its
+       tag is the cloud once synced) with the theme gallery's tiles, and an
+       API key under AI (kept on the server, never in the profile). Between
+       them Gamma Cloud. On the left a dark theme is picked: the choice lights
+       and stays lit while it goes up to Gamma Cloud and down to the other
+       server, where the same tile is then chosen. The API key does not
+       travel: the left one stays where it is (a lock badge pops on it), the
+       right server's field stays an empty slot and flashes empty. The pointer rests in the gap's foot.
+       Beats: 1.2 the theme picked; 1.75 up to Gamma Cloud; 3.15 down to the
+       other server; 5.2 the API key stays. The accent is the sync: the
+       chosen tile's ring, the lit section, the links, their packets and the
+       cloud's tag lighting. -->
+
+  <!-- the first server -->
+  <rect class="m-card" x="12" y="12" width="96" height="176" rx="6" />
+  <g class="m-leave" style="--m-at: 4">
+    <rect class="m-chip-on m-light" style="--m-at: 1.3" x="16" y="38" width="88" height="46" rx="4" />
+  </g>
+  <path class="m-glyph" d="M18 17h10v4h-10zM18 23h10v4h-10zM20.5 19h.01M20.5 25h.01" />
+  <text class="m-code" x="34" y="26">nas.local</text>
+  <path class="m-rule" d="M12 32H108" />
+  <text class="m-label" x="20" y="51">Theme</text>
+  <g transform="translate(90 40)">
+    <path class="m-glyph" d="M8.75 9.5a2.25 2.25 0 0 0 .2-4.49A3.5 3.5 0 0 0 2.15 6.1 1.75 1.75 0 0 0 3 9.5z" />
+    <path class="m-glyph-on m-blink" style="--m-at: 1.5" d="M8.75 9.5a2.25 2.25 0 0 0 .2-4.49A3.5 3.5 0 0 0 2.15 6.1 1.75 1.75 0 0 0 3 9.5z" />
+  </g>
+  <rect class="m-card" x="20" y="58" width="24" height="20" rx="2" />
+  <rect class="m-line-dim" x="24" y="63" width="10" height="4" rx="2" />
+  <rect class="m-line-dim" x="24" y="69" width="16" height="4" rx="2" />
+  <rect class="m-card" x="48" y="58" width="24" height="20" rx="2" />
+  <rect class="m-scrim" x="48" y="58" width="24" height="20" rx="2" />
+  <rect class="m-scrim" x="48" y="58" width="24" height="20" rx="2" />
+  <rect class="m-line-dim" x="52" y="63" width="10" height="4" rx="2" />
+  <rect class="m-line-dim" x="52" y="69" width="16" height="4" rx="2" />
+  <rect class="m-well" x="76" y="58" width="24" height="20" rx="2" />
+  <rect class="m-line-dim" x="80" y="63" width="10" height="4" rx="2" />
+  <rect class="m-line-dim" x="80" y="69" width="16" height="4" rx="2" />
+  <rect class="m-link m-leave" style="--m-at: 1.3" x="18" y="56" width="28" height="24" rx="4" />
+  <rect class="m-link m-light" style="--m-at: 1.3" x="46" y="56" width="28" height="24" rx="4" />
+  <path class="m-rule" d="M12 90H108" />
+  <g class="m-pulse" style="--m-at: 5.2">
+    <g transform="translate(20 98)">
+      <path class="m-glyph" d="M10.5 1l-1 1m-3.8 3.8a2.75 2.75 0 1 1-3.89 3.89 2.75 2.75 0 0 1 3.89-3.89zm0 0L7.75 3.75m0 0l1.5 1.5L11 3.5l-1.5-1.5m-1.75 1.75L9.5 2" />
+    </g>
+    <text class="m-label" x="36" y="108">API key</text>
+    <rect class="m-well" x="20" y="116" width="80" height="16" rx="3" />
+    <text class="m-code" x="26" y="128">sk-••••</text>
+  </g>
+  <!-- kept here: a lock on a badge at the key field's end (a clip's
+       marker for "stays on this server", the sync row's "AI keys stay on
+       each server") -->
+  <g class="m-pop" style="--m-at: 5.45">
+    <circle class="m-card" cx="92" cy="124" r="8" />
+    <path class="m-glyph" d="M89 122v-2a3 3 0 0 1 6 0v2" />
+    <rect class="m-glyph" x="87" y="122" width="10" height="8" rx="1.5" />
+    <path class="m-glyph" d="M92 125.2v1.6" />
+  </g>
+  <path class="m-rule" d="M12 142H108" />
+  <rect class="m-line" x="20" y="152" width="36" height="4" rx="2" />
+  <rect class="m-line-dim" x="20" y="162" width="72" height="4" rx="2" />
+  <rect class="m-line-dim" x="20" y="170" width="56" height="4" rx="2" />
+
+  <!-- the other server -->
+  <rect class="m-card" x="212" y="12" width="96" height="176" rx="6" />
+  <rect class="m-chip-on m-blink" style="--m-at: 3.75" x="216" y="38" width="88" height="46" rx="4" />
+  <path class="m-glyph" d="M218 17h10v4h-10zM218 23h10v4h-10zM220.5 19h.01M220.5 25h.01" />
+  <text class="m-code" x="234" y="26">lab-server</text>
+  <path class="m-rule" d="M212 32H308" />
+  <text class="m-label" x="220" y="51">Theme</text>
+  <g transform="translate(290 40)">
+    <path class="m-glyph" d="M8.75 9.5a2.25 2.25 0 0 0 .2-4.49A3.5 3.5 0 0 0 2.15 6.1 1.75 1.75 0 0 0 3 9.5z" />
+    <path class="m-glyph-on m-blink" style="--m-at: 3.85" d="M8.75 9.5a2.25 2.25 0 0 0 .2-4.49A3.5 3.5 0 0 0 2.15 6.1 1.75 1.75 0 0 0 3 9.5z" />
+  </g>
+  <rect class="m-card" x="220" y="58" width="24" height="20" rx="2" />
+  <rect class="m-line-dim" x="224" y="63" width="10" height="4" rx="2" />
+  <rect class="m-line-dim" x="224" y="69" width="16" height="4" rx="2" />
+  <rect class="m-card" x="248" y="58" width="24" height="20" rx="2" />
+  <rect class="m-scrim" x="248" y="58" width="24" height="20" rx="2" />
+  <rect class="m-scrim" x="248" y="58" width="24" height="20" rx="2" />
+  <rect class="m-line-dim" x="252" y="63" width="10" height="4" rx="2" />
+  <rect class="m-line-dim" x="252" y="69" width="16" height="4" rx="2" />
+  <rect class="m-well" x="276" y="58" width="24" height="20" rx="2" />
+  <rect class="m-line-dim" x="280" y="63" width="10" height="4" rx="2" />
+  <rect class="m-line-dim" x="280" y="69" width="16" height="4" rx="2" />
+  <rect class="m-link m-leave" style="--m-at: 3.8" x="218" y="56" width="28" height="24" rx="4" />
+  <rect class="m-link m-light" style="--m-at: 3.8" x="246" y="56" width="28" height="24" rx="4" />
+  <path class="m-rule" d="M212 90H308" />
+  <g transform="translate(220 98)">
+    <path class="m-glyph" d="M10.5 1l-1 1m-3.8 3.8a2.75 2.75 0 1 1-3.89 3.89 2.75 2.75 0 0 1 3.89-3.89zm0 0L7.75 3.75m0 0l1.5 1.5L11 3.5l-1.5-1.5m-1.75 1.75L9.5 2" />
+  </g>
+  <text class="m-label" x="236" y="108">API key</text>
+  <g class="m-pulse" style="--m-at: 5.7">
+    <rect class="m-well m-blink" style="--m-at: 5.5" x="220" y="116" width="80" height="16" rx="3" />
+    <rect class="m-slot" x="220" y="116" width="80" height="16" rx="3" />
+  </g>
+  <path class="m-rule" d="M212 142H308" />
+  <rect class="m-line" x="220" y="152" width="36" height="4" rx="2" />
+  <rect class="m-line-dim" x="220" y="162" width="72" height="4" rx="2" />
+  <rect class="m-line-dim" x="220" y="170" width="56" height="4" rx="2" />
+
+  <!-- Gamma Cloud between them, and the change's trip through it -->
+  <path class="m-link m-draw m-quick" pathLength="1" style="--m-at: 1.75" d="M109 68H147" />
+  <path class="m-link m-draw m-quick" pathLength="1" style="--m-at: 3.15" d="M173 68H211" />
+  <g class="m-pulse" style="--m-at: 2.35">
+    <circle class="m-card" cx="160" cy="68" r="12" />
+    <g transform="translate(150.2 59.1)">
+      <path class="m-glyph" d="M14 15.2a3.6 3.6 0 0 0 .32-7.18A5.6 5.6 0 0 0 3.44 9.76 2.8 2.8 0 0 0 4.8 15.2z" />
+      <path class="m-glyph-on m-blink" style="--m-at: 2.3" d="M14 15.2a3.6 3.6 0 0 0 .32-7.18A5.6 5.6 0 0 0 3.44 9.76 2.8 2.8 0 0 0 4.8 15.2z" />
+    </g>
+  </g>
+  <text class="m-label" x="121" y="100">Gamma Cloud</text>
+  <g class="m-blink" style="--m-at: 1.85">
+    <g class="m-move" style="--m-at: 1.95; --m-dx: -30; --m-dy: 0">
+      <circle class="m-chip-on" cx="143" cy="68" r="4.5" />
+    </g>
+  </g>
+  <g class="m-blink" style="--m-at: 3.25">
+    <g class="m-move" style="--m-at: 3.35; --m-dx: -30; --m-dy: 0">
+      <circle class="m-chip-on" cx="207" cy="68" r="4.5" />
+    </g>
+  </g>
+
+  <!-- the hand: the dark theme's tile, then aside -->
+  <circle class="m-ripple m-press" style="--m-at: 1.2" cx="66" cy="74" r="7" />
+  <g class="m-move" style="--m-at: 4.35; --m-dx: -82; --m-dy: -102">
+    <g class="m-move" style="--m-at: 0.3; --m-dx: 0; --m-dy: 138">
+      <g transform="translate(146.4 174.4) scale(0.8)">
+        <path class="m-pointer" d="M2 2 L2 20 L7 15.5 L10.5 23 L14 21.5 L10.5 14 L17 14 Z" />
+      </g>
+    </g>
+  </g>
+</svg>

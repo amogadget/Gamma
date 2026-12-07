@@ -7,12 +7,10 @@
 // a line for what to do instead (optional; Enter declines with it, Escape
 // or Back closes it). Once answered the card says so, by the agent that
 // asked (`agent`: "Allowed. Codex goes on…", "Not allowed. Gamma AI goes
-// on without it…"); a refusal is said on it,
-// and the answers come back. The bar of a note an edit is drawn in
-// (editor/NoteReviewBar.jsx) has the same answers beside its own label
-// (`useApprovalAnswer` and `ApprovalAnswers`). The buttons never take the
-// focus by themselves, so a keystroke meant for the message box can't
-// answer.
+// on without it…"); a refusal is said on it, and the answers come back.
+// The answer's state is `useApprovalAnswer`, its buttons `ApprovalAnswers`.
+// The buttons never take the focus by themselves, so a keystroke meant for
+// the message box can't answer.
 import { useState } from "react";
 import { t } from "../shared/i18n/i18n.js";
 import { ShieldIcon } from "../shared/ui/Icons";
@@ -20,6 +18,17 @@ import { touchTyping } from "../shared/lib/pointer.js";
 
 // How long the line of what to do instead may be (both servers' cap).
 const NOTE_MAX = 2000;
+
+// A server word diff (`[[kind, text], …]`, ai_tools.text_diff): what goes
+// struck out, what comes in tinted. A card's preview shows one, and so do
+// a revert that stopped (chat/AgentChanges.jsx, RevertChanges.jsx) and a
+// Reject that stopped by a change's buttons (editor/ReviewButtons.jsx).
+export function WordDiff({ diff }) {
+  return <div className="chatApprovalDiff">
+    {diff.map(([kind, text], i) => (kind === "del" ? <del key={i}>{text}</del>
+      : kind === "ins" ? <ins key={i}>{text}</ins> : <span key={i}>{text}</span>))}
+  </div>;
+}
 
 // The answer's state: `onDecide(decision, note)` sends it ("deny" with the
 // line's note, trimmed) and throws a refusal; `answered` is a decision
@@ -46,9 +55,8 @@ export function useApprovalAnswer(onDecide, answered = "") {
 
 // The answers of `answer` (useApprovalAnswer): the refusal, then what was
 // taken, the line of what to do instead, or the buttons. `agent` names who
-// goes on ("Codex"); Gamma AI when none (its edit's bar in a note). The
-// line takes the focus as it opens unless that would raise an on-screen
-// keyboard (touchTyping).
+// goes on ("Codex"); Gamma AI when none. The line takes the focus as it
+// opens unless that would raise an on-screen keyboard (touchTyping).
 export function ApprovalAnswers({ answer, answers, agent = "" }) {
   const { taken, error, declining, setDeclining, note, setNote, decide } = answer;
   const who = agent || t("Gamma AI");

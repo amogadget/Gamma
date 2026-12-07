@@ -1,0 +1,307 @@
+/* The clips' grammar, v2 (help/clips/*.svg; docs/dev/help.md, "Clips"):
+   one set of classes every clip is drawn from. A clip is shapes carrying
+   these classes and nothing else, no <style> and no colour of its own, so
+   all of them look like one set and follow the eight themes. Every rule is
+   scoped under .clip, the box a clip is inlined into, and paints from
+   theme tokens only. This file is the grammar and nothing else: the box,
+   the clock's element, the modes and the play state are the app's
+   (clipPlayer.css), and tools/helpClips.mjs copies this file as it is,
+   unscoped, into the docs copies (docs/user_guide/clips/).
+   tests/helpClips.test.mjs fails on a class a clip uses that is not here. */
+
+/* ---- The clock -----------------------------------------------------------
+   --m-t runs from 0 to 1 over the clip's loop (data-len seconds, set as
+   --m-len on the clock's element); --m-o is the clip's opacity, up in the
+   first 3 % of the loop and down in the last 3 %, so a loop's restart is a
+   short dip to the empty frame, never the picture running backwards. One
+   animation (m-loop) on one element drives both, so what reads the clock
+   outside the svg (a topic's steps) is in step with it. Both rest at 1:
+   with no animation every element is finished, and the still picture is
+   the whole picture. */
+@property --m-t {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 1;
+}
+@property --m-o {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 1;
+}
+@keyframes m-loop {
+  0% { --m-t: 0; --m-o: 0; }
+  3% { --m-o: 1; }
+  97% { --m-o: 1; }
+  100% { --m-t: 1; --m-o: 0; }
+}
+
+/* ---- Shapes ------------------------------------------------------------
+   m-card      a surface: a paper, a panel, a sheet
+   m-well      a sunken area inside a surface: the viewer behind its sheets
+   m-line      a line of text that leads (a title, a first block)
+   m-line-dim  a quieter line of text
+   m-text      a line of text as a stroke, so m-draw can type it out
+   m-rule      a ruled line on a sheet
+   m-chip      a pill: a label, a folder
+   m-chip-on   the pill the clip is about
+   m-glyph     an icon's stroke
+   m-glyph-on  the same, in the accent
+   m-link      the accent stroke: the connector or outline that says what
+               the clip is about. The accent is for that one thing.
+   m-ink       handwriting on a sheet
+   m-mark      a selection across a line of text: a wide stroke, drawn
+               along the line with m-draw
+   m-wash-yellow, -green, -blue, -purple
+               a highlight in the app's own wash colours (palette.js
+               WASH_COLORS, the --wash-* tokens): a fill, or a wide stroke
+               beside m-mark
+   m-scrim     the dimming under a palette or dialog: the guide's own
+               (.guideDim), black in every theme
+   m-shadow    the soft depth under a floating card, drawn as a shape of its
+               own a little below it (SVG has no box-shadow)
+   m-key       a key cap (its letter an m-code over it)
+   m-avatar-1, -2, -3
+               a person or an agent: three distinct presence colours
+   m-ok, m-warn, m-err
+               a status glyph's stroke in its tone: a tick, a warning, a cross
+   Words. A label never sits in a shape fitted to its English width: leave
+   at least 30 % free after it, for the translations and the fonts a docs
+   copy falls back to.
+   m-label, m-label-on, m-label-dim
+               a control's or a place's name, 12 units (translated)
+   m-title     a title, 14 units (translated)
+   m-code      a file name, a command, a tool's identifier, 11 units in the
+               monospace face (never translated)
+   Tones use fill-opacity, never opacity, which the motion classes own. */
+.clip .m-card { fill: var(--bg-card); stroke: var(--border); stroke-width: 1; }
+.clip .m-well { fill: color-mix(in srgb, var(--text-primary) 10%, var(--bg-card)); stroke: var(--border-subtle); stroke-width: 1; }
+.clip .m-line { fill: var(--text-muted); }
+.clip .m-line-dim { fill: var(--text-muted); fill-opacity: 0.7; }
+.clip .m-rule { fill: none; stroke: var(--border); stroke-width: 1; }
+.clip .m-chip { fill: var(--bg-block); stroke: var(--border); stroke-width: 1; }
+.clip .m-chip-on { fill: var(--accent-bg); stroke: var(--accent); stroke-width: 1.2; }
+.clip .m-glyph,
+.clip .m-glyph-on,
+.clip .m-link,
+.clip .m-ink,
+.clip .m-text,
+.clip .m-ok,
+.clip .m-warn,
+.clip .m-err { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.clip .m-glyph { stroke: var(--text-muted); stroke-width: 1.4; }
+.clip .m-glyph-on { stroke: var(--accent); stroke-width: 1.4; }
+.clip .m-link { stroke: var(--accent); stroke-width: 1.6; }
+.clip .m-ink { stroke: var(--text-secondary); stroke-width: 1.6; }
+.clip .m-text { stroke: var(--text-muted); stroke-opacity: 0.7; stroke-width: 4; }
+.clip .m-ok { stroke: var(--ok); stroke-width: 1.6; }
+.clip .m-warn { stroke: var(--warn); stroke-width: 1.6; }
+.clip .m-err { stroke: var(--danger); stroke-width: 1.6; }
+.clip .m-scrim { fill: black; fill-opacity: 0.32; }
+.clip .m-shadow { fill: black; fill-opacity: 0.14; }
+.clip .m-mark { fill: none; stroke: var(--accent); stroke-opacity: 0.3; stroke-width: 9; stroke-linecap: butt; }
+.clip .m-wash-yellow { fill: var(--wash-yellow); stroke: var(--wash-yellow); }
+.clip .m-wash-green { fill: var(--wash-green); stroke: var(--wash-green); }
+.clip .m-wash-blue { fill: var(--wash-blue); stroke: var(--wash-blue); }
+.clip .m-wash-purple { fill: var(--wash-purple); stroke: var(--wash-purple); }
+/* A wash rect is a fill; a wash beside m-mark is that wide stroke. */
+.clip .m-wash-yellow:not(.m-mark),
+.clip .m-wash-green:not(.m-mark),
+.clip .m-wash-blue:not(.m-mark),
+.clip .m-wash-purple:not(.m-mark) { stroke: none; }
+.clip .m-mark.m-wash-yellow,
+.clip .m-mark.m-wash-green,
+.clip .m-mark.m-wash-blue,
+.clip .m-mark.m-wash-purple { fill: none; stroke-opacity: 1; }
+.clip .m-key { fill: var(--bg-block); stroke: var(--border-hover); stroke-width: 1; }
+.clip .m-avatar-1 { fill: var(--presence-1); stroke: var(--bg-card); stroke-width: 1.5; }
+.clip .m-avatar-2 { fill: var(--presence-2); stroke: var(--bg-card); stroke-width: 1.5; }
+.clip .m-avatar-3 { fill: var(--presence-3); stroke: var(--bg-card); stroke-width: 1.5; }
+/* Sizes are the drawing's own units, not the page's: the clip scales. */
+.clip .m-label,
+.clip .m-label-on,
+.clip .m-label-dim { font-family: var(--font-sans); font-size: 12px; } /* ds-allow: a clip's user units, scaled with the clip */
+.clip .m-label { font-weight: 500; fill: var(--text-secondary); }
+.clip .m-label-on { font-weight: 500; fill: var(--accent-text); }
+.clip .m-label-dim { font-weight: 400; fill: var(--text-muted); }
+.clip .m-title { font-family: var(--font-sans); font-size: 14px; font-weight: 600; fill: var(--text-primary); } /* ds-allow: a clip's user units */
+.clip .m-code { font-family: var(--font-mono); font-size: 11px; fill: var(--text-secondary); } /* ds-allow: a clip's user units */
+
+/* ---- Gestures ----------------------------------------------------------
+   What the user does, in miniature: the pointer, its press, what it
+   carries and where that can land. The look is the scene's own
+   (guide.css, .guideScene*), so the clip in Help and the scene on the
+   real UI read as one hand.
+   m-pointer   the system pointer: a <path> whose d is scene.js's
+               POINTER_PATH, scaled by a parent <g transform>. White with
+               a dark edge in every theme, as .guidePointer is.
+   m-halo      the soft disc under the pointer resting on a control (the
+               scene's .guideSceneHalo)
+   m-ripple    a press's ring (move it with m-press)
+   m-ghost     the outline the pointer carries while it drags
+   m-slot      a place something can go: a dashed outline
+   m-zone      a place lit as the pointer reaches it: the dock's drop
+               preview (.dockPreview, .guideScenePreview) */
+.clip .m-pointer { fill: white; stroke: black; stroke-width: 1.4; stroke-linejoin: round; }
+.clip .m-halo { fill: color-mix(in srgb, var(--accent) 22%, transparent); }
+.clip .m-ripple { fill: color-mix(in srgb, var(--accent) 22%, transparent); stroke: var(--accent); stroke-width: 1.4; }
+.clip .m-ghost { fill: color-mix(in srgb, var(--accent) 16%, var(--bg-elevated)); stroke: var(--accent); stroke-width: 1.2; stroke-dasharray: 3 2; }
+.clip .m-slot { fill: none; stroke: var(--border-hover); stroke-width: 1; stroke-dasharray: 3 3; }
+.clip .m-zone { fill: color-mix(in srgb, var(--accent-fill) 25%, transparent); stroke: var(--accent-fill); stroke-width: 1.5; }
+
+/* ---- Motion ------------------------------------------------------------
+   An element's motion class reads the clock from its own --m-at on, in
+   seconds of the loop (an inline style="--m-at: 1.2", at least 0.25, the
+   fade in), over its span, so a clip's order is data. The spans, in
+   seconds, are fixed per class; tests/helpClips.test.mjs computes them the
+   same way and holds every element to at + span ≤ len − 0.8, a hold of
+   0.8 s or more on the finished picture. An element takes one motion
+   class; to combine two, nest them (a <g> that moves around a shape that
+   lights).
+   m-appear  fades in and settles 4 units up                      0.45
+   m-light   fades in where it stands: an accent mark lighting up 0.45
+   m-leave   fades out where it stands: what a move leaves behind 0.4
+   m-dim     fades to 0.35 where it stands: the rest, in the back 0.45
+   m-blink   lights and goes out again: a place the pointer passes 0.9
+   m-draw    a stroke draws along its path (pathLength="1")       1.0
+             beside m-quick, at a glide's pace                    0.5
+   m-type    reveals from the left, at an even pace, over --m-dur
+             (default 1): a label or an m-text typed out
+   m-move    arrives from --m-dx, --m-dy (in the clip's units) at its
+             place, over clamp(0.38, 0.3 + distance × 0.0028, 0.9),
+             scene.js's glide. A path with corners is nested moves, the
+             last leg outermost, each starting as the one inside it ends.
+   m-press   a press: m-ripple's ring grows and fades             0.52
+   m-fold    folds up into its top edge: a window to its title    0.48
+   m-pop     pops in from 0.6 with a small overshoot              0.45
+   m-pulse   one swell, 1 → 1.08 → 1: look here                    0.6
+   m-grow-x  grows from nothing at its left edge: a bar filling,
+             a pane opening                                       0.6
+   m-grow-y  the same from its top edge: a row, a list            0.6
+   m-focus   a camera <g>: scales from 1 to --m-z about the point
+             --m-ox, --m-oy (the clip's units). To zoom back, nest it
+             in a parent m-focus with --m-z: 1/z and the same origin. 0.7
+   m-appear, m-move, m-press, m-fold, m-pop, m-pulse, m-grow-x, m-grow-y
+   and m-focus own the element's transform, so they go on an element
+   without one (a <g transform> parent places it).
+   Every rule below computes to the finished state at --m-t: 1, so the
+   still picture (the rest, reduced motion, a browser without @property)
+   is the complete one: what has moved stands where it went, what left is
+   gone. */
+.clip .m-appear,
+.clip .m-light,
+.clip .m-leave,
+.clip .m-dim,
+.clip .m-blink,
+.clip .m-draw,
+.clip .m-type,
+.clip .m-move,
+.clip .m-press,
+.clip .m-fold,
+.clip .m-pop,
+.clip .m-pulse,
+.clip .m-grow-x,
+.clip .m-grow-y,
+.clip .m-focus {
+  /* --m-p: the element's own progress, 0 to 1 over its span, in seconds
+     of the loop; --m-e: the same eased in and out (smoothstep). */
+  --m-p: clamp(0, (var(--m-t) * var(--m-len, 4.8) - var(--m-at, 0)) / var(--m-span), 1);
+  --m-e: calc(var(--m-p) * var(--m-p) * (3 - 2 * var(--m-p)));
+}
+.clip .m-appear {
+  --m-span: 0.45;
+  opacity: var(--m-e);
+  transform: translateY(calc((1 - var(--m-e)) * 4px));
+}
+.clip .m-light {
+  --m-span: 0.45;
+  opacity: var(--m-e);
+}
+.clip .m-leave {
+  --m-span: 0.4;
+  opacity: calc(1 - var(--m-e));
+}
+.clip .m-dim {
+  --m-span: 0.45;
+  opacity: calc(1 - 0.65 * var(--m-e));
+}
+/* Up fast, held, down: 6p(1-p) passes 1 at a fifth of the span and
+   comes back under it at four fifths. */
+.clip .m-blink {
+  --m-span: 0.9;
+  opacity: clamp(0, var(--m-p) * (1 - var(--m-p)) * 6, 1);
+}
+.clip .m-draw {
+  --m-span: 1;
+  /* Lengths, not bare numbers: Firefox computes a unitless calc() here to
+     0, which drew every stroke whole. With pathLength="1" a px is the
+     path's whole length. */
+  stroke-dasharray: 1px 1px;
+  stroke-dashoffset: calc((1 - var(--m-e)) * 1px);
+  /* a round cap would leave a dot where the stroke has not started */
+  opacity: clamp(0, var(--m-p) * 30, 1);
+}
+/* m-quick, beside m-draw: the stroke draws at a glide's pace, so a
+   selection or a box keeps up with the pointer drawing it. */
+.clip .m-quick { --m-span: 0.5; }
+/* Typing is even, not eased: the right inset falls at a steady pace. */
+.clip .m-type {
+  --m-span: var(--m-dur, 1);
+  clip-path: inset(0 calc((1 - var(--m-p)) * 100%) 0 0);
+}
+/* A glide takes scene.js's time for its distance (MOTION.glide). */
+.clip .m-move {
+  --m-span: clamp(0.38, 0.3 + hypot(var(--m-dx), var(--m-dy)) * 0.0028, 0.9);
+  transform: translate(calc((1 - var(--m-e)) * var(--m-dx) * 1px), calc((1 - var(--m-e)) * var(--m-dy) * 1px));
+}
+/* MOTION.ripple: the ring grows from half its size as it fades. */
+.clip .m-press {
+  --m-span: 0.52;
+  opacity: calc(var(--m-p) * (1 - var(--m-p)) * 4);
+  transform: scale(calc(0.5 + var(--m-e) * 0.8));
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.clip .m-fold {
+  --m-span: 0.48;
+  opacity: calc(1 - var(--m-e) * 0.6);
+  transform: scaleY(calc(1 - var(--m-e)));
+  transform-box: fill-box;
+  transform-origin: top;
+}
+/* Ease-out-back, written with products (q = p − 1):
+   1 + 2.70158 q³ + 1.70158 q², which overshoots 1 by about a tenth, so
+   the scale, 0.6 + 0.4 of it, peaks near 1.04. */
+.clip .m-pop {
+  --m-span: 0.45;
+  --m-q: calc(var(--m-p) - 1);
+  opacity: clamp(0, var(--m-p) * 4, 1);
+  transform: scale(calc(0.6 + 0.4 * (1 + 2.70158 * var(--m-q) * var(--m-q) * var(--m-q) + 1.70158 * var(--m-q) * var(--m-q))));
+  transform-box: fill-box;
+  transform-origin: center;
+}
+/* 4p(1-p) peaks at 1 half-way: one swell of 8 %. */
+.clip .m-pulse {
+  --m-span: 0.6;
+  transform: scale(calc(1 + 0.32 * var(--m-p) * (1 - var(--m-p))));
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.clip .m-grow-x {
+  --m-span: 0.6;
+  transform: scaleX(var(--m-e));
+  transform-box: fill-box;
+  transform-origin: left;
+}
+.clip .m-grow-y {
+  --m-span: 0.6;
+  transform: scaleY(var(--m-e));
+  transform-box: fill-box;
+  transform-origin: top;
+}
+/* The camera: about a point of the clip's own frame (view-box units). */
+.clip .m-focus {
+  --m-span: 0.7;
+  transform: scale(calc(1 + (var(--m-z) - 1) * var(--m-e)));
+  transform-box: view-box;
+  transform-origin: calc(var(--m-ox) * 1px) calc(var(--m-oy) * 1px);
+}

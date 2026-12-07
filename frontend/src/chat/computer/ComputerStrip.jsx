@@ -49,7 +49,7 @@ export default function ComputerStrip({ side, bucket, page = false }) {
   const strip = stripLine(info, liveTurn(conversation));
   if (!strip.text) return null;
   return (
-    <div className={`chatHealthStrip computerStrip ${strip.kind}`}>
+    <div className={`chatHealthStrip computerStrip ${strip.kind}`} data-guide="chat.strip">
       {strip.kind === "checking" ? <span className="transferSpin inline" aria-hidden="true" />
         : strip.kind === "asking" ? <ShieldIcon size={14} aria-hidden="true" /> : null}
       <span className="chatHealthText">{strip.text}</span>

@@ -105,10 +105,10 @@ def _first_user_text(messages: list) -> str:
 
 def derive_title(messages: list) -> str:
     """The first user message's title (skills.title: its first line that is
-    no quote, after ``/name`` when it ran a skill), for a conversation the
-    user never named, as the chat's header shows it."""
+    no quote, the skills' mentions in it), for a conversation the user never
+    named, as the chat's header shows it."""
     first = next((m for m in messages or [] if isinstance(m, dict) and m.get("role") == "user"), {})
-    return skills.title(skills.invocation(first.get("skill")), _first_user_text(messages))
+    return skills.title({**first, "text": _first_user_text(messages)})
 
 
 def _preview(messages: list) -> str:

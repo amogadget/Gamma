@@ -273,8 +273,6 @@
 }
 .guideSceneLine { border-radius: var(--radius-full); background: var(--text-muted); opacity: 0.55; transform-origin: left center; }
 .guideSceneCaret { border-radius: 1px; background: var(--accent); }
-.guideSceneInk svg { display: block; overflow: visible; }
-.guideSceneInk path { fill: none; stroke: var(--accent); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
 @media (prefers-reduced-motion: reduce) {
   .guideCursor, .guideCursor.dragging { transition: none; }
   .guideRing, .guideCard, .guideBeacon { animation: none; }
@@ -375,15 +373,14 @@
   background: color-mix(in srgb, var(--accent) 9%, var(--bg-elevated));
   touch-action: pan-y;
 }
-.welcomeStage .guideMedia {
+/* The slide's clip loops while its slide is up (Clip mode="loop"); the
+   next slide mounts its own, which starts from its empty frame. */
+.welcomeStage .clip {
   width: 100%;
   max-width: 520px;
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-2);
 }
-/* The drawing loops while its slide is up (media.css, "Motion"); the next
-   slide mounts its own, which starts from its empty frame. */
-.welcomeStage .guideMedia svg { animation-iteration-count: infinite; }
 .welcomeCopy {
   display: flex;
   flex-direction: column;

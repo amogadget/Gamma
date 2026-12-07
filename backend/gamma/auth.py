@@ -83,15 +83,20 @@ def _hsts(request: Request) -> bool:
     return _is_https(request) and host_scope.literal(request.url.hostname or "") == host_scope.NAME
 
 
+# The baseline hardening headers of every response (``_apply_security_headers``;
+# gamma/standby.py's too). Deliberately conservative: a resource-restricting
+# CSP would break the SPA, so only frame-ancestors (clickjacking), nosniff
+# and the referrer policy.
+SECURITY_HEADERS = {"X-Content-Type-Options": "nosniff", "X-Frame-Options": "SAMEORIGIN",
+                    "Referrer-Policy": "no-referrer", "Content-Security-Policy": "frame-ancestors 'self'"}
+
+
 def _apply_security_headers(request: Request, response) -> None:
-    """Baseline hardening headers on every response. Deliberately conservative:
-    a resource-restricting CSP would break the SPA, so we only set
-    frame-ancestors (clickjacking) plus nosniff / referrer / (conditional) HSTS."""
+    """``SECURITY_HEADERS`` on every response, HSTS where it applies, and a
+    share read's CORS."""
     h = response.headers
-    h.setdefault("X-Content-Type-Options", "nosniff")
-    h.setdefault("X-Frame-Options", "SAMEORIGIN")
-    h.setdefault("Referrer-Policy", "no-referrer")
-    h.setdefault("Content-Security-Policy", "frame-ancestors 'self'")
+    for name, value in SECURITY_HEADERS.items():
+        h.setdefault(name, value)
     if _hsts(request):
         h.setdefault("Strict-Transport-Security", "max-age=31536000")
     _apply_share_cors(request, response)
@@ -764,6 +769,23 @@ def actor_of(carrier) -> str:
     return carrier.state.user_id or ""
 
 
+def person_of(request: Request, client: str = ""):
+    """The person a page write is from, for the op path (gamma/ops.py
+    ``Person``): the signed-in account writing from its own session, with
+    whether it reviews (Reviewing: its changes become its suggestions,
+    gamma/change_tracking.py). None for an integration token, a request
+    through a share link (``?share=``, a link visitor's too), no account,
+    and the vault's and the mirror's op clients: none of them is tracked,
+    nor refused by a page set to Reading."""
+    from . import agent_changes  # local: the journal reaches the op path, which imports this module
+    from .ops import Person
+
+    account = request.state.user_id or ""
+    if not account or is_token(request) or request.query_params.get("share") or client in _RULED_CLIENTS:
+        return None
+    return Person(account, agent_changes.reviewing(account))
+
+
 def actor_names(actors) -> dict[str, str]:
     """``actor_of`` backwards, for a list that shows who wrote: ``{actor:
     shown}`` — an account by its username ("" once it is deleted), a link
@@ -779,7 +801,7 @@ def actor_names(actors) -> dict[str, str]:
 def link_ratelimit(request: Request, what: str, max_hits: int, window_seconds: int) -> None:
     """Per-IP fixed-window limit that applies to link visitors only — an
     account is accountable, a link is not. Crossing it is one warning in
-    the server log per window (Settings → Server → Dashboard)."""
+    the server log per window (Settings → Server › Log)."""
     if is_link_visitor(request):
         from . import ratelimit
         ip = ratelimit.client_ip(request)

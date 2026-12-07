@@ -1,0 +1,129 @@
+/* Settings → Users (SettingsUsers.jsx, SettingsCloudSignIn.jsx,
+   SettingsReports.jsx): the summary tiles, the bounded lists of accounts,
+   of who waits to join and of reports, the personal workspaces folded
+   under an account, and Sign-in's folded Gamma Cloud connection details.
+   Their rows are the kit's card rows (PersonRow, Row: settings.css). Lazy,
+   with the Settings chunk. */
+
+/* Three tiles keep one row rather than leave the third alone beside an
+   empty cell; two or four auto-fit as every tile row does. In a pane too
+   narrow for three labels on one line each (a phone's), two to a row and
+   the third the row's whole width: a label that wrapped there would push
+   its value below its neighbours' and run under the corner's chevron. */
+.usersStats[data-tiles="3"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@container settings-pane (max-width: 32rem) {
+  .usersStats[data-tiles="3"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .usersStats[data-tiles="3"] > :last-child { grid-column: 1 / -1; }
+}
+
+/* The account dialogs' (Edit, Add user) Admin privilege: a block of the
+   form as a Field is, 12 from the one above and to the one below, its
+   words a dialog field's (13/20, primary) rather than a hint's. */
+.settingsForm > .uiCheckRow {
+  gap: var(--space-3);
+  margin: 0 0 var(--layout-gutter);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-label);
+  color: var(--text-primary);
+}
+
+/* An account's initial in its avatar. */
+.usersList .aiProvAvatar { font-size: var(--fs-sm); font-weight: 600; }
+/* An account's "N workspaces" on its last line, the disclosure of its
+   personal workspaces, its chevron on the row's text line, and the fold
+   they open in, under the whole row. */
+.usersWsToggle.uiBtn {
+  gap: var(--space-2);
+  min-height: 0;
+  margin-block-start: var(--space-1);
+  margin-inline-start: calc(-1 * var(--space-2));
+  padding: var(--space-1) var(--space-2);
+  color: var(--text-secondary);
+  font-weight: 500;
+}
+.usersWorkspaces { flex-basis: 100%; }
+/* What hangs under an account's row (its personal workspaces, a job's
+   progress): a full-width block under the avatar · words · actions line,
+   from the row's words (S2m). The unfolded workspaces are nested rows:
+   their S1 the account row's S2m (the book glyph on it, at its slot's
+   start, the words a gutter after the slot), their buttons ending on E1,
+   a nested row's height, a hairline between two from their words and
+   none under the account. */
+.aiProvSub { flex-basis: 100%; display: flex; flex-direction: column; padding-inline-start: calc(var(--layout-media) + var(--layout-gutter)); }
+.usersList .aiProvSubRow {
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--layout-icon) minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: var(--layout-gutter);
+  min-height: var(--layout-row-nested);
+  padding: var(--space-4) 0;
+}
+.usersList .aiProvSubRow + .aiProvSubRow::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  inset-inline: calc(var(--layout-icon) + var(--layout-gutter)) 0;
+  height: 1px;
+  background: var(--border-subtle);
+  pointer-events: none;
+}
+.usersList .aiProvSubIcon { display: inline-flex; flex-shrink: 0; color: var(--text-muted); }
+.usersList .aiProvSubIcon > svg { width: var(--glyph-md); height: var(--glyph-md); }
+.usersList .aiProvSubMeta { display: flex; flex-direction: column; min-width: 0; }
+.usersList .aiProvSubName { font-size: var(--fs-md); line-height: var(--lh-label); font-weight: 500; color: var(--text-primary); }
+
+/* Sign-in's Gamma Cloud rows. Connection details is a nested row that is
+   its own button: its chevron in the icon slot, its words on the nested
+   text line with what is set after them (the hint's voice, a step
+   brighter on the hover's fill), a nested row's height; the two rows it
+   folds are nested rows as the ones above it. A hairline from the words
+   above the button and above each folded row. (The button zooms with the
+   interface: its lines are written from the tokens here, not inherited.) */
+.setSubRows > .cloudDetailsToggle.uiBtn {
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--layout-icon) auto minmax(0, 1fr);
+  justify-items: start;
+  column-gap: var(--layout-gutter);
+  min-height: var(--layout-row-nested);
+  padding: var(--space-4) calc(var(--layout-inset) - 1px);
+  border: 0;
+  border-radius: 0;
+  color: var(--text-primary);
+  font-size: var(--fs-md);
+  line-height: var(--lh-label);
+  text-align: start;
+}
+.cloudDetailsToggle > svg { color: var(--text-muted); }
+.cloudDetailsSummary {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-caption);
+  font-weight: 400;
+  color: var(--text-hint);
+  font-variant-numeric: tabular-nums;
+}
+.cloudDetailsToggle:hover .cloudDetailsSummary { color: var(--text-secondary); }
+.cloudDetails > .collapseBody { display: flex; flex-direction: column; }
+.cloudDetails > .collapseBody > .setRow {
+  --set-icon-col: var(--layout-icon);
+  position: relative;
+  min-height: var(--layout-row-nested);
+  padding: var(--space-4) var(--set-pad-x);
+  column-gap: var(--layout-gutter);
+}
+.setSubRows > .cloudDetailsToggle::before,
+.cloudDetails > .collapseBody > .setRow::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  inset-inline: calc(var(--layout-text) - 1px) 0;
+  height: 1px;
+  background: var(--border-subtle);
+  pointer-events: none;
+}

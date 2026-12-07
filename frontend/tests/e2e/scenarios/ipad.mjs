@@ -310,7 +310,7 @@ export async function ipadScenarios({ server, browser, alice, makePdf, step, unt
         const t = new Touch({ identifier: 5, target: layer, ...at });
         const move = new TouchEvent("touchmove", { bubbles: true, cancelable: true, touches: [t], targetTouches: [t], changedTouches: [t] });
         layer.dispatchEvent(move);
-        return { palm: down.defaultPrevented, panBlocked: move.defaultPrevented, marksDeaf: document.querySelector(".pdfViewer").hasAttribute("data-pen-select") };
+        return { palm: down.defaultPrevented, panBlocked: move.defaultPrevented, marksDeaf: document.querySelector(".pdfViewer").hasAttribute("data-text-drag") };
       });
       const free = JSON.stringify({ palm: false, panBlocked: false, marksDeaf: false });
       const pencil = (type, id, x, buttons = 1) => page.locator('[data-page="1"]').evaluate((el, [type, id, x, buttons]) => {

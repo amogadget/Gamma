@@ -1,0 +1,10 @@
+/* Settings → Language & translation (SettingsTranslation.jsx), on the grid
+   (docs/dev/ui-design.md "Grid and alignment"). */
+
+/* The glossary, a plain section, Add term on its header line: its line
+   under the label, the label gap below it as a card is, and the notice
+   when a service translates, lines of the pane's flow on S0 (the kit's,
+   12 apart); 12 under them the box of terms, the language menu (which Add
+   term adds in) leading its head; what went wrong under the box. */
+.settingsPane > .settingsPaneHint + .glossaryList { margin-top: var(--layout-block-pad); }
+.glossaryList .scrollBoxHead > .uiSelectBtn { flex-shrink: 0; }

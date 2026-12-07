@@ -17,6 +17,7 @@ from ..ai_context import paths_text, quoted_paths
 from ..blocks_store import (BLOCK_ID_RE, FOLDERS, PATH_SEP, TRASH, existing_in, folder_chain, folder_inserts,
                             folder_paths, load_props, page_descendants, page_parent, write_lock)
 from ..ops import after_commits, apply_batches
+from ..page_reading import refusal as reading_refusal
 from ..logbuf import log
 from ..trash import KEEP_DAYS, list_trash
 from ..work_folders import filing as work_filing
@@ -638,7 +639,8 @@ def _plan_trash_one(conn, scope: dict, page_id: str, reach, tree: Tree) -> tuple
     held by the digest (``before``) — or ``(None, answer)``: a page in
     Recently deleted already, one outside the chat's reach, no page, a
     work folder's file that leaves with its file (``tree``, the folders as
-    the rule reads them)."""
+    the rule reads them), one the account set to Reading or with such a
+    page inside it, which would go with it (gamma/page_reading.py)."""
     loaded, error = _load_scoped_page(conn, scope, {"page_id": page_id}, reach)
     if error:
         if error == _NO_PAGE and conn.execute(
@@ -650,6 +652,9 @@ def _plan_trash_one(conn, scope: dict, page_id: str, reach, tree: Tree) -> tuple
     if refused:
         return None, refused
     inside = page_descendants(conn, page_id)
+    for sub in inside:
+        if refused := reading_refusal(conn, scope.get("actor") or "", sub):
+            return None, f"{refused} It is inside “{title}”, and would go to Recently deleted with it."
     return {"page_id": page_id, "title": title, "inside": inside, "before": [title, inside], "after": TRASH}, None
 
 
@@ -733,7 +738,7 @@ def _run_delete_page(conn, ws: str, scope: dict, args: dict):
 TOOLS = [
     {
         "perm": "rename", "kind": "rename", "scopes": ("folder",), "mutating": True, "run": _run_rename_page,
-        "preview": _preview_rename_page,
+        "preview": _preview_rename_page, "page_write": True,
         "spec": {
             "name": "rename_page",
             "description": (
@@ -814,7 +819,7 @@ TOOLS = [
     },
     {
         "perm": "delete", "kind": "delete", "scopes": ("folder",), "mutating": True, "run": _run_delete_page,
-        "preview": _preview_delete_page,
+        "preview": _preview_delete_page, "page_write": True,
         "spec": {
             "name": "delete_page",
             "description": (

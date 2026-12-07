@@ -297,7 +297,8 @@ export async function pdfScenarios({ server, browser, alice, makePdf, step, unti
       const props = (await account.api(`/api/blocks/${pageId}`)).properties;
       return props.meta?.kind === "conferencePaper" ? props : null;
     }, { what: "the item type saved" });
-    assert(saved.bibtex.startsWith("@inproceedings{he2016,") && saved.bibtex.includes("booktitle = {2016 IEEE CVPR}"),
+    // (its capitalised words braced, as Zotero's BibTeX export braces a booktitle's)
+    assert(saved.bibtex.startsWith("@inproceedings{he2016,") && saved.bibtex.includes("booktitle = {2016 {IEEE} {CVPR}}"),
       `entry: ${saved.bibtex}`);
     // the hand edit is stamped, and the popover says when
     await until(async () => (await keys()).includes("Edited"), { what: "the Edited row" });
@@ -428,6 +429,33 @@ export async function pdfScenarios({ server, browser, alice, makePdf, step, unti
     await page.click(".blockRow.focused .highlightDotBtn");
     await page.waitForSelector('[data-page="1"] [data-hl-id].pdfHlFlash', { timeout: 3000 });
     await page.waitForSelector('[data-page="1"] [data-hl-id].pdfHlFlash', { state: "detached", timeout: 5000 });
+    assertNoProblems(page);
+  });
+
+  // A highlight is drawn over its text and takes the pointer, so a mouse
+  // drag begun on it selected nothing, and one ended on it ran on to the end
+  // of the page's text (pdf/textDrag.js). The highlight is "entanglement in
+  // Rydberg", plain text on either side.
+  await step("pdf: a mouse drag inside, out of or into a highlight selects the text under it, and is no click on it", async () => {
+    const hls = await page.locator('[data-page="1"] div[data-hl-id]').count();
+    await page.evaluate(() => {
+      window.e2eHlClicks = 0;
+      window.e2eCountHlClick = (e) => { if (e.target.closest?.("[data-hl-id]")) window.e2eHlClicks++; };
+      document.addEventListener("click", window.e2eCountHlClick, true);
+    });
+    try {
+      for (const needle of ["in Rydberg", "Rydberg arrays", "Quantum entanglement"]) {
+        await dragSelectPdfText(page, 1, needle); // throws unless exactly the needle is selected
+        await page.waitForSelector(".plainTip .colorBtn", { timeout: 5000 });
+      }
+      assertEq(await page.evaluate(() => window.e2eHlClicks), 0, "clicks a drag delivered to the highlight");
+    } finally {
+      await page.evaluate(() => document.removeEventListener("click", window.e2eCountHlClick, true));
+    }
+    await page.evaluate(() => { window.getSelection().removeAllRanges(); document.querySelector(".pdfViewer").scrollTop += 40; });
+    await page.waitForSelector(".plainTip", { state: "detached", timeout: 3000 });
+    await page.evaluate(() => { document.querySelector(".pdfViewer").scrollTop = 0; });
+    assertEq(await page.locator('[data-page="1"] div[data-hl-id]').count(), hls, "highlights on the page");
     assertNoProblems(page);
   });
 
@@ -859,14 +887,45 @@ export async function pdfScenarios({ server, browser, alice, makePdf, step, unti
       assert(await strip.nth(1).evaluate((el) => el.classList.contains("pinned") && el.getAttribute("aria-pressed") === "true"), "pinned and pressed");
       await strip.nth(1).click();
       await until(async () => await strip.count() === 1, { what: "gone again once off" });
-      // Edit highlighters… opens the section, the hidden one under its line
+      // Edit highlighters… opens the section, the hidden one a tile of the Hidden zone
       await strip.first().click({ button: "right" });
       await menu.getByRole("menuitem", { name: "Edit highlighters…", exact: true }).click();
       const dialog = p.locator(".settingsModal");
-      await dialog.locator(".hlRow").first().waitFor();
-      assertEq(await dialog.locator(".hlRow").count(), 2);
-      assertEq(await dialog.locator(".hlRow.off").count(), 1, "the hidden one muted");
-      await dialog.locator(".hlSep").waitFor();
+      const zone = (id) => dialog.locator(`.hlCfg .tileZone[data-zone="${id}"]`);
+      await dialog.locator(".hlCfg .tile").first().waitFor();
+      assertEq(await dialog.locator(".hlCfg .tile").count(), 2);
+      assertEq(await zone("hidden").locator(".tile").count(), 1, "the hidden one a tile of the Hidden zone");
+      assertEq(await zone("shown").locator(".tile").count(), 1);
+      // the keyboard's way: the editor shows the strip's first until Enter
+      // on a tile selects another; it holds the menu's actions; Alt with an
+      // arrow key moves a tile within its zone
+      const faces = zone("shown").locator(".tile");
+      assertEq(await faces.first().getAttribute("aria-current"), "true", "the strip's first in the editor to start");
+      await zone("hidden").locator(".tile").focus();
+      await p.keyboard.press("Enter");
+      assertEq(await zone("hidden").locator(".tile").getAttribute("aria-current"), "true", "Enter selects it");
+      await dialog.locator(".hlEditor").getByRole("button", { name: "Show on the strip", exact: true }).click();
+      await profile((v) => v.highlightPresets?.length === 2 && v.highlightPresets.every((h) => !h.hidden), "shown from the editor");
+      await until(async () => await faces.count() === 2, { what: "two tiles on the strip" });
+      assert(await dialog.locator(".hlEditor").getByRole("button", { name: "Hide from the strip", exact: true })
+        .evaluate((el) => el === document.activeElement), "the editor's button keeps the focus");
+      await faces.nth(1).focus();
+      await p.keyboard.press("Alt+ArrowLeft");
+      await profile((v) => v.highlightPresets?.[0]?.name === "Definition", "Definition first, by Alt+←");
+      await until(() => faces.first().evaluate((el) => el === document.activeElement && el.textContent.includes("Definition")), { what: "the moved tile keeps the focus" });
+      // its menu (Shift+F10): the move to the other zone, refused while it is
+      // the strip's last but one… here two are shown, so it hides it
+      await p.keyboard.press("Shift+F10");
+      const tileMenu = p.getByRole("menu", { name: "Actions for Definition" });
+      await tileMenu.getByRole("menuitem", { name: "Hide from the strip", exact: true }).click();
+      await profile((v) => v.highlightPresets?.find((h) => h.name === "Definition")?.hidden === true, "hidden from its tile's menu");
+      await until(async () => await faces.count() === 1, { what: "one tile on the strip" });
+      // the last one on the strip refuses the move: its menu row is off and says why
+      await faces.first().click({ button: "right" });
+      const last = p.getByRole("menu", { name: /^Actions for / }).getByRole("menuitem", { name: "Hide from the strip", exact: true });
+      assertEq(await last.isDisabled(), true, "one stays on the strip");
+      assertEq(await last.getAttribute("title"), "One stays on the strip");
+      await p.keyboard.press("Escape");
       await p.keyboard.press("Escape");
       await dialog.waitFor({ state: "detached" });
       assertNoProblems(p);
@@ -876,7 +935,7 @@ export async function pdfScenarios({ server, browser, alice, makePdf, step, unti
     }
   });
 
-  await step("pdf: interface scale keeps note badges anchored and Tours consistent", async () => {
+  await step("pdf: interface scale keeps note badges anchored and the account menu's Help consistent", async () => {
     // Sizes are compared with interface size 100% (measured first), not pinned in pixels.
     let base;
     for (const scale of [1, 0.7, 1.6]) {
@@ -905,15 +964,13 @@ export async function pdfScenarios({ server, browser, alice, makePdf, step, unti
       }, { what: `badge keeps its place and size when the PDF zooms (interface scale ${scale})` });
       await page.getByRole("button", { name: "Account & settings", exact: true }).click();
       const settings = page.getByRole("menuitem", { name: "Settings…", exact: true });
-      const tours = page.locator('[data-guide="account.tour"]');
-      await arrived(tours);
+      // Help (where the tours are now) is a row like its neighbours, its key in the trailing slot
+      const help = page.getByRole("menuitem", { name: /^Help\b/ });
+      await arrived(help);
       const settingsBox = await settings.boundingBox();
-      const toursBox = await tours.boundingBox();
-      assert(Math.abs(settingsBox.height - toursBox.height) < 1, "Tours matches adjacent menu controls");
-      await tours.click();
-      const tour = page.getByRole("menuitem", { name: "Your first paper", exact: true });
-      await arrived(tour);
-      assert(Math.abs((await tour.boundingBox()).height - toursBox.height) < 1, "submenu scales once");
+      const helpBox = await help.boundingBox();
+      assert(Math.abs(settingsBox.height - helpBox.height) < 1, "Help matches adjacent menu controls");
+      assertEq(await help.locator(".ctxMenuKey").count(), 1, "Help shows its key");
       await settings.click();
       // Settings opens on Account & sync; the interface size is under Appearance
       await page.getByRole("navigation", { name: "Settings categories" }).getByRole("button", { name: "Appearance", exact: true }).click();
@@ -929,18 +986,30 @@ export async function pdfScenarios({ server, browser, alice, makePdf, step, unti
     await waitForPdf(page);
   });
 
-  await step("pdf: search finds PDF text on page 2, the details list it, clicking marks it", async () => {
+  await step("pdf: search finds PDF text on page 2, the details list it, clicking marks it; a page's search opens as the last was left", async () => {
+    const details = page.locator("button[aria-label='Toggle result details']");
+    const expanded = async () => (await details.getAttribute("aria-expanded")) === "true";
+    const remembered = () => account.api("/api/prefs/profile").then((v) => v.value?.searchDetailsPaper);
     await page.click("button[aria-label='Search']");
     await page.waitForSelector(".searchPopover .searchInput");
     await page.fill(".searchPopover .searchInput", "hello world");
-    // The paper view opens the compact find bar: a match count, no rows.
+    // The paper view opens the compact find bar at first: a match count, no rows.
     await until(async () => (await page.textContent(".searchPopover .searchFindCount").catch(() => "")) === "1/1", { what: "find count 1/1" });
-    await page.click("button[aria-label='Toggle result details']");
+    assertEq(await expanded(), false, "compact on a page until the toggle says otherwise");
+    await details.click();
     const hit = page.locator("button.searchResult", { hasText: "p. 2" }).first();
     try { await hit.waitFor({ timeout: 10000 }); }
     catch { throw new Error(`no "p. 2" hit; popover showed: ${JSON.stringify(await page.textContent(".searchPopover"))}`); }
     await hit.click();
     await page.waitForSelector('[data-page="2"] .pdfFindMark', { timeout: 15000 });
+    await page.keyboard.press("Escape");
+    // the toggle is the choice itself (no Settings row): stored with the account, the next search opens expanded
+    await until(async () => (await remembered()) === true, { what: "the expanded panel remembered" });
+    await page.click("button[aria-label='Search']");
+    await page.waitForSelector(".searchPopover .searchInput");
+    assert(await expanded(), "the next search on a page opens expanded");
+    await details.click();
+    await until(async () => (await remembered()) === false, { what: "compact again" });
     await page.keyboard.press("Escape");
     assertNoProblems(page);
   });
@@ -1173,7 +1242,7 @@ export async function pdfScenarios({ server, browser, alice, makePdf, step, unti
 
   await step("pdf: a passage longer than the message's budget says on its chip what goes, and the reply what went", async () => {
     // A page of eight lines against the smallest single-paper budget (100
-    // characters, Settings → AI → Chat → Context size), in a context of its own.
+    // characters, Settings → AI → Chat › What a message reads), in a context of its own.
     const lines = Array.from({ length: 8 }, (_, i) => `Line ${i + 1} of a passage longer than its budget.`);
     const up = await account.upload("/api/uploads", makePdf([lines]), "long-passage.pdf", "application/pdf");
     const created = await account.api(`/api/blocks/by-doc/${up.doc_id}`, { method: "POST", body: { default_title: "Long passage", source_url: up.source_url } });
@@ -1734,7 +1803,61 @@ export async function pdfScenarios({ server, browser, alice, makePdf, step, unti
     await account.api(`/api/blocks/${paper.id}`, { method: "DELETE" });
   });
 
-  // Settings → Reading › PDFs › Smooth wheel scrolling (shared/lib/smoothWheel.js).
+  // Gamma Connector's "Open in Gamma" in a Gamma tab already open
+  // (extension/worker.js openApp), posted here as bridge.js posts it
+  // (shared/lib/connector.js useConnectorOpen): a page of this workspace
+  // opens in place and a highlight's link lands on its passage, the tab
+  // never reloading; a page of another workspace loads that workspace's
+  // address, as a switch does. Each is answered, so the Connector leaves the
+  // tab alone (extension/tests/openapp.e2e.mjs is the Connector's half).
+  await step("pdf: the Connector's Open in Gamma opens a page and a highlight in place in this tab, and another workspace's page by loading it", async () => {
+    const up = await account.upload("/api/uploads", makePdf([["Connector landing paper", "A passage the Connector opens"]]), "connector.pdf", "application/pdf");
+    const paper = await account.api(`/api/blocks/by-doc/${up.doc_id}`, { method: "POST", body: { default_title: "Connector landing paper" } });
+    const r = { x1: 60, y1: 80, x2: 480, y2: 102 };
+    const hl = await account.api("/api/blocks", { method: "POST", body: { parent_id: paper.id, content: "",
+      properties: { quote: "A passage the Connector opens", color: "#ffe28fa6", pdf_position: { pageNumber: 1, width: 612, height: 792, boundingRect: r, rects: [r] } } } });
+    const lab = await account.api("/api/workspaces", { method: "POST", body: { name: "Connector lab" } });
+    const c = await account.context(browser);
+    try {
+      const away = await account.api("/api/pages", { method: "POST", body: { title: "Lab page" }, headers: { "X-Gamma-Workspace": lab.id } });
+      // The answers the app posts, kept across a load of the tab.
+      await c.addInitScript(() => window.addEventListener("message", (e) => {
+        if (e.data?.source !== "gamma-app" || e.data.type !== "app-opened") return;
+        sessionStorage.setItem("answered", `${sessionStorage.getItem("answered") || ""} ${e.data.id}`);
+      }));
+      const p = await openPage(c, `${server.base}/?ws=${account.ws}`);
+      await p.waitForLoadState("networkidle");
+      await p.evaluate(() => { window.sameDocument = true; });
+      const answered = (id) => p.evaluate((id) => (sessionStorage.getItem("answered") || "").split(" ").includes(id), id);
+      const open = (id, url) => p.evaluate(({ id, url }) => window.postMessage({ source: "gamma-connector", type: "app-open", id, url }, location.origin), { id, url });
+      const opened = () => new URL(p.url()).searchParams;
+
+      await open("paper", `${server.base}/?block=${paper.id}&ws=${account.ws}`);
+      await until(() => answered("paper"), { what: "the paper's open answered" });
+      await waitForPdf(p, 1);
+      await until(() => [opened().get("block"), opened().get("page")].includes(paper.id), { what: "the paper's address" });
+      assert(await p.evaluate(() => window.sameDocument), "the paper opened without a reload");
+
+      await open("highlight", `${server.base}/?block=${hl.id}&ws=${account.ws}`);
+      await until(() => answered("highlight"), { what: "the highlight's open answered" });
+      await p.waitForSelector(`[data-page="1"] [data-hl-id="${hl.id}"].pdfHlFlash`, { timeout: 8000 });
+      assert(await p.evaluate(() => window.sameDocument), "the highlight opened without a reload");
+
+      await open("lab", `${server.base}/?block=${away.id}&ws=${lab.id}`);
+      await until(async () => opened().get("ws") === lab.id && !(await p.evaluate(() => window.sameDocument).catch(() => true)),
+        { what: "the other workspace's address loaded" });
+      await until(() => answered("lab"), { what: "the other workspace's open answered before the load" });
+      await until(() => [opened().get("block"), opened().get("page")].includes(away.id), { what: "the lab page open" });
+      assertNoProblems(p);
+      await p.close();
+    } finally {
+      await c.close();
+      await account.api(`/api/workspaces/${lab.id}`, { method: "DELETE" });
+      await account.api(`/api/blocks/${paper.id}`, { method: "DELETE" });
+    }
+  });
+
+  // Settings → Reading & editing › Viewing PDFs › Smooth wheel scrolling (shared/lib/smoothWheel.js).
   await step("pdf: smooth wheel scrolling glides one notch over several frames at any zoom; off, it is the browser's jump", async () => {
     const lines = Array.from({ length: 30 }, (_, n) => `Wheel line ${n + 1}`);
     const up = await account.upload("/api/uploads", makePdf(Array.from({ length: 6 }, () => lines)), "wheel.pdf", "application/pdf");
@@ -1824,7 +1947,7 @@ export async function pdfScenarios({ server, browser, alice, makePdf, step, unti
     }
   });
 
-  // Settings → Reading › PDFs › Page direction (pdf/pageLayout.js): Across
+  // Settings → Reading & editing › Viewing PDFs › Page direction (pdf/pageLayout.js): Across
   // lays the pages side by side, 8 px apart, and the viewer scrolls sideways
   // through them. Fit page holds a whole page; with nothing to scroll down,
   // a plain wheel moves the pages across; a jump stands a page in the
@@ -2403,7 +2526,7 @@ export async function pdfScenarios({ server, browser, alice, makePdf, step, unti
       await p.locator("textarea.chatInputArea").waitFor();
       assertEq(await p.locator('[data-guide="chat.imageContext"] img').count(), 0, "the move's area drag puts no picture in the chat");
 
-      // an account that applies only exact matches (Settings → Reading & editing › Replacing a PDF, the
+      // an account that applies only exact matches (Settings → Reading & editing › Opening & replacing PDFs, the
       // profile's relocateMinMatch): the next version renumbers the first citation again, and its
       // highlight is left lost where it was instead of matched roughly
       await account.api("/api/prefs/profile", { method: "PATCH", body: { set: { relocateMinMatch: 100 } } });

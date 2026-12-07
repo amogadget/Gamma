@@ -4,7 +4,7 @@
 // mentionRows), drawn by MentionMenu.jsx's MentionMenuPopup.
 //
 // editorRef: the editor's textarea-like facade. people, me: who can be
-// named. pages, rootId: the page links. canInvite: an "Invite…" row.
+// named. pages, rootId, near: the page links (mentions.js mentionRows). canInvite: an "Invite…" row.
 // reminders: "Remind" rows (a comment's field has none: the reminder scan
 // reads notes only). agents: the agents a comment can be sent to
 // (chat/agents.js commentAgents: [{id, name, label, ready, problem,
@@ -14,7 +14,7 @@ import { findMathAtCursor } from "./LatexEditor";
 import { fenceInnerAt } from "./fences.js";
 import { datePending, mentionRows, mentionText, mentionTrigger } from "./mentions.js";
 
-export function useMentionMenu({ editorRef, people, me, pages, rootId, canInvite = false, reminders = true, agents = [], onCacheRef, onPicked }) {
+export function useMentionMenu({ editorRef, people, me, pages, rootId, near, canInvite = false, reminders = true, agents = [], onCacheRef, onPicked }) {
   // { start, query, rows, anchor }, opened by typing an "@" that starts a
   // word; it stays open across spaces while something answers the query.
   const [atMenu, setAtMenu] = useState(null);
@@ -32,7 +32,7 @@ export function useMentionMenu({ editorRef, people, me, pages, rootId, canInvite
     setAtMenu((prev) => {
       const trigger = mentionTrigger(value, cursor, prev?.start ?? null);
       if (!trigger || (!typing && prev?.start !== trigger.start)) return null;
-      const all = mentionRows({ query: trigger.query, people, me, pages, rootId, canInvite, agents });
+      const all = mentionRows({ query: trigger.query, people, me, pages, rootId, near, canInvite, agents });
       const rows = reminders ? all : all.filter((r) => r.kind !== "remind");
       return rows.length || datePending(trigger.query) ? { ...trigger, rows, anchor: ta.caretCoords(trigger.start) } : null;
     });

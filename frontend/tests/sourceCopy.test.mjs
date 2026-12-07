@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { EditorSelection, EditorState } from "@codemirror/state";
-import { copiedText, isOutlineCopy, isSourceCopy, sourceCopied } from "../src/editor/sourceCopy.js";
+import { copiedBlocks, copiedText, isSourceCopy, sourceCopied } from "../src/editor/sourceCopy.js";
 
 const state = (doc, ranges) => EditorState.create({
   doc, selection: EditorSelection.create(ranges), extensions: EditorState.allowMultipleSelections.of(true),
@@ -23,13 +23,15 @@ test("a paste is the note's own source when it is the text last copied", () => {
   assert.ok(!isSourceCopy("a \\[ x \\]"), "a part of it is other text");
 });
 
-test("only a subtree's copy is an outline: one block's own list is list source", () => {
+
+test("notes copied whole are remembered with their text: a paste of exactly it gets them back", () => {
+  const notes = '{"type":"gamma/blocks"}';
   sourceCopied("- a\n- b");
   assert.ok(isSourceCopy("- a\n- b"));
-  assert.ok(!isOutlineCopy("- a\n- b"), "a copy out of one block");
-  sourceCopied("- a\r\n  - - b\n", { outline: true });
-  assert.ok(isOutlineCopy("- a\n  - - b\n"), "line breaks as a paste reads them");
-  assert.ok(!isOutlineCopy("- a\n  - - b"), "the same text trimmed is not the clip");
+  assert.equal(copiedBlocks("- a\n- b"), "", "a copy out of one block's text is no notes");
+  sourceCopied("- a\r\n  - - b\n", { blocks: notes });
+  assert.equal(copiedBlocks("- a\n  - - b\n"), notes, "line breaks as a paste reads them");
+  assert.equal(copiedBlocks("- a\n  - - b"), "", "the same text trimmed is not the clip");
   sourceCopied("- a\n  - - b\n");
-  assert.ok(!isOutlineCopy("- a\n  - - b\n"), "a later copy of the same text says for itself");
+  assert.equal(copiedBlocks("- a\n  - - b\n"), "", "a later copy of the same text says for itself");
 });

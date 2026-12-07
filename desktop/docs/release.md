@@ -62,7 +62,7 @@ as `LSMinimumSystemVersion`, so an older macOS refuses to open the app.
 The update notice on macOS only links to the release page and does not
 know the floor, so the release notes name it.
 
-Recognizing the text of scanned PDFs (*Recognize text in this PDF*,
+OCR of scanned PDFs (*Run OCR on this PDF*,
 `gamma/ocr_engine.py`) needs macOS 15: the tesserocr wheels the frozen
 server carries are built for it (`macosx_15_0`). On macOS 13 and 14 the
 server reads no text itself: it reports `ocr.where` `window` in

@@ -51,10 +51,20 @@ function socketUrl(pageId) {
 //                               page), or the socket joined again after it dropped
 //                               or the poll came round (null): refetch that file's
 //                               recognition, or the one on screen (pdf/ocrState.js)
+//   onChanges(pageId, changes) — the journal's rows a batch on the page made or
+//                               changed, from its ack or its fan-out, before its ops
+//                               land (chat/noteReview.js merge)
 // A `{t: "inbox"}` nudge (the account's inbox has news) becomes the window
-// event gamma:inbox, whatever page it arrived on.
+// event gamma:inbox, an `{t: "ai_changes"}` one (a suggestion on a page was
+// made, dropped, accepted, rejected, undone or redone) gamma:ai-changes, as
+// does every hello for the socket's page (one the socket missed while it
+// was away) and a poll's round, a `{t: "reading"}` one (the account set a
+// page to Reading, or lifted it) gamma:reading {ws, pageId, on}, and a
+// `{t: "review_mode"}` one (the account's Editing / Reviewing changed, or
+// the socket joined again after it dropped) gamma:review-mode, whatever
+// page it arrived on.
 // Returns the session's commit/flush/hasPending/sendCursor/sendInkLive/overlay/
-// reloadFailed/tooLong/gone, `peers`, `me`, and `reconnect` (reopen the
+// reloadFailed/tooLong/gone/textPending, `peers`, `me`, and `reconnect` (reopen the
 // socket — after a display-name change, since the name travels in the
 // handshake). While edits are unsaved, leaving the tab asks first
 // (beforeunload); a tab going to the background sends the next batch with
@@ -94,6 +104,14 @@ export function usePageCollab(opts) {
       // a clone's sync pill (MirrorPopover) marks local edits as not pushed yet
       onQueued: () => window.dispatchEvent(new CustomEvent("gamma:local-edit")),
       onInbox: () => window.dispatchEvent(new CustomEvent("gamma:inbox")),
+      // the page's suggestions are read again, when something on screen
+      // draws it (chat/noteReview.js watch)
+      onAiChanges: (pageId) => window.dispatchEvent(new CustomEvent("gamma:ai-changes", { detail: { pageId } })),
+      // a page's Reading for this account, set or lifted in another tab or on another device
+      onReading: ({ ws, page_id, on }) => window.dispatchEvent(new CustomEvent("gamma:reading",
+        { detail: { ws: ws || "", pageId: page_id || "", on: !!on } })),
+      // the account's Editing / Reviewing, switched elsewhere (chat/noteReview.js loadMode)
+      onReviewMode: () => window.dispatchEvent(new CustomEvent("gamma:review-mode")),
     });
   }
   const session = ref.current;
@@ -160,7 +178,7 @@ export function usePageCollab(opts) {
   return {
     commit: session.commit, flush: session.flush, hasPending: session.hasPending, peers, me,
     sendCursor: session.sendCursor, sendInkLive: session.sendInkLive, overlay: session.overlay, reloadFailed: session.reloadFailed,
-    tooLong: session.tooLong, gone: session.gone,
+    tooLong: session.tooLong, gone: session.gone, applied: session.applied, textPending: session.textPending,
     reconnect: () => { if (enabled && pageId) session.connect(pageId); },
   };
 }

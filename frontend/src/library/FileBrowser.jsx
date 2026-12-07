@@ -11,6 +11,7 @@ import { FADE_IN, useSlidingPill } from "../shared/ui/MotionWidgets";
 import { menuPress } from "../shared/ui/press.js";
 import { t, tn } from "../shared/i18n/i18n.js";
 import { composing } from "../shared/lib/hotkeys.js";
+import { HelpButton } from "../help/HelpButton.jsx";
 
 // Folder + label chips for a page, filtered by the Settings → Appearance →
 // Library "File labels" preference ("off" | "labels" | "folders" | "both"). `folders` and
@@ -143,6 +144,8 @@ function ViewToggle({ view, onChange }) {
 // labels in scope (labels browse exactly like folders — see LabelRow/openLabel
 // in App.jsx). `kinds` names the buttons a view offers, all four by default;
 // an empty list draws nothing (a work folder's list shows its files only).
+// Beside a toggle that offers Labels, the (?) of Help's Folders and labels:
+// how a label and a folder differ.
 const KINDS = ["all", "folders", "files", "labels"];
 function KindToggle({ value, onChange, scopeLabel, kinds: offered = KINDS }) {
   const kinds = [
@@ -154,7 +157,7 @@ function KindToggle({ value, onChange, scopeLabel, kinds: offered = KINDS }) {
   const ref = React.useRef(null);
   useSlidingPill(ref, value);
   if (!kinds.length) return null;
-  return (
+  const group = (
     <div className="homeViewToggle" role="group" aria-label={scopeLabel || t("Shown items")} title={scopeLabel || undefined} ref={ref}>
       <span className="slidePill" aria-hidden="true" />
       {kinds.map(([val, label, Icon]) => (
@@ -171,6 +174,7 @@ function KindToggle({ value, onChange, scopeLabel, kinds: offered = KINDS }) {
       ))}
     </div>
   );
+  return offered.includes("labels") ? <>{group}<HelpButton topic="folders-labels" /></> : group;
 }
 
 // Listing filter box: matching items float to the top of the current sort,

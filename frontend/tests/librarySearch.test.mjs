@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createLibraryMatcher, createTitleScorer, rankLibraryPages } from "../src/library/librarySearch.js";
-import { libraryTree } from "../src/library/libraryUtils.js";
+import { libraryTree, pageBlocksOf } from "../src/library/libraryUtils.js";
+import { rankRefPages } from "../src/editor/refLists.js";
 
 test("title scorer: tight titles first, typos, and separator matching", () => {
   const pages = [{ id: "a", content: "Cavity readout" }, { id: "b", content: "Advances in cavity readout for sensors" }, { id: "c", content: "3,000-qubit processor" }];
@@ -28,7 +29,7 @@ test("library matcher: typo-tolerant titles, folder/label chips, title hits firs
 });
 
 // What Ctrl+P, the chat's @ picker and its "+" page picker all list.
-test("page pickers: recents, open tabs, then the rest; a query ranks titles and chips, recency breaking ties", () => {
+test("page pickers: recents, open tabs, then the rest; a query ranks titles and chips, where you are weighed in", () => {
   const tree = libraryTree({
     folders: { children: [{ id: "f1", content: "optics", children: [{ id: "f2", content: "cavity" }] }] },
     labels: { children: [{ id: "l1", content: "cs229" }] },
@@ -54,7 +55,7 @@ test("page pickers: recents, open tabs, then the rest; a query ranks titles and 
   assert.equal(ids(rankLibraryPages(pages, tree, " ")), "bdcea", "nothing viewed or open: by last edit");
 
   const hits = rankLibraryPages(pages, tree, "cavity", opts);
-  assert.equal(ids(hits), "abc", "title hits (the recent one first), then the page in the matching folder");
+  assert.equal(ids(hits), "abc", "title hits (the open one first), then the page in the matching folder");
   assert.equal(sections(hits), "pages pages pages");
   assert.equal(hits[0].time, "2026-02-01");
   assert.equal(ids(rankLibraryPages(pages, tree, "cs229 attention", opts)), "d", "terms may split across title and label");
@@ -67,6 +68,29 @@ test("page pickers: recents, open tabs, then the rest; a query ranks titles and 
   const first = rankLibraryPages(pages, tree, "", { ...opts, first: ["c", "b"] });
   assert.equal(ids(first), "cbdae");
   assert.equal(sections(first), "first first recent recent tabs");
-  assert.equal(ids(rankLibraryPages(pages, tree, "cavity", { ...opts, first: ["b"] })), "bac", "a suggestion wins a tie");
+  assert.equal(ids(rankLibraryPages(pages, tree, "cavity", { first: ["b"] })), "bac", "a suggestion wins a tie");
   assert.equal(ids(rankLibraryPages(pages, tree, "", { ...opts, exclude: new Set(["d", "b"]) })), "aec", "excluded pages are not listed");
+});
+
+// Typing part of a paper's title in the chat's @ picker, Ctrl+P or [[ ,
+// with that paper open beside the notes: among close matches it comes
+// first, though a shorter title matches more tightly; a title holding the
+// query as its own phrase still beats a tab that only holds its words.
+test("an open tab, then a page viewed lately, outrank closer title matches; an exact phrase elsewhere still wins", () => {
+  const tree = libraryTree({});
+  const pages = [
+    { id: "tab", content: "Laser cooling below the Doppler limit by polarization gradients: simple theoretical models" },
+    { id: "short", content: "Laser cooling of atoms" },
+    { id: "seen", content: "Laser cooling and trapping" },
+    { id: "velo", content: "Laser Doppler velocimetry" },
+  ];
+  const near = { recentViews: [{ id: "seen", at: "2026-11-30" }], openTabs: [{ id: "tab" }] };
+  const ids = (rows) => rows.map((r) => r.page.id).join(" ");
+  assert.equal(ids(rankLibraryPages(pages, tree, "laser cooling")), "short seen tab", "nowhere: the tightest title first");
+  assert.equal(ids(rankLibraryPages(pages, tree, "laser cooling", near)), "tab seen short");
+  assert.equal(ids(rankLibraryPages(pages, tree, "laser doppler", near)), "velo tab", "the phrase beats the tab");
+  // The [[ picker and the note editor's @ menu rank App's page list the same way.
+  const rows = pageBlocksOf(pages, tree);
+  assert.equal(rankRefPages(rows, "laser cooling", "", near).map((p) => p.id).join(" "), "tab seen short");
+  assert.equal(rankRefPages(rows, "", "", near).map((p) => p.id).join(" "), "seen tab short velo", "with no query: viewed, open, the rest");
 });

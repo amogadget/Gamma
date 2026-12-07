@@ -1,29 +1,38 @@
-// Settings → Network proxy (admins only): how this server reaches the
-// internet. One proxy carries every outbound connection the server makes
+// Settings → Server › Network proxy (admins only): how this server reaches
+// the internet. One proxy carries every outbound connection the server makes
 // (AI providers, paper lookups and downloads, translation, Zotero, Gamma
 // Cloud, other Gamma servers), routed by destination: the hosts under
 // "Don't use the proxy for", this computer and the proxy itself are reached
-// directly. Use system settings (the default) follows the server's
-// environment or the OS; No proxy ignores both. GET/PUT /api/admin/proxy
+// directly. System (the default) follows the server's environment or the
+// OS; None ignores both. One section of the Server pane, after Online
+// services, Save on its rule while the draft differs. GET/PUT /api/admin/proxy
 // (the password is write-only: `password_set` says one is stored, and a PUT
 // without `password` keeps it), POST /api/admin/proxy/test tries the unsaved
 // fields on a few well-known hosts and an address of the admin's, saving
 // nothing. A hosted server's network is Gamma Cloud's (`managed`), so the
-// pane is read-only there. The desktop app's own windows are not the
+// section is read-only there. The desktop app's own windows are not the
 // server's traffic and keep following the OS. docs/dev/network_proxy.md.
 import React from "react";
-import { API, apiJson } from "../shared/lib/utils";
+import { API, apiJson, jsonInit } from "../shared/lib/utils";
 import { IS_DESKTOP } from "../shared/lib/connector.js";
 import { composing } from "../shared/lib/hotkeys.js";
-import { Empty, FormNotice, PaneHead, PasswordInput, Row, Section, Segmented, TestResult, Toggle, useDraftOf, useSettingsDraft } from "./SettingsKit";
+import { Empty, FormNotice, PasswordInput, Row, Section, Segmented, Toggle } from "./SettingsKit";
+import { useSettingsDraft } from "./DialogKit";
+import { TestResult, useDraftOf } from "./SettingsPaneKit";
 import { useSettingsRead } from "./settingsReads.js";
-import { ActivityIcon, GlobeIcon, KeyIcon, ListIcon, SearchIcon, ServerIcon } from "../shared/ui/Icons";
+import { GlobeIcon, KeyIcon, LinkIcon, ListIcon, SearchIcon, ServerIcon } from "../shared/ui/Icons";
 import { MorphText } from "../shared/ui/MotionWidgets";
 import { T, t } from "../shared/i18n/i18n.js";
+import "./serverPane.css";
 
 const ENDPOINT = `${API}/admin/proxy`;
-const json = (method, body) => ({ method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-const MODES = [["system", T("Use system settings")], ["none", T("No proxy")], ["manual", T("Manual")]];
+// The modes in one word each; their tooltips use the words Server's Network
+// tile says the outcome in (System proxy, Direct, Manual proxy).
+const MODES = [
+  ["system", T("System"), null, T("System proxy: the server's environment or this computer's network settings, else direct")],
+  ["none", T("None"), null, T("Direct: no proxy, whatever the system sets")],
+  ["manual", T("Manual"), null, T("Manual proxy: the one you set below")],
+];
 
 // The draft of the saved settings. The password starts empty: empty keeps
 // the stored one.
@@ -46,8 +55,8 @@ function payload(draft, lookups) {
   return out;
 }
 
-// What the Proxy row says the chosen mode does; under Use system settings,
-// the proxy the server found and where it found it.
+// What the Proxy row says the chosen mode does; under System, the proxy the
+// server found and where it found it.
 function modeHint(mode, system) {
   if (mode === "none") return t("Connects directly, whatever the system sets");
   if (mode === "manual") return t("Uses the proxy below");
@@ -64,7 +73,7 @@ function modeHint(mode, system) {
 // One Test. Never throws: a refusal (an address the server cannot read)
 // is one failed line.
 async function tryRoutes(body) {
-  try { return (await apiJson(`${ENDPOINT}/test`, json("POST", body))).results || []; }
+  try { return (await apiJson(`${ENDPOINT}/test`, jsonInit("POST", body))).results || []; }
   catch (err) { return [{ ok: false, error: err.message }]; }
 }
 
@@ -86,7 +95,23 @@ function RouteLine({ result }) {
   return <TestResult live={false} test={{ ok: !!result.ok, message: <>{result.name || hostOf(result.url)} {tag} {outcome}</> }} />;
 }
 
-export function ProxySettings({ setStatus }) {
+// The line over a Test's lines, the answer to "does it work?": how many
+// sites it reached and which way they went ("Reached 5 of 6 · 5 through the
+// proxy, 1 direct"); none reached for one reason (the proxy is not there),
+// that reason. No route tag of its own, so it is no site's line.
+function testSummary(results) {
+  const n = results.length;
+  const reached = results.filter((result) => result.ok).length;
+  const proxied = results.filter((result) => result.route === "proxy").length;
+  const direct = results.filter((result) => result.route && result.route !== "proxy").length;
+  const reasons = [...new Set(results.filter((result) => !result.ok).map((result) => result.error))];
+  const head = reached === n ? t("Reached all {n}", { n }) : reached ? t("Reached {ok} of {n}", { ok: reached, n })
+    : reasons.length === 1 ? t("Reached none: {error}", { error: reasons[0] }) : t("Reached none of {n}", { n });
+  const ways = [proxied ? t("{n} through the proxy", { n: proxied }) : null, direct ? t("{n} direct", { n: direct }) : null];
+  return { ok: reached === n, message: [head, ways.filter(Boolean).join(", ")].filter(Boolean).join(" · ") };
+}
+
+export function NetworkProxySection({ setStatus }) {
   const proxy = useSettingsRead("/admin/proxy");
   const saved = proxy.data;
   const [draft, setDraft] = useDraftOf(saved, fromSaved, NO_DRAFT);
@@ -110,7 +135,7 @@ export function ProxySettings({ setStatus }) {
   const dirty = !!saved && !managed
     && JSON.stringify(payload(draft, lookups)) !== JSON.stringify(payload(fromSaved(saved), lookups));
   const discard = () => { setDraft(fromSaved(saved)); setError(""); forget(); };
-  useSettingsDraft("network-proxy", dirty, discard);
+  useSettingsDraft("network-proxy", dirty, discard, { label: t("Network proxy"), save });
   // An edit also drops a refusal, which was about the draft before it.
   const set = (key) => (value) => { setDraft((d) => ({ ...d, [key]: value })); setError(""); forget(); };
   // The server keeps the stored password only for the same proxy host and
@@ -123,7 +148,7 @@ export function ProxySettings({ setStatus }) {
     if (!dirty || busy) return;
     setBusy(true); setError("");
     try {
-      const value = await apiJson(ENDPOINT, json("PUT", payload(draft, lookups)));
+      const value = await apiJson(ENDPOINT, jsonInit("PUT", payload(draft, lookups)));
       proxy.set(value); setDraft(fromSaved(value));
       setStatus?.(t("Proxy settings saved."));
     } catch (err) { setError(err.message); }
@@ -151,27 +176,28 @@ export function ProxySettings({ setStatus }) {
       {!saved ? <>{" "}<button type="button" className="uiBtn sm" onClick={() => proxy.reload().catch(() => {})}>{t("Try again")}</button></> : null}
     </FormNotice>
   ) : null;
-  const intro = [t("How this server reaches the internet: AI providers, paper lookups and downloads, translation, Zotero, Gamma Cloud and other Gamma servers. Not a library proxy (EZproxy)."),
+  // What the section is (and is not) on the Proxy row's hover.
+  const about = [t("How this server reaches the internet; not a library proxy (EZproxy)."),
     IS_DESKTOP ? t("This app's windows and its updates follow your system's proxy settings.") : null];
-  return <>
-    <PaneHead icon={GlobeIcon} title={t("Network proxy")}>{intro.filter(Boolean).join(" ")}</PaneHead>
-    <Section title={t("Connection")} action={dirty ? (
-      <button className="uiBtn sm primary" disabled={busy} onClick={save}><MorphText>{busy ? t("Saving…") : t("Save")}</MorphText></button>
+  const modes = t("System follows the server's environment or this computer's network settings; None connects directly; Manual uses a proxy you set");
+  // One card: the settings, then the Test that tries them.
+  return (
+    <Section title={t("Network proxy")} action={dirty ? (
+      <button type="button" className="uiBtn sm primary" disabled={busy} onClick={save}><MorphText>{busy ? t("Saving…") : t("Save")}</MorphText></button>
     ) : null}>
       {!saved ? errorLine || <Empty icon={GlobeIcon} loading>{t("Loading…")}</Empty> : <>
-        <Row icon={GlobeIcon} label={t("Proxy")} hint={managed ? t("Gamma Cloud manages this server's network.") : modeHint(draft.mode, system)}
-          title={managed ? modeHint(draft.mode, system)
-            : t("Use system settings follows the server's environment or this computer's network settings; No proxy connects directly; Manual uses a proxy you set")}>
+        <Row icon={GlobeIcon} label={t("Proxy")} hint={managed ? t("Gamma Cloud manages this server's network") : modeHint(draft.mode, system)}
+          title={[managed ? modeHint(draft.mode, system) : modes, ...about].filter(Boolean).join("\n")}>
           <Segmented value={draft.mode} onChange={set("mode")} options={MODES} disabled={disabled} />
         </Row>
         {manual ? <>
           <Row icon={ServerIcon} label={t("Proxy server")} hint={t("http:// or socks5://, with its port")}
-            title={t("An http:// or socks5:// proxy; https:// proxies and PAC files are not supported. An address with a sign-in, http://user:password@host:port, fills in the Sign-in fields when saved.")}>
+            title={t("An http:// or socks5:// proxy; https:// proxies and PAC files are not supported. An address with a sign-in, http://user:password@host:port, fills in the Proxy sign-in fields when saved.")}>
             <input className="aiKeyInput" type="url" aria-label={t("Proxy server")} value={draft.server} spellCheck={false}
               autoComplete="off" name="gamma-proxy-server" disabled={disabled} placeholder="http://127.0.0.1:7890"
               onChange={(event) => set("server")(event.target.value)} onKeyDown={onEnter(save)} />
           </Row>
-          <Row icon={KeyIcon} label={t("Sign-in")} hint={t("Only if the proxy asks for one")} wide>
+          <Row icon={KeyIcon} label={t("Proxy sign-in")} hint={t("Only if the proxy asks for one")} wide>
             <span className="setFieldPair">
               <input className="aiKeyInput" type="text" aria-label={t("Username")} placeholder={t("Username")} value={draft.username}
                 spellCheck={false} autoComplete="off" autoCapitalize="none" autoCorrect="off" name="gamma-proxy-username" disabled={disabled}
@@ -182,8 +208,8 @@ export function ProxySettings({ setStatus }) {
             </span>
           </Row>
           <Row icon={ListIcon} label={t("Don't use the proxy for")}
-            hint={t("Hosts, domains (*.example.com), IP addresses and ranges (10.0.0.0/8), <local>. This computer always connects directly.")}
-            title={t("Separated by commas or new lines. A domain covers its subdomains; <local> is any name without a dot; * is everything.")} wide>
+            hint={t("Hosts, domains, IPs and ranges reached directly")}
+            title={t("Hosts, domains (*.example.com), IP addresses and ranges (10.0.0.0/8) and <local>, separated by commas or new lines. A domain covers its subdomains; <local> is any name without a dot; * is everything. This computer always connects directly.")} wide>
             <span className="setRowControls">
               <textarea className="aiKeyInput" rows={3} aria-label={t("Don't use the proxy for")} value={draft.bypass} spellCheck={false}
                 disabled={disabled} onChange={(event) => set("bypass")(event.target.value)} />
@@ -199,24 +225,27 @@ export function ProxySettings({ setStatus }) {
             title={t("For links, PDFs and pages people or the assistant open: when only the proxy can resolve internet names, or with a VPN in fake-IP mode. The proxy then decides which addresses they can reach.")} />
         ) : null}
         {errorLine}
+        <Row icon={LinkIcon} label={t("Test the connection")} className="setUrlRow"
+          hint={t("Tries OpenAI, Anthropic, Zotero, arXiv… with these settings, saved or not")}
+          title={t("Reaches OpenAI, ChatGPT, Anthropic, Zotero and arXiv, and Gamma Cloud once it is set up, with these settings, and the address typed here. Any answer from a site, an error page too, means the way there works, unless the site refuses this network (a region it doesn't serve, a Cloudflare block).")}>
+          <span className="setRowControls">
+            <input className="aiKeyInput" type="url" aria-label={t("Address to test")} value={address} spellCheck={false}
+              autoComplete="off" name="gamma-proxy-test-url" placeholder={t("Another address (optional)")}
+              onChange={(event) => { setAddress(event.target.value); forget(); }} onKeyDown={onEnter(() => { if (!testing) test(); })} />
+            <button className="uiBtn sm" disabled={testing} onClick={test}><MorphText>{testing ? t("Testing…") : t("Test")}</MorphText></button>
+          </span>
+        </Row>
+        {/* One region, mounted before a Test, so its outcome is read out
+            when it replaces Testing…; the lines are not regions of their
+            own. The Test row's answer, nested under its words; empty, it
+            takes no room (serverPane.css). */}
+        <div className="setSubRows proxyTestLines" role="status" aria-busy={testing}>
+          {testing ? <TestResult live={false} test={{ busy: true }} /> : <>
+            {results?.length > 1 ? <TestResult live={false} test={testSummary(results)} /> : null}
+            {(results || []).map((result) => <RouteLine key={`${result.name}|${result.url}|${result.error}`} result={result} />)}
+          </>}
+        </div>
       </>}
     </Section>
-    <Section title={t("Test")}>
-      <Row icon={ActivityIcon} label={t("Test the connection")} hint={t("Tries the settings above before you save them")}
-        title={t("Reaches OpenAI, ChatGPT, Anthropic, Zotero and arXiv, and Gamma Cloud once it is set up, with these settings, and the address typed here. Any answer from a site, an error page too, means the way there works, unless the site refuses this network (a region it doesn't serve, a Cloudflare block).")}>
-        <span className="setRowControls">
-          <input className="aiKeyInput" type="url" aria-label={t("Address to test")} value={address} spellCheck={false}
-            autoComplete="off" name="gamma-proxy-test-url" disabled={!saved} placeholder="https://api.deepseek.com"
-            onChange={(event) => { setAddress(event.target.value); forget(); }} onKeyDown={onEnter(() => { if (!testing) test(); })} />
-          <button className="uiBtn sm" disabled={!saved || testing} onClick={test}><MorphText>{testing ? t("Testing…") : t("Test")}</MorphText></button>
-        </span>
-      </Row>
-      {/* One region, mounted before a Test, so its outcome is read out
-          when it replaces Testing…; the lines are not regions of their own. */}
-      <div className="settingsPaneHint" role="status" aria-busy={testing}>
-        {testing ? <TestResult live={false} test={{ busy: true }} />
-          : (results || []).map((result) => <RouteLine key={`${result.name}|${result.url}|${result.error}`} result={result} />)}
-      </div>
-    </Section>
-  </>;
+  );
 }

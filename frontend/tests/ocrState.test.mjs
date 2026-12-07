@@ -250,7 +250,7 @@ test("the Document menu offers recognition while scanned pages are left, or once
   assert.equal(row(), null, "nothing known of the file's pages yet");
   ocrState.noteScan(doc.page(3));
   assert.deepEqual(row(), {
-    busy: false, dropping: false, pill: true, where: "server", docId: "d5", capability: SERVER, label: "Recognize text in this PDF",
+    busy: false, dropping: false, pill: true, where: "server", docId: "d5", capability: SERVER, label: "Run OCR on this PDF",
     title: "Read the words of this PDF's scanned pages from their pictures: selection, search, the AI and translation read them, and each highlight there keeps its place and takes the new text. The PDF file itself is unchanged.",
   });
   const known = async (state) => {
@@ -272,7 +272,7 @@ test("the Document menu offers recognition while scanned pages are left, or once
   assert.equal(row().pill, false, "a long book's run is followed in Background tasks");
   const running = { kind: "ocr", state: "running", workspace: "w1", params: { page_id: "p1", doc_id: "d5" } };
   assert.deepEqual(row({ jobs: [running] }), { busy: true, dropping: false, pill: false, where: "server", docId: "d5", capability: SERVER,
-    label: "Recognize text in this PDF", title: "This PDF's text is being recognized — see Background tasks" });
+    label: "Run OCR on this PDF", title: "OCR is running on this PDF — see Background tasks" });
   assert.equal(row({ jobs: [{ ...running, workspace: "w2" }] }).busy, false, "the same file in another workspace is another");
   assert.match(row({ translated: true }).title, / Its translation of those pages is made again from the new text when you next translate it\.$/);
   const started = [];
@@ -304,16 +304,16 @@ test("once a run read the kinds of the pages, the row shows while pages are left
   await knownState(s, "d9", { stamp: "a", recognized: [1, 2], kept: [], scanned: 10, todo: [] });
   assert.equal(row(), null, "a todo given as the list of its pages");
   await knownState(s, "d9", { stamp: "a", recognized: [1, 2], kept: [], scanned: 10, todo: 0, pending: true });
-  assert.equal(row().label, "Recognize text in this PDF", "an apply's finishing steps are due: a run does them");
+  assert.equal(row().label, "Run OCR on this PDF", "an apply's finishing steps are due: a run does them");
   await knownState(s, "d9", { stamp: "a", recognized: [1, 2], kept: [], scanned: 10, todo: 0, staged: 3 });
-  assert.equal(row().label, "Go on recognizing this PDF's text", "a stopped run's pages wait for the next to apply them");
-  assert.equal(row({ running: true }).label, "Recognize text in this PDF", "while it runs the row only waits");
+  assert.equal(row().label, "Continue OCR on this PDF", "a stopped run's pages wait for the next to apply them");
+  assert.equal(row({ running: true }).label, "Run OCR on this PDF", "while it runs the row only waits");
   await knownState(s, "d9", { stamp: "a", recognized: [1], kept: [2, 3], scanned: 10, todo: 0, good_layer: true });
   assert.equal(row(), null, "the PDF's own text reads well and nothing else is left");
   await knownState(s, "d9", { stamp: "a", recognized: [1], kept: [2, 3], scanned: 10, todo: 2, good_layer: true });
   assert.equal(row().busy, false, "its own text reads well, but picture pages are left (or failed last time)");
   await knownState(s, "d9", { stamp: "a", recognized: [1], kept: [2, 3], scanned: 10, todo: null, good_layer: true, staged: 1 });
-  assert.equal(row().label, "Go on recognizing this PDF's text", "pages wait, whatever the counts say");
+  assert.equal(row().label, "Continue OCR on this PDF", "pages wait, whatever the counts say");
 });
 
 test("where the window reads the pages, the row says so and starts the run here; a run in this window or any OCR job of the file makes it wait", async () => {
@@ -326,7 +326,7 @@ test("where the window reads the pages, the row says so and starts the run here;
   assert.equal(row().where, "window");
   assert.match(row().title, / The pages are read in this window: keep it open and in front until it is done\.$/);
   assert.doesNotMatch(row({ capability: SERVER }).title, /in this window/);
-  const busy = "This PDF's text is being recognized — see Background tasks";
+  const busy = "OCR is running on this PDF — see Background tasks";
   assert.deepEqual([row({ running: true }).busy, row({ running: true }).title], [true, busy], "this window reads it");
   for (const kind of ["ocr", "ocr-tab"]) {
     const job = { kind, state: "queued", workspace: "w1", params: { page_id: "p1", doc_id: "dw" } };
@@ -334,7 +334,7 @@ test("where the window reads the pages, the row says so and starts the run here;
   }
   const drop = { kind: "ocr-drop", state: "running", workspace: "w1", params: { page_id: "p1", doc_id: "dw" } };
   assert.deepEqual([row({ jobs: [drop] }).busy, row({ jobs: [drop] }).dropping, row({ jobs: [drop] }).title],
-    [true, true, "This PDF's recognized text is being forgotten — see Background tasks"]);
+    [true, true, "This PDF's OCR text is being forgotten — see Background tasks"]);
   assert.equal(row({ jobs: [{ ...drop, state: "done" }] }).busy, false, "one that ended");
   assert.equal(row({ jobs: [{ ...drop, kind: "relocate-highlights" }] }).busy, false, "another kind of job");
   assert.deepEqual([row({ running: true, queued: true }).busy, row({ running: true, queued: true }).title], [true, "Waiting for its turn…"],
@@ -344,7 +344,7 @@ test("where the window reads the pages, the row says so and starts the run here;
   // go on here; the start hands this window that job.
   const tab = { kind: "ocr-tab", state: "running", workspace: "w1", progress: { phase: "recognizing" },
     params: { page_id: "p1", doc_id: "dw", window: { client: "a-window-before-the-reload" } } };
-  assert.deepEqual([row({ jobs: [tab] }).busy, row({ jobs: [tab] }).label, row({ jobs: [tab] }).where], [false, "Go on recognizing this PDF's text", "window"]);
+  assert.deepEqual([row({ jobs: [tab] }).busy, row({ jobs: [tab] }).label, row({ jobs: [tab] }).where], [false, "Continue OCR on this PDF", "window"]);
   assert.equal(row({ jobs: [tab] }).title,
     "Go on reading this PDF's pages in this window, from the pages read: a window reading them now stops. Keep this one open and in front until it is done.");
   const mine = { ...tab, params: { ...tab.params, window: { client: ocrRuns.windowClient() } } };
@@ -368,9 +368,9 @@ test("where the window reads the pages, the row says so and starts the run here;
   await flush();
   assert.deepEqual(said, [], "a run that ends well is told by its job's end");
   await ocrState.startRecognizing(tasks, "p1", row(), { title: "Lounis 1992", say: (text) => said.push(text), runs });
-  runs.end({ phase: "failed", error: "This browser cannot recognize text: it lacks WebAssembly SIMD." });
+  runs.end({ phase: "failed", error: "This browser cannot run OCR: it lacks WebAssembly SIMD." });
   await flush();
-  assert.deepEqual(said, ["Reading the text of “Lounis 1992” in a window failed: This browser cannot recognize text: it lacks WebAssembly SIMD."]);
+  assert.deepEqual(said, ["Running OCR on “Lounis 1992” in a window failed: This browser cannot run OCR: it lacks WebAssembly SIMD."]);
   await ocrState.startRecognizing(tasks, "p1", row(), { say: (text) => said.push(text), runs });
   runs.end({ phase: "stopped" });
   await flush();
@@ -409,16 +409,16 @@ test("the Forget row shows while pages read recognized words, waits for an OCR j
   const row = (over = {}) => ocrState.dropRow({ docId: "df", offered: true, running: false, ...over });
   assert.equal(row(), null, "nothing recognized");
   await knownState(s, "df", { stamp: "s1", recognized: [2, 3], kept: [1], scanned: 4, todo: 0 });
-  const title = "Read this PDF's own text again in place of the words recognized from its page pictures, for everyone in this workspace";
+  const title = "Read this PDF's own text again in place of the words OCR read from its page pictures, for everyone in this workspace";
   assert.deepEqual(row(), { busy: false, title });
   assert.equal(row({ offered: false }), null, "a reader, a guest, a share view");
-  assert.deepEqual(row({ running: true }), { busy: true, title: "This PDF's text is being recognized — see Background tasks" });
+  assert.deepEqual(row({ running: true }), { busy: true, title: "OCR is running on this PDF — see Background tasks" });
   const job = { kind: "ocr-tab", state: "running", workspace: "w1", params: { page_id: "p1", doc_id: "df" } };
   assert.equal(row({ jobs: [job] }).busy, true);
   assert.equal(row({ jobs: [{ ...job, params: { ...job.params, window: { client: "another-window" } } }] }).busy, true,
     "a window run no window here reads still waits: the Recognize row goes on with it");
   assert.deepEqual(row({ jobs: [{ ...job, kind: "ocr-drop" }] }),
-    { busy: true, title: "This PDF's recognized text is being forgotten — see Background tasks" });
+    { busy: true, title: "This PDF's OCR text is being forgotten — see Background tasks" });
   assert.equal(ocrState.menuRow({ docId: "df", offered: true, capability: SERVER, running: false }), null,
     "nothing left to recognize: the Recognize row is gone while the Forget row shows");
   await knownState(s, "df", { stamp: "s2", recognized: [], kept: [], scanned: 4, todo: 3 });
@@ -428,8 +428,8 @@ test("the Forget row shows while pages read recognized words, waits for an OCR j
   const said = [];
   const box = ocrState.forgetBox(tasks, "p1", "Lounis 1992", (text) => said.push(text));
   assert.deepEqual({ ...box, onConfirm: undefined }, {
-    title: "Forget the recognized text?", confirmLabel: "Forget", danger: true, onConfirm: undefined,
-    message: "The words recognized from the page pictures of “Lounis 1992” are forgotten for everyone in this workspace: selection, search, the AI and translation read the PDF's own text again, and a page that is only a picture has no text. Highlights there take the PDF's own text as their quote where it reads under them. Recognizing it again takes the time it took.",
+    title: "Forget the OCR text?", confirmLabel: "Forget", danger: true, onConfirm: undefined,
+    message: "The words OCR read from the page pictures of “Lounis 1992” are forgotten for everyone in this workspace: selection, search, the AI and translation read the PDF's own text again, and a page that is only a picture has no text. Highlights there take the PDF's own text as their quote where it reads under them. Running OCR again takes the time it took.",
   });
   await box.onConfirm();
   assert.deepEqual(tasks.started, [["ocr-drop", { page_id: "p1" }, { pill: true }]]);
@@ -450,31 +450,31 @@ test("a refresh always reads the state again, so a message about the file is nev
   assert.equal(s.statesAsked(), 3, "a file this tab has not opened is not asked for");
 });
 
-test("the metadata popover says the text was recognized, or where to have it recognized", () => {
-  assert.match(ocrState.textStatusTitle({ found: true, ok: true, ocr: { recognized: 3, at: "2026-11-18T10:00:00Z" } }, false),
-    /^Text recognized from the page pictures on .*2026.*: the AI and search read it; the PDF file itself is unchanged\.$/);
-  assert.equal(ocrState.textStatusTitle({ found: true, ok: false }, true),
-    "No text layer — a scan? Choose Recognize text in this PDF in the Document menu so the AI and search can read it.");
-  assert.equal(ocrState.textStatusTitle({ found: true, ok: false }, false), null, "the menu has no row: the popover's own title");
-  // Recognized, and too little text for the AI: no row to point to.
-  assert.match(ocrState.textStatusTitle({ found: true, ok: false, ocr: { recognized: 2, at: "2026-11-18T10:00:00Z" } }, true),
-    /^The scanned pages were recognized from their pictures on .*2026.*, but they hold little or no readable text\.$/);
-  assert.equal(ocrState.textStatusTitle({ found: true, ok: true }, true), null);
-  assert.equal(ocrState.textStatusTitle({ checking: true }, true), null);
-  // While the row waits for a recognition (the server's own run of a scan
-  // just uploaded, most often), it says so, not to choose a row that waits.
-  const recognizing = "Its text is being recognized from the page pictures — see Background tasks.";
-  assert.equal(ocrState.textStatusTitle({ found: true, ok: false }, { busy: true, dropping: false }), recognizing);
-  assert.equal(ocrState.textStatusTitle({ found: true, ok: true, ocr: { recognized: 3, at: "" } }, { busy: true }), recognizing);
-  assert.equal(ocrState.textStatusTitle({ found: true, ok: false }, { busy: true, dropping: true }),
-    "No text layer — a scan? Choose Recognize text in this PDF in the Document menu so the AI and search can read it.",
-    "a forget under way recognizes nothing");
-  assert.equal(ocrState.textStatusTitle({ checking: true }, { busy: true }), null);
+test("the metadata popover says whose text the PDF has: its own, recognized, being recognized, or none", () => {
+  const cell = (info, row = null) => { const s = ocrState.textStatus(info, row); return `${s.tone} ${s.label}`; };
+  const recognized = { found: true, ok: true, ocr: { recognized: 3, at: "2026-11-18T10:00:00Z" } };
+  assert.equal(cell(recognized), "ok OCR text");
+  assert.match(ocrState.textStatus(recognized, null).title,
+    /^OCR read the page pictures on .*2026.*: the AI and search read it; the PDF file itself is unchanged\.$/);
+  assert.equal(cell({ found: true, ok: true }), "ok text", "the file's own layer");
+  // Recognized, and too little text for the AI to read.
+  assert.equal(cell({ found: true, ok: false, ocr: { recognized: 2, at: "2026-11-18T10:00:00Z" } }, {}), "bad little text");
+  // None: where the Document menu offers a recognition the popover offers it beside the cell.
+  assert.equal(ocrState.textStatus({ found: true, ok: false }, {}).title,
+    "No text layer — a scan? Run OCR so the AI and search can read it.");
+  assert.equal(ocrState.textStatus({ found: true, ok: false }, null).title, "No text layer — scanned or image-only? The AI can't read it");
+  // While a recognition runs (the server's own run of a scan just
+  // uploaded, most often) it says so; a forget under way recognizes nothing.
+  assert.equal(cell({ found: true, ok: false }, { busy: true, dropping: false }), "muted running OCR…");
+  assert.equal(cell(recognized, { busy: true }), "muted running OCR…");
+  assert.equal(cell({ found: true, ok: false }, { busy: true, dropping: true }), "bad no text");
+  assert.equal(cell({ checking: true }, { busy: true }), "muted checking", "the check comes first");
+  assert.equal(cell({ found: false, ok: false }), "bad no file");
 });
 
 test("a replaced PDF's status says the new file's text is not recognized, where the menu would offer it", () => {
   assert.equal(ocrState.replacedNote({ text_not_recognized: true }, true),
-    "The new file's text is not recognized: choose Recognize text in this PDF in the Document menu.");
+    "The new file has no OCR text: choose Run OCR on this PDF in the Document menu.");
   assert.equal(ocrState.replacedNote({ text_not_recognized: true }, false), "", "a guest, or a server without the engine");
   assert.equal(ocrState.replacedNote({ text_not_recognized: false }, true), "");
   assert.equal(ocrState.replacedNote(null, true), "");

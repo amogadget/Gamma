@@ -1,0 +1,130 @@
+<svg viewBox="0 0 320 200" xmlns="http://www.w3.org/2000/svg" focusable="false" data-len="5.3" data-beats="0.9 1.6 2.35 3.05" aria-label="A sentence highlighted in yellow on the PDF becomes a linked note in Notes">
+  <!-- A highlight becomes a note. The pointer presses at a sentence on the
+       PDF page and drags along it; the selection grows with the drag. Let go,
+       and the colour popup opens under the release point (pdf/selectionTip.js
+       POINT_GAP, POINT_LEFT) as the hand moves on (MOVE_TO_SHOW): the four
+       wash swatches (palette.js WASH_COLORS) in their rims (.colorBtn) and the
+       fold's chevron (MarkTools.jsx TipMarks). Yellow is pressed: the
+       selection fades, the yellow wash sweeps along the passage (so the
+       change shows where selection and wash are close, as in Gamma Dark) and
+       the popup closes. A link
+       draws from the passage to Notes, where the highlight's block lands at
+       the end: its dot in the highlight's colour, its page tag and the passage
+       quoted (BlockTree .highlightDot, .blockQuote), among the notes there;
+       the link draws once its dot is there.
+       As in the app, the quote's bar is grey and only the dot takes the
+       highlight's colour. The
+       pointer steps down into the page, off the passage, the link and the row.
+       Beats: 0.9 press, 1.6 popup, 2.35 yellow, 3.05 the note. The accent is the
+       selection while it lasts and then the link; yellow is the highlight. -->
+
+  <!-- the viewer: its tool column, and the page -->
+  <rect class="m-well" x="12" y="12" width="192" height="176" rx="6" />
+  <rect class="m-card" x="18" y="20" width="16" height="16" rx="4" />
+  <path class="m-glyph" d="M22.5 24.5h7M22.5 28h7M22.5 31.5h7" />
+  <rect class="m-card" x="18" y="128" width="16" height="48" rx="4" />
+  <path class="m-glyph" d="M22.5 136h7M22.5 152h7M26 148.5v7M22.5 168h7M22.5 168l2-2M22.5 168l2 2M29.5 168l-2-2M29.5 168l-2 2" />
+
+  <rect class="m-card" x="40" y="20" width="152" height="160" rx="2" />
+  <rect class="m-line" x="52" y="32" width="84" height="6" rx="3" />
+  <rect class="m-line-dim" x="52" y="42" width="56" height="4" rx="2" />
+  <rect class="m-line-dim" x="52" y="54" width="128" height="4" rx="2" />
+  <rect class="m-line-dim" x="52" y="62" width="124" height="4" rx="2" />
+  <rect class="m-line-dim" x="52" y="70" width="128" height="4" rx="2" />
+  <rect class="m-line-dim" x="52" y="78" width="88" height="4" rx="2" />
+  <rect class="m-line-dim" x="52" y="90" width="128" height="4" rx="2" />
+  <rect class="m-line-dim" x="52" y="98" width="120" height="4" rx="2" />
+  <rect class="m-line-dim" x="52" y="106" width="128" height="4" rx="2" />
+  <rect class="m-line-dim" x="52" y="114" width="72" height="4" rx="2" />
+  <rect class="m-well" x="52" y="126" width="56" height="36" rx="2" />
+  <path class="m-glyph" d="M58 154L67 144L76 148L86 136L100 141" />
+  <rect class="m-line-dim" x="116" y="128" width="64" height="4" rx="2" />
+  <rect class="m-line-dim" x="116" y="136" width="58" height="4" rx="2" />
+  <rect class="m-line-dim" x="116" y="144" width="64" height="4" rx="2" />
+  <rect class="m-line-dim" x="116" y="152" width="40" height="4" rx="2" />
+  <rect class="m-line-dim" x="52" y="170" width="128" height="4" rx="2" />
+
+  <!-- the highlight: the selection drawn with the drag, then the yellow
+       wash sweeping along the passage once the selection has gone -->
+  <g class="m-leave" style="--m-at: 2.4">
+    <path class="m-mark m-draw m-quick" pathLength="1" style="--m-at: 0.95" d="M60 116H124" />
+  </g>
+  <g transform="translate(60 111)">
+    <g class="m-grow-x" style="--m-at: 2.45">
+      <rect class="m-wash-yellow" x="0" y="0" width="64" height="10" rx="1" />
+    </g>
+  </g>
+
+  <!-- Notes: its header, the notes so far, the highlight's row landing at the
+       end. Rows start at x 18 here, after the slot of a highlight row's dot. -->
+  <rect class="m-card" x="212" y="12" width="96" height="176" rx="6" />
+  <path class="m-glyph" d="M219 19h.01M222 19h.01M219 22h.01M222 22h.01M219 25h.01M222 25h.01" />
+  <text class="m-label" x="228" y="26">Notes</text>
+  <path class="m-glyph" d="M296 19l5 5M301 19l-5 5" />
+  <path class="m-rule" d="M212 32H308" />
+  <rect class="m-line-dim" x="230" y="44" width="66" height="4" rx="2" />
+  <rect class="m-line-dim" x="230" y="52" width="48" height="4" rx="2" />
+  <rect class="m-line-dim" x="230" y="64" width="58" height="4" rx="2" />
+  <rect class="m-line-dim" x="238" y="72" width="44" height="4" rx="2" />
+  <!-- the highlight's row, 12 under them: its dot (drawn twice, so it holds
+       on light themes), its page tag, then the passage quoted, its bar in the
+       highlight's yellow; the whole row swells once when it has landed -->
+  <g class="m-pulse" style="--m-at: 3.85">
+    <g transform="translate(222 88)">
+      <g class="m-pop" style="--m-at: 3.05">
+        <circle class="m-wash-yellow" cx="0" cy="0" r="4.5" />
+        <circle class="m-wash-yellow" cx="0" cy="0" r="4.5" />
+      </g>
+    </g>
+    <g class="m-appear" style="--m-at: 3.1">
+      <rect class="m-line-dim" x="230" y="86" width="16" height="4" rx="2" />
+    </g>
+    <g transform="translate(230 94)">
+      <g class="m-grow-y" style="--m-at: 3.2">
+        <rect class="m-chip" x="0" y="0" width="70" height="30" rx="2" />
+        <rect class="m-line" x="0" y="0" width="3" height="30" />
+        <rect class="m-line" x="11" y="9" width="52" height="4" rx="2" />
+        <rect class="m-line" x="11" y="17" width="34" height="4" rx="2" />
+      </g>
+    </g>
+  </g>
+
+  <!-- the link, from the passage to its note's dot: along the empty end of
+       the short line, bending only in the margin -->
+  <path class="m-link m-draw m-quick" pathLength="1" style="--m-at: 3.15" d="M126 116H184C200 116 202 88 216 88" />
+
+  <!-- the colour popup under the release point, yellow pressed -->
+  <g class="m-leave" style="--m-at: 2.55">
+    <g transform="translate(116 128)">
+      <g class="m-pop" style="--m-at: 1.6">
+        <rect class="m-shadow" x="0" y="2" width="78" height="22" rx="6" />
+        <rect class="m-card" x="0" y="0" width="78" height="22" rx="6" />
+        <circle class="m-halo m-light" style="--m-at: 1.95" cx="11" cy="11" r="9" />
+        <circle class="m-key" cx="11" cy="11" r="6.2" />
+        <circle class="m-wash-yellow" cx="11" cy="11" r="5.5" />
+        <circle class="m-key" cx="26" cy="11" r="6.2" />
+        <circle class="m-wash-green" cx="26" cy="11" r="5.5" />
+        <circle class="m-key" cx="41" cy="11" r="6.2" />
+        <circle class="m-wash-blue" cx="41" cy="11" r="5.5" />
+        <circle class="m-key" cx="56" cy="11" r="6.2" />
+        <circle class="m-wash-purple" cx="56" cy="11" r="5.5" />
+        <path class="m-glyph" d="M66 9.5l3 3 3-3" />
+      </g>
+    </g>
+  </g>
+
+  <!-- the hand: in to the sentence, along it, down to yellow, then aside -->
+  <circle class="m-ripple m-press" style="--m-at: 0.9" cx="60" cy="116" r="7" />
+  <circle class="m-ripple m-press" style="--m-at: 2.35" cx="130" cy="143" r="7" />
+  <g class="m-move" style="--m-at: 2.75; --m-dx: -26; --m-dy: -17">
+    <g class="m-move" style="--m-at: 1.55; --m-dx: -6; --m-dy: -27">
+      <g class="m-move" style="--m-at: 0.95; --m-dx: -64; --m-dy: 0">
+        <g class="m-move" style="--m-at: 0.3; --m-dx: 90; --m-dy: 50">
+          <g transform="translate(154.4 158.4) scale(0.8)">
+            <path class="m-pointer" d="M2 2 L2 20 L7 15.5 L10.5 23 L14 21.5 L10.5 14 L17 14 Z" />
+          </g>
+        </g>
+      </g>
+    </g>
+  </g>
+</svg>

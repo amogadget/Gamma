@@ -1027,8 +1027,9 @@ stays in the JWKS for a week so tokens it signed still verify.
 public address gets its confidential client without anyone copying an id
 and secret by hand:
 
-1. The server's admin presses *Connect* in Gamma's Settings → Users →
-   Sign-in. The browser comes to
+1. The server's admin presses *Connect* in Gamma's Settings → Users ›
+   Gamma Cloud sign-in (under its connection details, which open by
+   themselves on a server that waits for it). The browser comes to
    `/connect-server?server=<origin>&state=…&code_challenge=…` (both
    addresses are in the discovery document as
    `gamma_server_connect_endpoint` and
@@ -1378,7 +1379,8 @@ unlink (`/api/auth/cloud/unlink`, `manage.py unlink-identity`) or an
 account deletion (Settings → Users, `manage.py delete-user`) drops. So a
 row on the Devices page always stands for a key this server holds.
 
-**Configuration.** Settings → Users → Sign-in, stored in the `settings`
+**Configuration.** Settings → Users › Sign-in (its Sign in with
+Gamma Cloud switch, Who may join, the connection details), stored in the `settings`
 KV: the account server's address (`cloud_issuer`; empty = off), the client
 (`cloud_client_id`, default the public desktop client `gamma-desktop`;
 `cloud_client_secret` encrypted, write-only) and the policy. A provisioned
@@ -1908,7 +1910,7 @@ username and e-mail address. Two places decide:
   (`POST …/invites {subject, role: "view"}`), which answers the request,
   admits the person at their next sign-in and opens the page for them;
   Decline (`DELETE …/requests/{subject}`) marks it declined.
-- **An admin** sees every request in Settings → Users → Sign-in
+- **An admin** sees every request in Settings → Users › Waiting to join
   (`GET /api/admin/join-requests`): Approve (`approved`: the next sign-in
   gets them an account and what is shared with every signed-in account —
   a page shared with invited people only stays its sharer's to open),
@@ -2252,9 +2254,10 @@ still go through:
 Reads are untouched, and so are the reads sent as a POST because their ids
 do not fit a URL, `hosted.POST_READS`: `/api/pages/by-docs` (the file
 chips' page lookup), `/api/pages/summaries` (the tabs' and recents' pages
-the listing leaves out) and `POST /api/block-search` and `/api/document-search`
+the listing leaves out), `POST /api/block-search` and `/api/document-search`
 (the Ctrl+F panel's searches, with the folder, label and page ids its
-filters keep). The gate
+filters keep) and `POST /api/bibliography` (the citation copies of a
+selection of pages, [citations.md](citations.md#the-bibliography-answer)). The gate
 treats them as reads, so they also move no `last_write_at`.
 
 Collaboration needs nothing of its own: an op batch is

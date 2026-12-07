@@ -45,7 +45,13 @@ test("every app source file is placed by a rule, not the catch-all", () => {
 
 test("a change selects the groups that exercise it", () => {
   const pick = (files, lines) => selectGroups(files, lines).groups;
-  assert.deepEqual(pick(["frontend/src/guide/useGuide.js"]).sort(), ["contextual-guide", "guide", "triggered-guide"]);
+  assert.deepEqual(pick(["frontend/src/guide/useGuide.js"]).sort(), ["contextual-guide", "guide", "help", "triggered-guide"]);
+  // Help: its own group, and the tours whose cards play its clips
+  assert.deepEqual(pick(["frontend/src/help/HelpPanel.jsx"]).sort(), ["contextual-guide", "guide", "help", "triggered-guide"]);
+  // Settings holds Help's column; Help's search reads its catalog and lands on a row; a section's (?) opens a topic
+  for (const file of ["SettingsDialog.jsx", "settingsSearch.js", "settingsNav.js", "SettingsKit.jsx", "SettingsAppearance.jsx"]) {
+    assert.ok(pick([`frontend/src/settings/${file}`]).includes("help"), file);
+  }
   assert.deepEqual(pick(["docs/dev/debugging.md", "desktop/main.js", "backend/tests/test_ink.py"]), []);
   assert.equal(pick(["frontend/src/app/App.jsx"]).length, GROUPS.length);
   // the pens' "Use this browser's pens instead?" (prefs.js useProfileSync, App's onReplaced) is ink.mjs's
@@ -67,10 +73,10 @@ test("a change selects the groups that exercise it", () => {
   // selects it beside the groups those files always had
   for (const file of ["android/app/src/main/assets/shell/host.js", "android/app/src/main/assets/shell/chrome.js", "desktop/ui/bar.html",
     "desktop/ui/launcher.html", "desktop/ui/theme.css"]) assert.deepEqual(pick([file]), ["android"], file);
-  for (const file of ["frontend/src/ink/usePencil.js", "frontend/src/settings/SettingsDialog.jsx", "frontend/src/transfers/folderZip.js",
+  for (const file of ["frontend/src/ink/usePencil.js", "frontend/src/settings/SettingsHandwriting.jsx", "frontend/src/transfers/folderZip.js",
     "frontend/src/transfers/FileChip.jsx", "frontend/src/tasks/tasksApi.js"]) assert.ok(pick([file]).includes("android"), file);
   for (const file of ["frontend/src/transfers/folderZip.js", "frontend/src/transfers/FileChip.jsx"]) {
-    assert.deepEqual(pick([file]).filter((id) => id !== "android").sort(), pick(["frontend/src/transfers/exportApi.js"]).sort(), file);
+    assert.deepEqual(pick([file]).filter((id) => id !== "android").sort(), pick(["frontend/src/transfers/importApi.js"]).sort(), file);
   }
   assert.deepEqual(pick(["android/app/src/main/kotlin/com/gammapdf/gamma/MainActivity.kt"]), [], "the app's Kotlin has its own tests");
   // the shells' stand-ins are the ipad and android groups', and the pen's, which runs on both

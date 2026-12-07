@@ -1,19 +1,18 @@
 // The Logseq-style outliner: block rows (markdown rendering, inline
 // editing, [[refs]], link chips, image drop/paste), drag handles, and the tree.
-import React, { useContext, useEffect, useMemo, useRef, useState } from "react";
+import React, { useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { textOf } from "../shared/lib/textOf";
 import { pickFiles } from "../shared/lib/pickFiles.js";
 import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
 import remarkBreaks from "remark-breaks";
 import { MergeChip } from "../collaboration/MergeResolver";
 import { ZoteroReadonlyBadge, warnOnce, zoteroReadonlyWords } from "../collaboration/ZoteroPage.jsx";
-import remarkGfm from "remark-gfm";
-import remarkMath from "remark-math";
+import { remarkGfmParse, remarkMathParse } from "../shared/lib/markdown.js";
 import rehypeKatex from "rehype-katex";
 import rehypeRaw from "rehype-raw";
 import { rehypeNoteSanitize } from "./noteSanitize.js";
 import {
-  blockAgent, blockColor, blockPage, blockPosition, blockQuote, countBlocks, isFolded, isInkGroup, isLinkBlock,
+  blockColor, blockPage, blockPosition, blockQuote, countBlocks, isFolded, isInkGroup, isLinkBlock,
   isPlaceBlock, isPlainNote, isRegionBlock, placeKeyOf, POSITION_KEY, roughMatchPercent, textSpan,
 } from "../shared/model/blockModel";
 import { lockedRow } from "../vault/notesLock.js";
@@ -23,7 +22,8 @@ import { MarkGlyph } from "../shared/ui/MarkGlyph.jsx";
 import { citesSeveralSources, gammaLinkId, isSourceLink, parseGammaLink, relativeGammaLink } from "../shared/model/gammaLinks.js";
 import { EMBED_RE, NO_LABELS, REF_RE, refIdsOf, refWords, unlinkedText } from "./refLabels.js";
 import { applyLinkChange, linkKey, linkSpans, nthLinkSpan, spanWords } from "./linkEdit.js";
-import { LinkHover, bareLinkText, describeLink, siteIconUrl, useSitePreview, webLinkLabel } from "../shared/ui/LinkCard.jsx";
+import { LinkHover, describeLink } from "../shared/ui/LinkCard.jsx";
+import { bareLinkText, hostOf, loadSitePreview, siteIconUrl, useSitePreview, webLinkLabel } from "../shared/lib/webLinks.js";
 import { plainSnippet } from "../search/snippets.js";
 import { InkCard } from "../ink/InkLayer";
 import { RecordingCard } from "../recording/RecordingCard";
@@ -32,41 +32,41 @@ import { useRecordings } from "../recording/RecordingContext.js";
 import { useBlockFrame } from "../replay/useFrame.js";
 import { isTextBox } from "../markup/textBox.js";
 import { isPicture } from "../markup/picture.js";
-import { blockMarkdown, subtreeMarkdown } from "./blockSelection.js";
 import { PictureCard } from "../markup/PictureLayer";
 import { picturesDrag } from "../markup/pictureUpload.js";
 import { chordFromEvent, composing } from "../shared/lib/hotkeys.js";
 import { isSheet } from "../notebook/notebook";
 import { NoteSheet } from "../notebook/NoteSheet";
-import { CitationPill, GammaLinkCard, handleMarkdownCopy, linePlace, useDockFolded } from "../shared/ui/Widgets";
+import { CitationPill, GammaLinkCard, handleMarkdownCopy, linePlace, selectionMarkdown, useDockFolded } from "../shared/ui/Widgets";
 import { Collapse } from "../shared/ui/MotionWidgets";
 import { DiagramFigure, diagramCodeProps } from "../shared/ui/DiagramFigure";
 import { mapOutsideCodeFences, remarkDiagrams, scanDiagramFences, setDiagramWidth } from "../shared/lib/diagramMarkdown.js";
 import { MdObject, ObjectMenuButton, findObject } from "./MdObject";
 import { cutObject } from "./mdObjects";
 import { blockSpans, mathTex, parseTable, protectedSpans, scanMathSpans, scanTables, tableMathPipes } from "./mdScan";
-import { diffMarkdown, rehypeDiffMarks } from "./mdDiff.js";
-import { NoteReviewBar } from "./NoteReviewBar";
-import { useNoteAsk, useNoteChange } from "../chat/noteReview.js";
+import { PICTURE_DIFF, diffMarkdown, rehypeDiffMarks, rehypePictureDiffs } from "./mdDiff.js";
+import { PictureDiff } from "./PictureDiff";
+import { ReviewButtons } from "./ReviewButtons";
+import { CHANGE_STATES, deletedAt, drawsText, shownMark, useDeletedByParent, useNoteChange, useReviewing } from "../chat/noteReview.js";
 import { ImageIcon, LinkIcon, LocateIcon, MicIcon, PenIcon, PlayIcon, TypeIcon, XIcon } from "../shared/ui/Icons";
 import { FileChip, parseUploadUrl, postFile, uploadFilesAsLines } from "../transfers/FileChip";
 import { isRelativeHref } from "../explorer/workPaths.js";
 import { InternalLinkChip, PathLink, PathLinkScope } from "./PathLink";
 import { findMathAtCursor, LatexAcPopup, MathLivePreview } from "./LatexEditor";
 import { useMathUi } from "./useMathUi.js";
-import { BlockCmEditor, OBJECT_DRAG_TYPE } from "./BlockCmEditor";
+import { BlockCmEditor, OBJECT_DRAG_TYPE, foldEdit } from "./BlockCmEditor";
 import { expandBlankLines, sizedImagesHtml } from "./mdMarks";
-import { BLOCK_COMMANDS, codeBreak, newBlockKey } from "./blockCommands.js";
+import { BLOCK_COMMANDS, GROUP_FORMAT, codeBreak, newBlockKey } from "./blockCommands.js";
 import { EditBarHost, useEditBarRow } from "./EditBar";
-import SelectionToolbar from "./SelectionToolbar";
-import { useSelectionToolbar } from "./useSelectionToolbar.js";
 import { dispatch as dispatchHotkey } from "../shared/lib/hotkeys.js";
 import { blockStartInSource, gapInSource, renderedGaps, sourceOffsetAtPoint } from "./clickToSource";
-import { highlightCode, makeCopyButton } from "./codeHighlight";
+import { noteTextParts } from "./noteText";
+import { highlightCode, makeCopyButton, useCodeHighlightReady } from "./codeHighlight";
 import { codeMarksAt, codePaste, fenceInnerAt } from "./fences.js";
 import { backspacePlan, enterPlan, pastePlacements } from "./mdLines.js";
 import { dollarMath, pasteMath } from "./pasteMath.js";
-import { isOutlineCopy, isSourceCopy, sourceCopied } from "./sourceCopy.js";
+import { copiedBlocks, isSourceCopy, sourceCopied } from "./sourceCopy.js";
+import { noteText, readBlocks, validateBlocks } from "./blockClipboard.js";
 import { escapedAt } from "./latexInput.js";
 import { SlashMenuPopup } from "./SlashMenu";
 import { RefPickerPopup } from "./RefPicker";
@@ -76,8 +76,7 @@ import { mentionMarkdown } from "./mentions.js";
 import { useMentionMenu } from "./useMentionMenu.js";
 import { MentionChip, MentionContext, MentionMenuPopup } from "./MentionMenu";
 import { remarkCallouts } from "./callouts";
-import { AgentAvatar, PeerChips, RenderedCarets } from "../collaboration/Presence";
-import { agentKind, stampLabel } from "../chat/agents.js";
+import { PeerChips, RenderedCarets } from "../collaboration/Presence";
 import { personColor } from "../collaboration/personColor.js";
 import { ContextMenu, MenuItem } from "../shared/ui/Menus";
 import { API, apiJson, assetUrl, blockLinkUrl, copyText, withShare } from "../shared/lib/utils";
@@ -230,6 +229,24 @@ function clipboardFiles(e) {
     .filter((it) => it.kind === "file")
     .map((it) => it.getAsFile())
     .filter(Boolean);
+}
+
+// A copy from a note's rendered view: its Markdown (Widgets), or for text
+// selected across notes each note's part of it (noteText.js), a blank line
+// between them, without the rows' buttons and labels the selection runs
+// through.
+function copyNoteText(e) {
+  if (e.defaultPrevented || !e.clipboardData) return;
+  const parts = noteTextParts();
+  if (parts.length < 2) {
+    handleMarkdownCopy(e);
+    return;
+  }
+  const copied = parts.map((p) => selectionMarkdown(p.range)).filter((c) => c.md);
+  if (!copied.length) return;
+  e.preventDefault();
+  e.clipboardData.setData("text/plain", copied.map((c) => c.md).join("\n\n"));
+  e.clipboardData.setData("text/html", copied.map((c) => `<div>${c.html}</div>`).join(""));
 }
 
 // POST /api/upload-image → url | null; shared by the block row (drop, paste,
@@ -429,7 +446,8 @@ function HighlightedCodePre({ children }) {
   const codeProps = React.Children.toArray(children).find((c) => c?.props)?.props || {};
   const lang = /language-([\w+#-]+)/.exec(codeProps.className || "")?.[1] || "";
   const raw = textOf(codeProps.children).replace(/\n$/, "");
-  const html = useMemo(() => highlightCode(raw, lang), [raw, lang]);
+  const ready = useCodeHighlightReady(); // colours once the highlighter is in
+  const html = useMemo(() => highlightCode(raw, lang), [raw, lang, ready]);
   const rawRef = useRef(raw);
   rawRef.current = raw;
   const preRef = useRef(null);
@@ -454,9 +472,9 @@ function HighlightedCodePre({ children }) {
 // check. onBlockRefClick/onTaskToggle are deliberately excluded from the
 // comparison — the caller passes identity-stable wrappers. `diff`: the
 // content is an AI change merged with its marks (editor/mdDiff.js), drawn
-// as tracked changes.
+// as tracked changes, a picture replaced by another as one compare frame.
 const NOTE_REHYPE = [rehypeRaw, rehypeNoteSanitize, rehypeKatex];
-const DIFF_REHYPE = [rehypeRaw, rehypeNoteSanitize, rehypeDiffMarks, rehypeKatex];
+const DIFF_REHYPE = [rehypeRaw, rehypeNoteSanitize, rehypeDiffMarks, rehypePictureDiffs, rehypeKatex];
 // A note's link target as its <a> gets it. Upload URLs get the workspace /
 // share token here (assetUrl): the browser fetches <img> src and link
 // hrefs without the API header. The link card's edits find a rendered
@@ -517,7 +535,7 @@ export const BlockMarkdown = React.memo(function BlockMarkdown({ content, blockI
       // remark-breaks: a single Enter inside a note renders as a real line
       // break (the editor lets you type them), not markdown's soft-break space.
       // remarkCallouts must run before it (it eats the marker line's "\n").
-      remarkPlugins={[remarkGfm, remarkMath, remarkCallouts, remarkBreaks, remarkDiagrams]}
+      remarkPlugins={[remarkGfmParse, remarkMathParse, remarkCallouts, remarkBreaks, remarkDiagrams]}
       rehypePlugins={diff ? DIFF_REHYPE : NOTE_REHYPE}
       // Upload URLs get the workspace / share token here (assetUrl): the
       // browser fetches <img> src and link hrefs without the API header.
@@ -623,6 +641,14 @@ export const BlockMarkdown = React.memo(function BlockMarkdown({ content, blockI
             </MdObject>
           );
         },
+        // A picture the change replaced (mdDiff.js pairPictureDiffs): its
+        // two <img>s, their URLs already through noteUrl. It stands for
+        // both pictures of the source.
+        [PICTURE_DIFF]: ({ node }) => {
+          imgIdx += 2;
+          const [before, after] = node.children.map((img) => img.properties);
+          return <PictureDiff before={before} after={after} />;
+        },
         table: ({ node, children }) => {
           tableIdx += 1;
           const info = tableInfo[tableIdx];
@@ -634,6 +660,7 @@ export const BlockMarkdown = React.memo(function BlockMarkdown({ content, blockI
                 onEdit={editable ? onTableEdit : undefined}
                 model={editable ? parseTable(content.slice(info.from, info.to)) : null}
                 editKey={editable ? `${blockId}:${tableIdx}` : null}
+                refLabels={refLabels}
               >
                 {children}
               </MdTableWrap>
@@ -720,6 +747,18 @@ function AreaSnapshot({ block, captureArea, docNonce, docKey }) {
   );
 }
 
+// Whether this tab's own text for block `id` is on its way (`pending`:
+// collaboration/collabSession.js textPending; none, never).
+// The commands a row's keys run: its editor runs the formatting ones
+// (BlockCmEditor's `formatting`), as every editor of a note's text does.
+const ROW_COMMANDS = BLOCK_COMMANDS.filter((cmd) => cmd.group !== GROUP_FORMAT);
+
+const NO_PENDING = { has: () => false, subscribe: () => () => {} };
+const useTextPending = (pending, id) => {
+  const store = pending || NO_PENDING;
+  return useSyncExternalStore(store.subscribe, () => store.has(id));
+};
+
 const BlockRow = React.memo(function BlockRow({
   block,
   depth,
@@ -755,6 +794,14 @@ const BlockRow = React.memo(function BlockRow({
   takeClickPos,
   registerRef,
   readOnly,
+  // How this tree draws the page's suggestions (chat/noteReview.js):
+  // "decide" with their Accept and Reject, "draw" with who made them alone
+  // (a page the viewer set to Reading), null not at all (a viewer's, a
+  // share's).
+  review = null,
+  // This tab's text on its way, by block (collaboration/collabSession.js
+  // textPending: {has, subscribe}); none in a view of another page.
+  textPending,
   lookupBlock, // a block of the page by id (App's tree), at event time
   refLabels = NO_LABELS, // this row's [[ref]] and Gamma-link labels (refLabels.js)
   onBlockRefClick,
@@ -792,6 +839,7 @@ const BlockRow = React.memo(function BlockRow({
   onMoveObject,
   onStatus,
   pages,
+  near, // where the account is (App's recents and tabs), which the pickers' page ranking weighs
   rootId,
   view,
   inlineSheets,
@@ -871,21 +919,45 @@ const BlockRow = React.memo(function BlockRow({
   // the read visibly sweeps down the outline. A row with its own mark keeps
   // that instead.
   const scanIdx = !aiMark && aiScan ? aiScan.order.get(block.id) : undefined;
-  // The AI's change to this block, drawn in it as tracked changes
-  // (chat/noteReview.js, editor/mdDiff.js): an edit waiting on its approval
-  // card, against what the block says now, or one that landed, while the
-  // block still says what the AI wrote. An open editor or the text being
-  // written shows instead, and a row that cannot be edited shows its text.
-  // A new block's text is all new: shown as it renders, marked whole. A
-  // preview tree draws it too, without the bar, as it edits nothing.
+  // A change to this block (chat/noteReview.js), a person's or an agent's,
+  // drawn as a diff where it landed: a suggestion (made while its author
+  // reviews) until it is accepted or rejected, and the change a press on its
+  // row in the chat shows, until Esc, a press outside it or its Hide hides
+  // it (the store listens; the row carries shownMark). An edit as tracked
+  // changes (editor/mdDiff.js); a new block's text all new, as it renders,
+  // on the inserted tint; a move, a drawing, a text box, a picture, a
+  // highlight or a change of a block's properties as it is, the row tinted
+  // (with its text's diff when one was written in it too). Its buttons sit
+  // at the row's right edge (editor/ReviewButtons.jsx), or, where the
+  // viewer only reads the page (`review` "draw"), who made it; a block made
+  // with the one above it in one suggestion (a paste's note, an outline
+  // typed under a new note: `topId`) is tinted alone, its buttons that
+  // block's, whose Reject takes them all back; a
+  // block typed in since shows its text as it is, with the buttons
+  // (`changedSince`), but not while this tab's own text for it is on its
+  // way: the server's word on that text (its suggestion grown, or kept as
+  // the person's) comes with its answer, and until then the row shows its
+  // text alone. An open editor or the text being written shows instead,
+  // carrying `tracked` while the account reviews (what is typed is a
+  // suggestion), and a tree that draws no review (`review` null: a viewer's,
+  // a share's) and a preview tree draw nothing of it. Typing in a suggested
+  // block decides nothing here: the server keeps or extends it as the words
+  // are written.
   const aiChange = useNoteChange(block.id);
-  const aiAsk = useNoteAsk(block.id);
-  const review = readOnly || editing || aiText != null ? null
-    : aiAsk ? { ask: aiAsk, before: block.content || "", after: aiAsk.text }
-      : aiChange && aiChange.after === (block.content || "") ? { change: aiChange, before: aiChange.before, after: aiChange.after }
-        : null;
-  const reviewSource = useMemo(() => (review?.before ? diffMarkdown(review.before, review.after) : null),
-    [review?.before, review?.after]);
+  const content = block.content || "";
+  const textual = drawsText(aiChange);
+  const fits = !!aiChange && (!textual || aiChange.after === content);
+  const sending = useTextPending(textPending, block.id);
+  const shown = !!review && !preview && !editing && aiText == null && !!aiChange && (fits || !sending);
+  const decides = review === "decide";
+  const suggested = shown && decides && aiChange.state === CHANGE_STATES.OPEN;
+  const diff = shown && fits && textual ? { before: aiChange.before, after: aiChange.after } : null;
+  const changedSince = shown && !fits;
+  const reviewMark = shown ? ` aiReview aiReview-${aiChange.type}` : "";
+  const tracked = useReviewing() && !!review;
+  useEffect(() => { if (suggested) guideEvents.emit("note.aiChange"); }, [suggested]);
+  const reviewSource = useMemo(() => (diff?.before ? diffMarkdown(diff.before, diff.after) : null),
+    [diff?.before, diff?.after]);
   // Identity-stable wrapper so the memoized BlockMarkdown never sees a fresh
   // callback (rowProps closures are rebuilt every App render) yet always
   // calls the latest one — same idiom as pdfViewer's stableCbs.
@@ -1045,7 +1117,7 @@ const BlockRow = React.memo(function BlockRow({
   // The [[ link picker (useRefPicker.js): a picked row's [[id]] goes in
   // through the row's own text path, the caret after it a frame later.
   const refPicker = useRefPicker({
-    editorRef: ref, excludeId: block.id, pages, rootId, lookupBlock, refCache, onCacheRef,
+    editorRef: ref, excludeId: block.id, pages, rootId, near, lookupBlock, refCache, onCacheRef,
     write: (edit) => {
       const ta = ref.current;
       onChangeText(block.id, edit.value);
@@ -1098,20 +1170,18 @@ const BlockRow = React.memo(function BlockRow({
   // reminders, "Invite…" opens the Share popover — inside the key press or
   // click, the gesture a notification prompt needs.
   const atPicker = useMentionMenu({
-    editorRef: ref, people: mentions.people, me: mentions.me, pages, rootId, canInvite: !!onInvite, onCacheRef,
+    editorRef: ref, people: mentions.people, me: mentions.me, pages, rootId, near, canInvite: !!onInvite, onCacheRef,
     onPicked: (row) => {
       if (row.kind === "remind") onReminderSet?.();
       if (row.kind === "invite") onInvite?.();
     },
   });
-  // The formatting bar over selected text (useSelectionToolbar.js decides
-  // when it shows, SelectionToolbar.jsx draws it).
-  const selTools = useSelectionToolbar(!readOnly && editing);
   // Notion-style "Paste as" chooser after pasting a URL: the URL text is
-  // already inserted; { start, end, url, items, anchor }. Pasted text also
-  // has `text`, as copied (`url` is what went in, placed at the line's
-  // level), and `restore`, what [start, end) held before the paste. Any
-  // further edit, caret move or blur keeps the URL and dismisses the menu.
+  // already inserted; { start, end, url, value, items, anchor }, `value` the
+  // block's text with the paste in. Pasted text also has `text`, as copied
+  // (`url` is what went in, placed at the line's level), and `restore`, what
+  // [start, end) held before the paste. Any further edit, caret move or blur
+  // keeps the URL and dismisses the menu.
   const [pasteMenu, setPasteMenu] = useState(null);
   const [pasteIdx, setPasteIdx] = useState(0);
   const [fileDragOver, setFileDragOver] = useState(false);
@@ -1176,12 +1246,10 @@ const BlockRow = React.memo(function BlockRow({
   const placeKey = placeKeyOf(block);
   const pos = blockPosition(block, placeKey), color = blockColor(block), quote = blockQuote(block);
   const lines = placeKey === POSITION_KEY.text ? textSpan(pos) : null;
-  // The agent that made a highlight, said under its passage (blockAgent).
-  const madeBy = isHighlight ? blockAgent(block) : null;
   // How alike its text and the replaced file's were, for one matched roughly.
   const roughPercent = isHighlight ? roughMatchPercent(pos) : null;
-  // The highlight made last: its card is the one the guide's highlight tour
-  // points at (guide/recent.js).
+  // The highlight made last: its card is the one the highlights topic's
+  // Show me points at (guide/recent.js).
   const recentHighlight = useIsRecent("highlight", block.id);
   // A handwriting group (docs/dev/handwriting.md): pen marker + the strokes
   // as a card; its content is the caption. A text box
@@ -1320,6 +1388,10 @@ const BlockRow = React.memo(function BlockRow({
     setPasteMenu(null);
     const ta = ref.current;
     if (!pm || !ta) return;
+    // What the chooser makes of the paste is part of the paste: one undo
+    // step takes both back (foldEdit), while the block still holds what the
+    // paste left it (a title fetched late can land after more typing).
+    const folds = () => ta.value === pm.value;
     // True once the text is in; false when the paste was abandoned.
     const doReplace = (text) => {
       // The pasted URL must still be where we left it (typing dismisses the
@@ -1329,6 +1401,7 @@ const BlockRow = React.memo(function BlockRow({
         changes: { from: pm.start, to: pm.end, insert: text },
         selection: { anchor: pm.start + text.length },
         userEvent: "input",
+        annotations: folds() ? foldEdit.of(true) : [],
       });
       ta.focus();
       return true;
@@ -1342,29 +1415,33 @@ const BlockRow = React.memo(function BlockRow({
         if (pm.start > 0 && val[pm.start - 1] !== "\n") text = "\n" + text;
         if (pm.end < val.length && val[pm.end] !== "\n") text += "\n";
       }
-      // Only a table that landed counts toward the tables tour's offer.
+      // Only a table that landed counts toward the tables tip.
       if (doReplace(text) && item.name === "table") noteTableMade(block.id, val, pm.start);
     } else if (item.name === "blocks") {
-      // Parse server-side (same parser as the .md file import), remove the
-      // pasted text from this block, then hand the tree to App to insert.
-      // A paste that can't be split (the server takes at most 5 MB and
-      // markdown_import.MAX_BLOCKS blocks) stays text, and says so.
-      apiJson(`${API}/markdown-blocks`, {
+      // Notes this tab copied go back as they were (the clip was theirs:
+      // sourceCopy.js remembers them); other text is parsed server-side (the
+      // .md file import's parser). Then the pasted text leaves this block and
+      // App inserts the blocks. A paste that can't be split (the server takes
+      // at most 5 MB and markdown_import.MAX_BLOCKS blocks) stays text, and
+      // says so.
+      const own = validateBlocks(pm.gamma);
+      (own ? Promise.resolve({ payload: own }) : apiJson(`${API}/markdown-blocks`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text: pm.text ?? pm.url, outline: !!pm.outline }),
-      }).then((d) => {
-        const nodes = d?.blocks || [];
-        if (!nodes.length) return;
+        body: JSON.stringify({ text: pm.text ?? pm.url }),
+      }).then((d) => ({ nodes: d?.blocks || [] }))).then((source) => {
+        if (source.nodes && !source.nodes.length) return;
         if (ta.value.slice(pm.start, pm.end) !== pm.url) return; // edited since
         const restore = pm.restore || "";
+        const fold = folds();
         ta.view?.dispatch({
           changes: { from: pm.start, to: pm.end, insert: restore },
           selection: { anchor: pm.start + restore.length },
           userEvent: "input",
+          annotations: fold ? foldEdit.of(true) : [],
         });
         // Pasted into an empty line: the blocks take this block's place.
-        onPasteBlocks?.(block.id, nodes, { replace: !(ta.value || "").trim() && !block.children?.length });
+        onPasteBlocks?.(block.id, source, { replace: !(ta.value || "").trim() && !block.children?.length, fold });
       }).catch((err) => onStatus?.(err.status === 413
         ? t("The paste is too large to split into blocks; it stays as text.")
         : t("Couldn't split the paste into blocks ({message}); it stays as text.", { message: err.message })));
@@ -1390,16 +1467,12 @@ const BlockRow = React.memo(function BlockRow({
         })
         .catch(() => doReplace(`[${fallback}](${url})`));
     } else if (item.name === "titled") {
-      fetch(`/api/link-preview?url=${encodeURIComponent(pm.url)}`)
-        .then((r) => (r.ok ? r.json() : null))
-        .then((d) => {
-          let label = (d?.title || "").replace(/[[\]\n]/g, " ").trim();
-          if (!label) {
-            try { label = new URL(pm.url).hostname.replace(/^www\./, ""); } catch (_) { label = pm.url; }
-          }
-          doReplace(`[${label}](${pm.url})`);
-        })
-        .catch(() => {});
+      // The title the link chip shows (webLinks, asked once per address),
+      // else the site's name, also when the title could not be asked.
+      loadSitePreview(pm.url).then(({ title }) => {
+        const label = (title || "").replace(/[[\]\n]/g, " ").trim() || hostOf(pm.url) || pm.url;
+        doReplace(`[${label}](${pm.url})`);
+      });
     }
     // "url" / "text": keep the pasted text as-is
   }
@@ -1413,6 +1486,22 @@ const BlockRow = React.memo(function BlockRow({
     const files = clipboardFiles(e);
     if (!files.length) {
       const ta = ref.current;
+      // Notes copied in Gamma (editor/blockClipboard.js): several, nested,
+      // or more than their text go in as the blocks they were, beside this
+      // one (in its place when it is an empty line), with no chooser, and
+      // the selected text goes once they are in; one plain note's text goes
+      // in at the caret below, as written.
+      const own = readBlocks(e.clipboardData);
+      const ownText = own ? noteText(own) : null;
+      if (own && ownText === null && ta && onPasteBlocks) {
+        e.preventDefault();
+        const from = ta.selectionStart, to = ta.selectionEnd, val = ta.value || "";
+        const empty = !(val.slice(0, from) + val.slice(to)).trim() && !block.children?.length;
+        if (onPasteBlocks(block.id, { payload: own }, { replace: empty }) && to > from) {
+          ta.view?.dispatch({ changes: { from, to }, selection: { anchor: from }, userEvent: "delete" });
+        }
+        return;
+      }
       // A clipboard that IS one html table (Excel / Sheets / a copied
       // rendered table) pastes as a markdown table.
       const html = e.clipboardData?.getData("text/html") || "";
@@ -1447,10 +1536,10 @@ const BlockRow = React.memo(function BlockRow({
           userEvent: "input",
         });
         const gammaLink = parseGammaLink(url, window.location.origin);
-        const anchor = ta.caretCoords(start);
+        const anchor = ta.caretCoords(start), value = ta.value;
         // After the onChange the dispatch just fired (it clears pasteMenu).
         requestAnimationFrame(() => {
-          setPasteMenu({ start, end: start + url.length, url, link: gammaLink, items: pasteAsItems(gammaLink), anchor });
+          setPasteMenu({ start, end: start + url.length, url, value, link: gammaLink, items: pasteAsItems(gammaLink), anchor });
           setPasteIdx(0);
         });
         return;
@@ -1467,7 +1556,7 @@ const BlockRow = React.memo(function BlockRow({
       // Its \( \) and \[ \] math comes in as the $ and $$ a note renders
       // (pasteMath.js), and the chooser then always offers the text as copied;
       // a note's own source copied in Gamma stays as it is (sourceCopy.js).
-      const mathed = ta && !isSourceCopy(clip) ? pasteMath(val, from, clip) : clip;
+      const mathed = ta && !(isSourceCopy(clip) || ownText !== null) ? pasteMath(val, from, clip) : clip;
       const converted = mathed !== clip;
       const text = mathed.trim();
       const tsvMd = ta ? tsvToMarkdown(text) : null;
@@ -1526,10 +1615,11 @@ const BlockRow = React.memo(function BlockRow({
         const anchor = ta.caretCoords(from);
         // `restore`: the range as it was, without the paste (Blocks puts it back).
         const restore = val.slice(start, from) + val.slice(to, end);
-        // `outline`: Gamma's own copy of a subtree (the raw clip: `text` is trimmed).
-        const outline = isOutlineCopy(clip);
+        // `gamma`: the notes this tab copied, when that was the clip (the raw
+        // clip: `text` is trimmed), which Blocks puts back as they were.
+        const gamma = copiedBlocks(clip), value = ta.value;
         requestAnimationFrame(() => {
-          setPasteMenu({ start, end: start + insert.length, url: insert, text, restore, items, anchor, outline });
+          setPasteMenu({ start, end: start + insert.length, url: insert, value, text, restore, items, anchor, gamma });
           setPasteIdx(0);
         });
       }
@@ -1558,6 +1648,7 @@ const BlockRow = React.memo(function BlockRow({
 
   return (
     <div className={`blockRowWrap${fileDragOver ? " fileDragOver" : ""}`} data-block-id={block.id}
+      {...(shown ? shownMark(aiChange) : null)}
       onDragOver={(e) => {
         if (Array.from(e.dataTransfer?.types || []).includes("Files")) {
           handleFileDragOver(e);
@@ -1585,7 +1676,7 @@ const BlockRow = React.memo(function BlockRow({
           open={mergeOpen === block.id} onOpenChange={(v) => onMergeOpen?.(v ? block.id : null)} />
       ) : null}
       <div
-        className={`blockRow ${focusedId === block.id ? "focused" : ""}${selected ? " selected" : ""}${flashingId === block.id ? " landed" : ""}${replayState ? (replayState === "pending" ? " replayPending" : " replayReached") : ""}${aiMark ? ` ai-${aiMark.kind} aiMark${aiMark.n % 2}` : ""}${scanIdx != null ? ` ai-scan aiMark${aiScan.n % 2}` : ""}${peerEditing ? ` peerOn peer-${personColor(peerEditing.name)}` : ""}`}
+        className={`blockRow ${focusedId === block.id ? "focused" : ""}${selected ? " selected" : ""}${flashingId === block.id ? " landed" : ""}${replayState ? (replayState === "pending" ? " replayPending" : " replayReached") : ""}${aiMark ? ` ai-${aiMark.kind} aiMark${aiMark.n % 2}` : ""}${scanIdx != null ? ` ai-scan aiMark${aiScan.n % 2}` : ""}${reviewMark}${peerEditing ? ` peerOn peer-${personColor(peerEditing.name)}` : ""}`}
         style={scanIdx != null ? { animationDelay: `${Math.min(scanIdx * 45, 1600)}ms` } : undefined}
         onMouseDown={(e) => {
           if (e.button !== 0) return; // right-click is the context menu's
@@ -1606,7 +1697,7 @@ const BlockRow = React.memo(function BlockRow({
             // (or, on a gap line, where the block below the gap starts).
             const content = block.content || "";
             const rendered = e.currentTarget.querySelector(".blockRendered");
-            // The AI's change drawn in place holds text the source does not:
+            // A change drawn in place holds text the source does not:
             // the editor puts the caret at the press's point instead.
             if (rendered?.hasAttribute("data-diff")) {
               clickPosRef.current = { x: e.clientX, y: e.clientY, offset: null };
@@ -1806,7 +1897,8 @@ const BlockRow = React.memo(function BlockRow({
             <BlockCmEditor
               ref={ref}
               autoFocus
-              className="blockEditor blockEditorCm"
+              formatting
+              className={`blockEditor blockEditorCm${tracked ? " tracked" : ""}`}
               dataBlockId={block.id}
               clickPos={clickPosRef.current}
               refLabels={refLabels}
@@ -1822,19 +1914,17 @@ const BlockRow = React.memo(function BlockRow({
               renderTable={renderNoteTable}
               value={block.content || ""}
               onChange={(e) => {
-                onChangeText(block.id, e.target.value, e.selectionBefore);
+                onChangeText(block.id, e.target.value, e.selectionBefore, { fold: e.fold });
                 onCaret?.(block.id, e.target.selectionStart, e.target.selectionEnd);
                 refPicker.onEdit(e);
                 updateMathUi(e.target, true);
                 slash.update(e.target, true);
                 atPicker.update(e.target, true);
-                selTools.update(e.target);
                 setPasteMenu(null);
               }}
               onSelect={(e) => {
                 onCaret?.(block.id, e.target.selectionStart, e.target.selectionEnd);
                 updateMathUi(e.target, false); slash.update(e.target, false); atPicker.update(e.target, false);
-                selTools.update(e.target);
                 setPasteMenu(null);
               }}
               onBlur={() => {
@@ -1842,7 +1932,6 @@ const BlockRow = React.memo(function BlockRow({
                 setMathUi(null);
                 slash.close();
                 atPicker.close();
-                selTools.close();
                 setPasteMenu(null);
                 setTimeout(refPicker.close, 120);
               }}
@@ -1862,7 +1951,6 @@ const BlockRow = React.memo(function BlockRow({
                 if (refPicker.keyDown(e)) return;
                 if (slash.keyDown(e)) return;
                 if (atPicker.keyDown(e)) return;
-                if (selTools.keyDown(e)) return;
                 // The \command completion's keys (useMathUi.js acKey).
                 if (acKey(e, ref.current)) return;
                 // Notion's way into a selection of whole notes
@@ -1880,10 +1968,11 @@ const BlockRow = React.memo(function BlockRow({
                   return;
                 }
                 // The block commands (blockCommands.js, docs/dev/hotkeys.md):
-                // move / duplicate / delete the block, formatting, the hop to
-                // the neighbouring block at the caret's top or bottom line…
-                // A handled key stops here; the outliner's own keys follow.
-                if (dispatchHotkey(BLOCK_COMMANDS, e, commandContext(), keybindings)) return;
+                // move / duplicate / delete the block, the hop to the
+                // neighbouring block at the caret's top or bottom line…
+                // A handled key stops here; the outliner's own keys follow,
+                // then the editor's formatting keys (`formatting`).
+                if (dispatchHotkey(ROW_COMMANDS, e, commandContext(), keybindings)) return;
                 // Tab inside raw math (popup closed) hops between argument
                 // groups (useMathUi.js tabJumpKey); with nowhere to go it
                 // falls through to the outliner's indent.
@@ -1994,15 +2083,15 @@ const BlockRow = React.memo(function BlockRow({
             <div className="blockRendered aiStreaming">
               {aiText.trim() ? <BlockMarkdown content={aiText} blockId={block.id} refLabels={refLabels} /> : null}
             </div>
-          ) : review ? (
-            // The AI's change as tracked changes; a press opens the editor
-            // on the text as it is (no source offset: the view holds what went).
+          ) : diff ? (
+            // The change as tracked changes; a press opens the editor on the
+            // text as it is (no source offset: the view holds what went).
             <div className={`blockRendered mdDiffView${reviewSource == null ? " mdDiffNew" : ""}`} data-diff="">
-              <BlockMarkdown content={reviewSource ?? review.after} diff={reviewSource != null} blockId={block.id}
+              <BlockMarkdown content={reviewSource ?? diff.after} diff={reviewSource != null} blockId={block.id}
                 refLabels={refLabels} onBlockRefClick={stableRefClick} />
             </div>
           ) : (
-            <div className="blockRendered" ref={renderedRef} onCopy={handleMarkdownCopy}
+            <div className="blockRendered" ref={renderedRef} onCopy={copyNoteText}
               onMouseMove={readOnly ? undefined : trackGapLine}
               onMouseLeave={readOnly ? undefined : () => setGapLine(null)}>
               {(block.content || "").trim() ? (
@@ -2030,17 +2119,9 @@ const BlockRow = React.memo(function BlockRow({
               {remoteCursors ? <RenderedCarets peers={remoteCursors} source={block.content || ""} containerRef={renderedRef} /> : null}
             </div>
           )}
-          {review && !preview ? <NoteReviewBar change={review.change} ask={review.ask} onStatus={onStatus} /> : null}
-
           {quote.trim() ? (
             <div className="blockQuote">
               {quote}
-            </div>
-          ) : null}
-          {madeBy ? (
-            <div className="blockMadeBy">
-              <AgentAvatar kind={agentKind(madeBy.id)} size={10} />
-              <span>{t("Highlighted by {agent}", { agent: stampLabel(madeBy) })}</span>
             </div>
           ) : null}
           {(pos?.area || isRegion) && captureArea ? (
@@ -2064,6 +2145,7 @@ const BlockRow = React.memo(function BlockRow({
             </button>
           ) : null}
         </div>
+        {shown && !aiChange.topId ? <ReviewButtons change={aiChange} blockId={block.id} changedSince={changedSince} decide={decides} /> : null}
         {/* A viewer comments too: the control asks for onComment, not for
             editing rights. A button, so the row's mousedown leaves it be. */}
         {onComment && block.id !== "root" ? (
@@ -2097,9 +2179,6 @@ const BlockRow = React.memo(function BlockRow({
             <LatexAcPopup items={mathUi.ac.items} selected={mathAcIdx} anchor={mathUi.anchor} onPick={acceptLatexAc} />
           ) : null}
         </>
-      ) : null}
-      {selTools.selection ? (
-        <SelectionToolbar context={commandContext} selection={selTools.selection} keybindings={keybindings} />
       ) : null}
       {!readOnly && editing && slash.popup ? (
         <SlashMenuPopup {...slash.popup} guide="editor.slashMenu" event="slash.opened" />
@@ -2164,9 +2243,9 @@ const SortableBlockRow = React.memo(function SortableBlockRow({ block, ...rowPro
   };
   const many = handleMenu ? handleMenu.ids.length : 0;
 
-  const copy = (text, msg, source) => {
+  const copy = (text, msg) => {
     setHandleMenu(null);
-    sourceCopied(text, source);
+    sourceCopied(text);
     copyText(text);
     rowProps.onStatus?.(msg);
   };
@@ -2214,9 +2293,9 @@ const SortableBlockRow = React.memo(function SortableBlockRow({ block, ...rowPro
         <ContextMenu x={handleMenu.x} y={handleMenu.y} onClose={() => setHandleMenu(null)}>
           <MenuItem
             icon={CopyIcon}
-            title={t("Copy the {n} selected blocks as a markdown outline (sub-blocks indented under them)", { n: many })}
+            title={t("Copy the {n} selected blocks with their sub-blocks: Markdown in other apps, the blocks as they are in Gamma", { n: many })}
             onClick={() => selectionAction("copy")}
-          >{t("Copy as markdown")}</MenuItem>
+          >{t("Copy")}</MenuItem>
           {rowProps.onAddToChat ? (
             <MenuItem
               icon={SparklesIcon}
@@ -2254,13 +2333,9 @@ const SortableBlockRow = React.memo(function SortableBlockRow({ block, ...rowPro
           >{t("Copy link to block")}</MenuItem>
           <MenuItem
             icon={CopyIcon}
-            title={t("Copy this block's markdown source (sub-blocks become an indented list)")}
-            onClick={() => copy(
-              block.children?.length ? subtreeMarkdown(block, 0) : blockMarkdown(block),
-              t("Copied block as markdown"),
-              { outline: !!block.children?.length },
-            )}
-          >{t("Copy as markdown")}</MenuItem>
+            title={t("Copy this block with its sub-blocks: Markdown in other apps, the block as it is in Gamma")}
+            onClick={() => selectionAction("copy")}
+          >{t("Copy")}</MenuItem>
           {block.id !== "root" && rowProps.onProperties ? (
             <MenuItem
               icon={BracesIcon}
@@ -2375,6 +2450,26 @@ function joinBlockText(existing, addition, mode, find, at) {
   return head + sep + tail;
 }
 
+// A row in the outline that is no block, the agent's (below): its handle
+// column an inert stand-in (hidden in CSS), no fold and no dot, `children`
+// as its body and `after` at its right edge. An item of the outline's
+// ListMotion by `motionKey`; the rest goes to its wrapper.
+function GhostRow({ wrapClass, rowClass, motionKey, depth, children, after = null, ...rest }) {
+  return (
+    <div className={`sortableBlockWrap ${wrapClass}`} data-depth={depth} data-motion-key={motionKey} {...rest}>
+      <span className="rowHandles" aria-hidden="true"><span className="dragHandle" /></span>
+      <div className="blockRowWrap">
+        <div className={`blockRow ${rowClass}`}>
+          <span className="collapseSpacer" />
+          <span className="dotSlot dotSlotEmpty" />
+          <div className="blockBody">{children}</div>
+          {after}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // A block the AI agent is creating right now (a create_block call still
 // streaming): a read-only row at the position the block will take, typing
 // in the markdown as it arrives. Replaced by the real block when the call
@@ -2384,21 +2479,42 @@ function joinBlockText(existing, addition, mode, find, at) {
 // call, which is no change of the tree's shape, so at once.
 function AiGhostRow({ content, depth }) {
   return (
-    <div className="sortableBlockWrap aiGhostWrap" data-depth={depth} data-motion-key="ai-ghost">
-      {/* Inert stand-in for the handle column (hidden in CSS). */}
-      <span className="rowHandles" aria-hidden="true"><span className="dragHandle" /></span>
-      <div className="blockRowWrap">
-        <div className="blockRow ai-create aiMark0">
-          <span className="collapseSpacer" />
-          <span className="dotSlot dotSlotEmpty" />
-          <div className="blockBody">
-            <div className="blockRendered aiStreaming">
-              {content.trim() ? <BlockMarkdown content={content} blockId="ai-ghost" refLabels={NO_LABELS} /> : null}
-            </div>
-          </div>
-        </div>
+    <GhostRow wrapClass="aiGhostWrap" rowClass="ai-create aiMark0" motionKey="ai-ghost" depth={depth}>
+      <div className="blockRendered aiStreaming">
+        {content.trim() ? <BlockMarkdown content={content} blockId="ai-ghost" refLabels={NO_LABELS} /> : null}
       </div>
-    </div>
+    </GhostRow>
+  );
+}
+
+// A note someone deleted (chat/noteReview.js, a change of type "delete"):
+// while that is a suggestion, or shown from its row in the chat, a ghost
+// row at the place the note had among its parent's notes, its text struck
+// through, with how many notes went with it, and its buttons (`decide`; else
+// who deleted it): Accept keeps it deleted, Reject puts it back. They stand
+// where a note's own stand, before stand-ins of the comment control
+// (`comments`: the notes have one) and the ×, hidden in CSS. `landed`: a
+// jump to it (app/App.jsx landOnChange) flashes it, as a note's row flashes
+// (`flashingId`).
+function DeletedRow({ change, depth, comments, landed, decide }) {
+  const suggested = decide && change.state === CHANGE_STATES.OPEN;
+  useEffect(() => { if (suggested) guideEvents.emit("note.aiChange"); }, [suggested]);
+  return (
+    <GhostRow wrapClass="aiDeletedWrap" rowClass={`aiReview aiReview-delete${landed ? " landed" : ""}`}
+      motionKey={`deleted:${change.blockId}`} depth={depth} data-deleted-id={change.blockId} {...shownMark(change)}
+      after={<>
+        <ReviewButtons change={change} decide={decide} />
+        {comments ? <span className="ctlBtn commentCtl rowToolStandIn" aria-hidden="true"><MessageSquareIcon size={14} /></span> : null}
+        <span className="uiClose uiCloseSm blockDeleteBtn rowToolStandIn" aria-hidden="true" />
+      </>}>
+      <div className="blockRendered aiDeletedText">
+        {change.before.trim() ? <BlockMarkdown content={change.before} blockId={`deleted-${change.blockId}`} refLabels={NO_LABELS} />
+          : <div className="blockPlaceholder">{t("(empty)")}</div>}
+      </div>
+      {change.count ? (
+        <div className="aiDeletedUnder">{tn("With the {n} note under it", "With the {n} notes under it", change.count)}</div>
+      ) : null}
+    </GhostRow>
   );
 }
 
@@ -2433,8 +2549,23 @@ function BlockTree({ blocks, readOnly, rowProps, depth = 0, parentId, onSheet = 
   const rowRest = { ...rest, view };
   const live = rowProps.aiLive;
   const ghost = live?.tool === "create_block" && live.parentId === (parentId ?? rowProps.rootId) ? live : null;
-  if ((!blocks || blocks.length === 0) && !ghost) return null;
+  // The notes deleted from here as suggestions, each at the place it had by
+  // its sibling key (one the tree still holds, not reloaded yet, is its own
+  // row); none in a tree that draws no review, nor in a preview.
+  const deletedByParent = useDeletedByParent();
+  const drawsDeleted = !!rowProps.review && !rowProps.preview;
+  const deleted = (drawsDeleted && deletedByParent.get(parentId ?? rowProps.rootId)) || [];
+  if ((!blocks || blocks.length === 0) && !ghost && !deleted.length) return null;
   const list = blocks || [];
+  const deletedAtRow = new Map(); // index among the rows → the deleted rows before it
+  for (const change of deleted) {
+    if (list.some((b) => b.id === change.blockId)) continue;
+    const i = deletedAt(list, change);
+    deletedAtRow.set(i, [...(deletedAtRow.get(i) || []), (
+      <DeletedRow key={`deleted:${change.blockId}`} change={change} depth={depth} comments={!!rowProps.onComment}
+        landed={rowProps.flashingId === change.blockId} decide={rowProps.review === "decide"} />
+    )]);
+  }
   let ghostAt = ghost ? list.length : -1;
   if (ghost && ghost.afterId === ghost.parentId) ghostAt = 0; // after its own parent: first
   else if (ghost && ghost.afterId) {
@@ -2450,6 +2581,7 @@ function BlockTree({ blocks, readOnly, rowProps, depth = 0, parentId, onSheet = 
   const rows = (
     <>
       {ghostAt === 0 ? ghostRow : null}
+      {deletedAtRow.get(0) || null}
       {list.map((block, idx) => {
         const refLabels = refLabelsById?.get(block.id); // undefined: the row's default, NO_LABELS
         const commentCount = commentCounts?.get(block.id) || 0;
@@ -2477,7 +2609,7 @@ function BlockTree({ blocks, readOnly, rowProps, depth = 0, parentId, onSheet = 
               moves (foldMoving), anything else that folds or opens them (a
               jump revealing a block, another viewer's default) does so at
               once, as does a subtree too large to move smoothly. */}
-          {block.children?.length > 0 || live?.parentId === block.id ? (
+          {block.children?.length > 0 || live?.parentId === block.id || (drawsDeleted && deletedByParent.has(block.id)) ? (
             <Collapse className="blockFold" open={!isFolded(block, rowProps.view)}
               still={foldMoving !== block.id || countBlocks(block.children, FOLD_MOVES_MOST) > FOLD_MOVES_MOST}>
               <div className="blockChildren" data-motion-key={`under:${block.id}`}>
@@ -2488,6 +2620,7 @@ function BlockTree({ blocks, readOnly, rowProps, depth = 0, parentId, onSheet = 
             </Collapse>
           ) : null}
           {ghostAt === idx + 1 ? ghostRow : null}
+          {deletedAtRow.get(idx + 1) || null}
         </React.Fragment>
       );})}
     </>

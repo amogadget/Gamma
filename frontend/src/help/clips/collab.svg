@@ -1,0 +1,114 @@
+<svg viewBox="0 0 320 200" xmlns="http://www.w3.org/2000/svg" focusable="false" data-len="6.6" data-beats="0.5 1.5 2.75" aria-label="Two people write on the same page at once; each sees the other's words as they are typed">
+  <!-- Working together on a page (docs/dev/collab.md; collaboration/Presence.jsx
+       PresenceBar, PeerChips and RenderedCarets; editor/BlockTree.jsx's
+       peerOn row; app.css .presenceBar, .peerChips, .blockRow.peerOn,
+       .peerCaret). One page of notes, open in your Gamma. Its title line
+       carries the presence stack (.pageHeadSide .presenceBar), which shows
+       the others on the page, never you: empty until Maya opens the page,
+       then her avatar (the avatars part, r 8), faded while she only views
+       it (.peerAvatar.viewing, no caret), full once she is on a note. She clicks into a new note
+       under the title: her chip lands in the handle column before it
+       (PeerChips sit before the row, never over it), the row takes her
+       colour's inset bar at its left edge (.blockRow.peerOn, a peer
+       editing it), and her caret, in her colour with her name in a tag
+       above it, types the note out live. Meanwhile your hand clicks into an
+       empty note lower down and types too, and stays at that note until
+       your line is written: both lines grow at once. Then the pointer
+       steps aside into the page's right margin. A person keeps one colour
+       everywhere (personColor.js): Maya is presence 2 here as in
+       share-link. Her tag is drawn as a rim of her colour round a card so
+       its name reads in every theme (the app's tag is her colour with
+       white text).
+       Beats: 0.5 Maya opens the page, 1.5 she is on a note (chip, bar,
+       caret), 2.75 you click into your note. No accent: what is shown is
+       people, in their presence colours. -->
+
+  <!-- the page: its title line, then its notes (8 apart in a block, 12
+       between blocks) -->
+  <rect class="m-card" x="12" y="12" width="296" height="176" rx="6" />
+  <rect class="m-line" x="44" y="24" width="96" height="6" rx="3" />
+
+  <!-- block 1: Maya's new note, typed out live -->
+  <rect class="m-line-dim m-type" style="--m-at: 1.9; --m-dur: 2.2" x="44" y="52" width="172" height="4" rx="2" />
+  <!-- block 2 -->
+  <rect class="m-line-dim" x="44" y="64" width="212" height="4" rx="2" />
+  <rect class="m-line-dim" x="44" y="72" width="200" height="4" rx="2" />
+  <rect class="m-line-dim" x="44" y="80" width="128" height="4" rx="2" />
+  <!-- block 3: yours, its last note typed out live -->
+  <rect class="m-line-dim" x="44" y="92" width="208" height="4" rx="2" />
+  <rect class="m-line-dim" x="44" y="100" width="164" height="4" rx="2" />
+  <rect class="m-line-dim m-type" style="--m-at: 3; --m-dur: 1.6" x="44" y="108" width="144" height="4" rx="2" />
+  <!-- blocks 4 and 5 -->
+  <rect class="m-line-dim" x="44" y="120" width="212" height="4" rx="2" />
+  <rect class="m-line-dim" x="44" y="128" width="188" height="4" rx="2" />
+  <rect class="m-line-dim" x="44" y="136" width="204" height="4" rx="2" />
+  <rect class="m-line-dim" x="44" y="144" width="96" height="4" rx="2" />
+  <rect class="m-line-dim" x="44" y="156" width="200" height="4" rx="2" />
+  <rect class="m-line-dim" x="44" y="164" width="176" height="4" rx="2" />
+
+  <!-- the presence stack: Maya joins it faded as she opens the page (a
+       viewer, PeerAvatar's viewing: no caret yet), then full once she is on
+       a note. The grammar's faded tone is m-dim's 0.35 (the app's 0.6). -->
+  <g class="m-dim" style="--m-at: 0.25">
+    <g transform="translate(288 27)">
+      <g class="m-pop" style="--m-at: 0.5">
+        <circle class="m-avatar-2" cx="0" cy="0" r="8" />
+      </g>
+    </g>
+  </g>
+  <g transform="translate(288 27)">
+    <g class="m-pop" style="--m-at: 1.5">
+      <circle class="m-avatar-2" cx="0" cy="0" r="8" />
+    </g>
+  </g>
+
+  <!-- Maya on her note: the chip in the handle column, the row's bar -->
+  <g transform="translate(30 54)">
+    <g class="m-pop" style="--m-at: 1.5">
+      <circle class="m-avatar-2" cx="0" cy="0" r="6" />
+    </g>
+  </g>
+  <rect class="m-avatar-2 m-light" style="--m-at: 1.5" x="38" y="48" width="4" height="12" rx="1" />
+
+  <!-- Maya's caret and its name tag, riding along her note -->
+  <g class="m-move" style="--m-at: 3.55; --m-dx: -43; --m-dy: 0">
+    <g class="m-move" style="--m-at: 3; --m-dx: -43; --m-dy: 0">
+      <g class="m-move" style="--m-at: 2.45; --m-dx: -43; --m-dy: 0">
+        <g class="m-move" style="--m-at: 1.9; --m-dx: -43; --m-dy: 0">
+          <g transform="translate(216 54)">
+            <g class="m-pop" style="--m-at: 1.5">
+              <rect class="m-avatar-2" x="-2" y="-6" width="4" height="12" rx="1" />
+              <rect class="m-avatar-2" x="-2" y="-21" width="52" height="15" rx="3" />
+              <rect class="m-card" x="-0.5" y="-19.5" width="49" height="12" rx="2" />
+              <text class="m-label" x="3" y="-9.5">Maya</text>
+            </g>
+          </g>
+        </g>
+      </g>
+    </g>
+  </g>
+
+  <!-- your caret, riding along your note -->
+  <g class="m-move" style="--m-at: 4.2; --m-dx: -36; --m-dy: 0">
+    <g class="m-move" style="--m-at: 3.8; --m-dx: -36; --m-dy: 0">
+      <g class="m-move" style="--m-at: 3.4; --m-dx: -36; --m-dy: 0">
+        <g class="m-move" style="--m-at: 3; --m-dx: -36; --m-dy: 0">
+          <rect class="m-line m-light" style="--m-at: 2.8" x="187" y="105" width="2" height="10" rx="1" />
+        </g>
+      </g>
+    </g>
+  </g>
+
+  <!-- the hand: in from the bottom to the handle column, into your empty
+       note, held there while you type, then aside into the right margin -->
+  <circle class="m-ripple m-press" style="--m-at: 2.75" cx="48" cy="110" r="7" />
+  <g class="m-move" style="--m-at: 4.7; --m-dx: -228; --m-dy: -22">
+    <g class="m-move" style="--m-at: 2.1; --m-dx: -24; --m-dy: 30">
+      <g class="m-move" style="--m-at: 0.25; --m-dx: 0; --m-dy: 40">
+        <g transform="translate(274.4 130.4) scale(0.8)">
+          <path class="m-pointer" d="M2 2 L2 20 L7 15.5 L10.5 23 L14 21.5 L10.5 14 L17 14 Z" />
+        </g>
+      </g>
+    </g>
+  </g>
+</svg>

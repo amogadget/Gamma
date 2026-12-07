@@ -20,7 +20,7 @@ test("every item offers known modes, auto only with its own word, and has the pa
     ids.add(item.id);
     assert.ok(item.popover && !popovers.has(item.popover), `${item.id} has a popover name of its own`);
     popovers.add(item.popover);
-    assert.ok(item.label && item.hint && item.keywords, `${item.id} has a label, a hint and synonyms`);
+    assert.ok(item.label, `${item.id} has a label`);
     assert.ok(item.modes.length >= 2, `${item.id} offers a choice`);
     assert.ok(item.modes.includes("hidden"), `${item.id} can be hidden`);
     for (const mode of item.modes) {
@@ -28,14 +28,17 @@ test("every item offers known modes, auto only with its own word, and has the pa
       assert.ok(TOPBAR.modeLabel(item, mode) !== mode, `${item.id}: the ${mode} choice has a word`);
     }
     if (item.modes.includes("auto")) assert.ok(item.labels?.auto, `${item.id} names its auto`);
-    assert.equal(TOPBAR.modeTip(item, "hidden"), "A row of the account menu instead (More, on a phone)",
+    assert.equal(TOPBAR.modeTip(item, "hidden"), "Hidden, it is a row of the account menu (of More on a phone)",
       `${item.id}: the hidden choice says where the item goes`);
   }
 });
 
-test("the default is the bar's order and each item's first mode, and the preference stores it", () => {
+test("the default is the bar's order and each item's own mode and place, and the preference stores it", () => {
   assert.deepEqual(TOPBAR.DEFAULT, { order: ORDER, modes: MODES, places: PLACES });
-  for (const item of TOPBAR_ITEMS) assert.equal(TOPBAR.DEFAULT.modes[item.id], item.modes[0]);
+  for (const item of TOPBAR_ITEMS) {
+    if (item.mode) assert.ok(item.modes.includes(item.mode), `${item.id}: its default mode is one it offers`);
+    if (item.place) assert.ok(item.places?.includes(item.place), `${item.id}: its default place is one it offers`);
+  }
   assert.equal(PREFS.topbar.key, "gamma-topbar");
   assert.equal(PREFS.topbar.scope, "account");
   assert.equal(PREFS.topbar.default, TOPBAR.DEFAULT);
@@ -95,6 +98,9 @@ test("split: the page's own buttons go to the panes, the rest stay on top, the s
     assert.deepEqual([...item.places].sort(), [...BAR_PLACES].sort(), `${item.id} offers both places`);
   }
   assert.equal(TOPBAR.item("sync").places, undefined);
+  // a card offers them in one order, Top bar then Each pane, whichever is the default
+  for (const id of ["add", "search"]) assert.deepEqual(TOPBAR.placesOf(TOPBAR.item(id)), ["top", "pane"], `${id}'s card`);
+  assert.deepEqual(TOPBAR.modesOf(TOPBAR.item("sync")), ["always", "auto", "hidden"], "Every page, Synced pages, Hidden; Synced pages the default");
   for (const where of BAR_PLACES) assert.ok(TOPBAR.placeLabel(where) !== where && TOPBAR.placeTip(where), `${where} has a word and a tooltip`);
   const at = (value, options) => Object.fromEntries(TOPBAR.place(value, options).map((x) => [x.id, x.at]));
   assert.deepEqual(at(undefined, { split: true, active: { sync: true } }),

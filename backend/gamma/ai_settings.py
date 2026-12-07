@@ -9,18 +9,16 @@ Users manage a LIST of provider entries (Settings → AI → Models), each:
    "billing": an override of how its calls are paid for (billing_of),
    "tool_checks": whether each model calls tools on it}
 
-Which model each task uses is the account's reserved ``ai-models`` pref
-({"chat", "metadata", "translate", "ink": a registry id, or "" for the chat
-model; "favorites": [ids]; "chat_migrated"}), resolved against the models
-offered into ``ai_runtime()["roles"]`` (resolve_roles) and written only by
-set_roles and import_roles.
+Which model each task uses is the account's ``ai-models`` pref
+(gamma/ai_roles.py), resolved against the models offered into
+``ai_runtime()["roles"]``.
 
 Entries live in users.db `user_prefs` under the account-wide reserved
 `ai-settings` key, which the generic /api/prefs endpoints refuse to serve: the
 only read path is the masked GET /api/ai/settings (last 4 characters, never
 the key itself). There is no env key.
 
-Admins may add SHARED entries (Settings → Server → Shared AI provider,
+Admins may add SHARED entries (Settings → AI → Models › Shared with everyone,
 /api/admin/ai-providers*): the same shape — an API key, or a sign-in
 (ChatGPT, Gemini) made through /api/admin/ai-providers/<protocol>/* — ids namespaced
 ``server:<id>`` so they never collide with an account's, each with an
@@ -51,7 +49,9 @@ from fastapi import HTTPException
 
 from . import ai_protocols, ai_usage, translate_engines
 from .ai_protocols.claude_private import MODEL_IDS as CLAUDE_MODEL_IDS
-from .ai_protocols.claude_private import PROVIDER_ID as CLAUDE_PROVIDER_ID, PrivateClaude, model_metadata as claude_model_metadata
+from .ai_protocols.claude_private import PROVIDER_ID as CLAUDE_PROVIDER_ID
+from .ai_protocols.claude_private import PrivateClaude, model_metadata as claude_model_metadata
+from .ai_roles import load_model_prefs, pick_label, resolve_roles
 from .chatgpt_oauth import RefreshUnavailable
 from .db import CLAUDE_ACCOUNT_PREF_KEY, connect_users_db, get_pref, page_now, set_pref, update_pref
 from .local_agents import claude_private_client
@@ -60,7 +60,6 @@ from .publisher_sessions import cipher
 from .server_settings import _get_raw, _set_raw
 
 AI_SETTINGS_PREF_KEY = "ai-settings"
-AI_MODELS_PREF_KEY = "ai-models"
 
 MAX_KEY_LEN = 512
 MAX_URL_LEN = 300
@@ -287,7 +286,8 @@ def protocol_choices() -> dict:
     """What the settings form offers: the protocols (auth "oauth" = sign-in
     entries, no API key field) and the named services."""
     protocols = [{"id": pid, "label": proto.label, "default_base_url": proto.base_url, "auth": proto.auth,
-                  "key_placeholder": proto.key_placeholder, "key_url": proto.key_url, "note": proto.note}
+                  "key_placeholder": proto.key_placeholder, "key_url": proto.key_url, "note": proto.note,
+                  "signin_fields": list(proto.signin_fields)}
                  for pid, proto in ai_protocols.PROTOCOLS.items()]
     # Each preset with its optional fields spelled out: how it is paid for,
     # its quota reader and whether one reads it (``quota``, as on a saved
@@ -517,8 +517,6 @@ def shared_access(user_id: str) -> tuple[list, int]:
     return [e for e in config["providers"] if admitted(e)], limit
 
 
-
-
 def _has_credential(entry: dict) -> bool:
     """A sign-in's token, a key, or none needed (key_optional)."""
     if is_oauth_protocol(entry.get("protocol")):
@@ -562,6 +560,13 @@ def provider_label(entry: dict) -> str:
     protocol = entry.get("protocol")
     proto = ai_protocols.PROTOCOLS.get(protocol)
     return proto.label if proto else protocol or ""
+
+
+def entry_base_url(entry: dict) -> str:
+    """Where an entry's calls go: its own base URL, else its protocol's
+    default endpoint ("" for an unknown protocol), with no trailing slash."""
+    proto = ai_protocols.PROTOCOLS.get(entry.get("protocol"))
+    return ((entry.get("base_url") or "").strip() or (proto.base_url if proto else "")).rstrip("/")
 
 
 def entry_models(entry: dict) -> list:
@@ -618,7 +623,7 @@ def _same_connection(entry: dict, conf: dict) -> bool:
     proto = ai_protocols.PROTOCOLS.get(entry.get("protocol"))
     if not proto or entry.get("protocol") != conf.get("protocol"):
         return False
-    if ((entry.get("base_url") or "").strip() or proto.base_url).rstrip("/") != conf.get("base_url"):
+    if entry_base_url(entry) != conf.get("base_url"):
         return False
     return proto.auth == "oauth" or (entry.get("api_key") or "").strip() == conf.get("api_key")
 
@@ -804,7 +809,7 @@ def _registry(user_id: str, refresh: bool = True, *, private_chat: bool = False)
             continue
         name = provider_label(e)
         conf = {
-            "base_url": ((e.get("base_url") or "").strip() or proto.base_url).rstrip("/"),
+            "base_url": entry_base_url(e),
             "protocol": protocol,
             "name": name,
             # How its calls are paid for: the recorder and the masked entry read it.
@@ -867,76 +872,6 @@ def _registry(user_id: str, refresh: bool = True, *, private_chat: bool = False)
     return providers, models, limit
 
 
-# --- models for each task (the ``ai-models`` pref) -----------------------------
-# Every model picked on any connection the account may use is offered
-# everywhere; each task names the one it runs on. A stored pick is never
-# cleared because its model went away: it is ``missing`` (the task runs on
-# the chat model and says so) until the user picks again, and comes back
-# when its connection offers it again.
-
-ROLES = ("chat", "metadata", "translate", "ink")
-MAX_FAVORITES = 50
-MAX_PICK_LEN = 300
-# An entry's id as new_provider_id makes it (8 URL-safe characters): what
-# a registry id's model name follows (a model name may hold a colon of its
-# own, Ollama's "qwen2.5:7b").
-_ENTRY_PICK = re.compile(r"^[A-Za-z0-9_-]{8}:(.+)$")
-
-
-def model_prefs(value) -> dict:
-    """The ``ai-models`` pref as a clean object: each role's pick (a
-    registry id, ``engine:<id>`` for translate, "" = the chat model; for
-    chat "" = the first model offered), up to MAX_FAVORITES favorites, and
-    ``chat_migrated`` (chat still holds what migration step 71 wrote)."""
-    value = value if isinstance(value, dict) else {}
-
-    def pick(v):
-        return v if isinstance(v, str) and len(v) <= MAX_PICK_LEN else ""
-    favorites = value.get("favorites") if isinstance(value.get("favorites"), list) else []
-    return {**{role: pick(value.get(role)) for role in ROLES},
-            "favorites": list(dict.fromkeys(f for f in favorites if pick(f)))[:MAX_FAVORITES],
-            "chat_migrated": value.get("chat_migrated") is True}
-
-
-def load_model_prefs(user_id: str) -> dict:
-    return model_prefs(get_pref(user_id, AI_MODELS_PREF_KEY)[0] if user_id else None)
-
-
-def resolve_roles(models: list, prefs: dict, engines: list) -> dict:
-    """Each task's model, ``{role: {pick, model, state}}``: ``state`` is
-    ``ok`` (the pick is offered), ``follows`` (no pick) or ``missing`` (a
-    pick no longer offered: its connection removed, its model unpicked, a
-    shared entry that no longer admits the account, an engine no longer
-    set up); ``model`` is the pick when ok, else the chat model — for chat
-    itself the first model offered — else "". Translation takes a
-    configured engine (``engines``: translate_engines.configured) too, and
-    with no model offered at all its target is the free engine."""
-    offered = {m["id"] for m in models}
-    task_models = {m["id"] for m in models if not m.get("chat_only")}
-    first_task = next((m["id"] for m in models if m["id"] in task_models), "")
-    engine_ids = {e["id"] for e in engines}
-    first = models[0]["id"] if models else ""
-
-    def resolved(role, fallback):
-        pick = prefs.get(role) or ""
-        if not pick:
-            state = "follows"
-        elif pick in (offered if role == "chat" else task_models) or (role == "translate" and pick in engine_ids):
-            state = "ok"
-        else:
-            state = "missing"
-        model = pick if state == "ok" else fallback
-        if role == "translate" and state != "ok" and not task_models:
-            free = translate_engines.MODEL_PREFIX + translate_engines.FREE_ENGINE
-            model = free if free in engine_ids else ""
-        return {"pick": pick, "model": model, "state": state}
-    roles = {"chat": resolved("chat", first)}
-    for role in ROLES[1:]:
-        chat = roles["chat"]["model"]
-        roles[role] = resolved(role, chat if chat in task_models else first_task)
-    return roles
-
-
 def ai_runtime(user_id: str, *, private_chat: bool = False) -> dict:
     """The effective AI config for a request, built from the provider entries
     of the account ``user_id`` (an id) followed by the server's shared ones
@@ -945,7 +880,7 @@ def ai_runtime(user_id: str, *, private_chat: bool = False) -> dict:
     "models": [{"id": "<pid>:<model>", "provider": pid, "provider_name",
     "model", "native_pdf", "shared", "billing", "service", "tools",
     "tools_reason"?}],
-    "roles": {role: {pick, model, state}} (resolve_roles), "default": the
+    "roles": {role: {pick, model, state}} (ai_roles.resolve_roles), "default": the
     chat role's model entry (the account's chat pick, else the first model
     — the account's own when it has one, else the server's) or None,
     "favorites", "chat_migrated", "enabled": bool, "allowance": {"limit",
@@ -989,20 +924,16 @@ def model_roles(user_id: str) -> dict:
     return resolve_roles(models, load_model_prefs(user_id), translate_engines.configured(user_id))
 
 
-def pick_label(pick: str) -> str:
-    """A pick as a sentence names it: a registry id's model name (a shared
-    entry's ``server:<entry>:<name>`` too), an engine's label, anything
-    else as it is."""
-    if pick in CLAUDE_MODEL_IDS:
-        return CLAUDE_MODEL_IDS[pick]
-    engine = translate_engines.engine_of(pick)
-    if engine:
-        return translate_engines.ENGINES.get(engine, {}).get("label") or pick
-    if is_server_id(pick):
-        parts = pick.split(":", 2)
-        return parts[2] if len(parts) == 3 else pick
-    found = _ENTRY_PICK.match(pick or "")
-    return found.group(1) if found else pick
+def chat_connection(user_id: str, *, private_chat: bool = False) -> tuple[dict, dict | None]:
+    """``({"providers": …}, entry)``: the account's connections as runtime
+    confs and the model entry its chat task resolves to (None without one),
+    without renewing any sign-in — enough to tell what a chat on it reaches
+    (search_services.web_engine's "ai", which Settings names as what
+    Automatic web search uses now)."""
+    providers, models, _ = _registry(user_id, refresh=False, private_chat=private_chat)
+    roles = resolve_roles(models, load_model_prefs(user_id), translate_engines.configured(user_id))
+    entry = next((m for m in models if m["id"] == roles["chat"]["model"]), None)
+    return {"providers": providers}, entry
 
 
 def missing_picks(user_id: str, rt: dict) -> dict:
@@ -1025,74 +956,6 @@ def missing_picks(user_id: str, rt: dict) -> dict:
         out[pick] = ({"model": pick[len(entry["id"]) + 1:], "connection": provider_label(entry)} if entry
                      else {"model": pick_label(pick), "connection": ""})
     return out
-
-
-def _offered(rt: dict, role: str, pick: str, engines: list) -> bool:
-    return any(m["id"] == pick and (role == "chat" or not m.get("chat_only"))
-               for m in rt["models"]) or (role == "translate"
-                                                         and any(e["id"] == pick for e in engines))
-
-
-def _roles_view(rt: dict, prefs: dict, engines: list) -> dict:
-    return {"roles": resolve_roles(rt["models"], prefs, engines), "favorites": prefs["favorites"],
-            "chat_migrated": prefs["chat_migrated"]}
-
-
-def set_roles(user_id: str, rt: dict, picks: dict, add=(), remove=()) -> dict:
-    """Set some tasks' models and add or remove favorites, in one
-    read-modify-write of the ``ai-models`` pref. Each pick is "" (the chat
-    model) or an id ``rt`` offers (translate: or a configured engine),
-    else a 400; a chat pick clears ``chat_migrated``; more than
-    MAX_FAVORITES favorites is a 400. Returns ``{roles, favorites,
-    chat_migrated}``."""
-    engines = translate_engines.configured(user_id)
-    for role, pick in picks.items():
-        if pick and not _offered(rt, role, pick, engines):
-            raise HTTPException(status_code=400, detail=f"{pick_label(pick)} is not offered")
-    add = [f for f in add if isinstance(f, str) and f and len(f) <= MAX_PICK_LEN]
-
-    def change(value):
-        prefs = model_prefs(value)
-        for role, pick in picks.items():
-            prefs[role] = pick
-            if role == "chat":
-                prefs["chat_migrated"] = False
-        favorites = [f for f in prefs["favorites"] if f not in set(remove)]
-        favorites += [f for f in dict.fromkeys(add) if f not in favorites]
-        if len(favorites) > MAX_FAVORITES:
-            raise HTTPException(status_code=400, detail=f"at most {MAX_FAVORITES} favorite models")
-        prefs["favorites"] = favorites
-        return prefs
-    return _roles_view(rt, update_pref(user_id, AI_MODELS_PREF_KEY, change), engines)
-
-
-def import_roles(user_id: str, rt: dict, picks: dict) -> dict:
-    """A browser's picks from before they followed the account (its
-    localStorage), taken in one read-modify-write: each only while the
-    account's own is still unset — chat also while it holds what step 71
-    wrote (``chat_migrated``), which taking it clears. A pick ``rt`` does
-    not offer is skipped. Returns ``{taken: [role], roles, favorites,
-    chat_migrated}``."""
-    engines = translate_engines.configured(user_id)
-    taken = []
-
-    def change(value):
-        prefs = model_prefs(value)
-        taken.clear()
-        for role in ("chat", "metadata", "translate"):
-            pick = picks.get(role) or ""
-            if not pick or not _offered(rt, role, pick, engines):
-                continue
-            if role == "chat" and (not prefs["chat"] or prefs["chat_migrated"]):
-                prefs["chat"], prefs["chat_migrated"] = pick, False
-            elif role != "chat" and not prefs[role]:
-                prefs[role] = pick
-            else:
-                continue
-            taken.append(role)
-        return prefs
-    prefs = update_pref(user_id, AI_MODELS_PREF_KEY, change)
-    return {"taken": list(taken), **_roles_view(rt, prefs, engines)}
 
 
 def clear_refresh_backoff(user_id: str, provider_id: str) -> None:
@@ -1189,45 +1052,3 @@ def transcriber_for(user_id: str, model_hint: str = "") -> tuple:
                                    "Anthropic and sign-in connections don't offer transcription.")
     conf = rt["providers"][pid]
     return ai_protocols.of(conf), conf
-
-
-class ModelUnavailable(HTTPException):
-    """A request named a model no longer offered; such a request is never
-    routed to another model. Every route answers it the same way, the app's
-    handler (gamma/app.py): a 400 ``{"detail": "<model> is no longer
-    offered", "kind": "model_unavailable"}``; a stream's error line carries
-    the same ``kind`` (ai_client.failure_kind)."""
-
-    kind = "model_unavailable"
-
-    def __init__(self, requested: str):
-        super().__init__(status_code=400, detail=f"{pick_label(requested)} is no longer offered")
-
-
-def resolve_model(runtime: dict, requested: str, role: str = "chat") -> dict | None:
-    """The registry entry a request runs on. A request that names a model
-    gets that one: its registry id (``<pid>:<model>``), or a bare model
-    name exactly one offered model has; anything else raises
-    ModelUnavailable. A request that names none gets its task's model
-    (``runtime["roles"][role]``, which is the chat model while the task's
-    own pick is unset or missing), None when nothing is offered."""
-    models = runtime.get("models") or []
-    if requested:
-        found = next((m for m in models if m["id"] == requested), None)
-        named = [m for m in models if m["model"] == requested]
-        if found is None and len(named) == 1:
-            found = named[0]
-        if found is None:
-            raise ModelUnavailable(requested)
-        return found
-    target = ((runtime.get("roles") or {}).get(role) or {}).get("model") or ""
-    return next((m for m in models if m["id"] == target), None) or runtime.get("default")
-
-
-def routed(runtime: dict, role: str, requested: str, entry) -> dict:
-    """What a task's response says of the model it ran on: ``{role, model,
-    fallback}``, ``fallback`` when the request named no model and the
-    task's own pick is missing, so the chat model stood in."""
-    state = ((runtime.get("roles") or {}).get(role) or {}).get("state")
-    model = entry.get("id", "") if isinstance(entry, dict) else str(entry or "")
-    return {"role": role, "model": model, "fallback": not requested and state == "missing"}

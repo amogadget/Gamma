@@ -1,13 +1,14 @@
-/* Gamma's design tokens: the one place theme colours, type, control sizes
-   and the radius, spacing, motion, shadow and stacking scales are defined
-   (docs/dev/ui-design.md, "Tokens").
+/* Gamma's design tokens: the one place theme colours, type, control sizes,
+   the layout grid and the radius, spacing, motion, shadow and stacking
+   scales are defined (docs/dev/ui-design.md, "Tokens").
    index.html links this file as the first stylesheet, so its values paint
    the very first frame (the pre-paint script only sets data-theme and
    data-scheme); app.css and every other stylesheet read the custom
    properties. The desktop shell and the browser extension load identical
    copies (desktop/ui/tokens.css, extension/tokens.css; `npm run
    copy-tokens`, and tests/themes.test.mjs keeps them equal). Only custom
-   properties and color-scheme belong here, no component rules. */
+   properties, color-scheme and the Chinese interface's font synthesis
+   belong here, no component rules. */
 
 /* ---- Scales: the same in every theme ------------------------------------ */
 :root {
@@ -18,8 +19,13 @@
   --radius-md: 8px;
   --radius-lg: 12px;
   --radius-full: 999px;
-  /* Spacing on a 2/4 px grid, for the shared controls and new rules. The
-     ratchet doesn't count spacing, so layout rules may keep their pixels. */
+  /* Spacing on the 4 px grid: 4, 8, 12, 16, 24 and 32 place blocks; 2 and
+     6 are half steps within one line of content or one control (an icon
+     and its word, a chip, a joined Segmented). Every padding, margin, gap
+     and inset is one of these, a --layout-* line below or a calc() of
+     them: the `space` ratchet counts any other length over 2 px, and holds
+     the Settings stylesheets at none (tests/designTokens.test.mjs; "Grid
+     and alignment" in docs/dev/ui-design.md). */
   --space-1: 2px;
   --space-2: 4px;
   --space-3: 6px;
@@ -49,11 +55,13 @@
      place, a tooltip's coming; a surface arriving, a larger move; a toast
      or a panel arriving, a reveal. A surface opens on a slower clock than
      it closes. The global prefers-reduced-motion rule in app.css shortens
-     every one of them. */
+     every one of them. A jump's landed mark fades on its own, slower clock
+     (settingsNav.js landOn, Help's keyboard topic). */
   --dur-fast: 100ms;
   --dur-base: 160ms;
   --dur-slow: 240ms;
   --dur-long: 400ms;
+  --dur-landed: 1200ms;
   /* Easings: anything that moves, scales or resizes, coming and going (a
      quick start that settles softly); a cross-fade in place; a small
      overshoot for a badge or a switch's thumb. A colour or opacity fade
@@ -89,6 +97,7 @@
   --z-modal: 1200;         /* dialogs (.reportOverlay) */
   --z-modal-pill: 1250;    /* the status pill while a dialog is open */
   --z-subdialog: 1290;     /* an editor dialog over the settings modal */
+  --z-help: 1295;          /* the Help panel over an editor dialog over Settings, under a confirm */
   --z-confirm: 1300;       /* a confirm over any dialog */
   --z-lightbox: 1500;      /* a zoomed picture */
   --z-ctxmenu: 1600;       /* context menus, above dialogs */
@@ -100,7 +109,8 @@
   --scrollbar-thumb-dark: #3f3f3f;
   --scrollbar-thumb-dark-hover: #565656;
   /* Line heights: headings and one-line controls; interface text; reading
-     text (notes, chat). */
+     text (notes, chat). The type roles' line boxes on the grid
+     (--lh-caption … --lh-title) are with the type sizes below. */
   --lh-tight: 1.25;
   --lh-ui: 1.4;
   --lh-read: 1.55;
@@ -125,20 +135,26 @@
   --font-page: "Times New Roman", Times, "Liberation Serif", "Nimbus Roman", AppleMyungjo, Batang, "Noto Serif CJK KR", serif;
 }
 
-/* Type sizes, each a job: captions, badges, kinds and key caps (2xs); meta,
-   hints, section labels and tabs (xs); buttons, menus and dialog fields,
-   the default (sm); list rows, the settings rail, text fields and chat
-   messages (md); the notes' reading text (body); pane and section titles
-   (lg); the page title (xl); the biggest headings (2xl). Text that follows
-   a panel's Ctrl+scroll size multiplies by --text-scale where it is used,
-   since the panel carries that. Every size follows the interface size
-   (--ui-font-scale, app.css). A custom property resolves its var()s
-   on the element that declares it, so the sizes are declared again on the
-   control-reset selector, where --ui-font-scale is 1 and CSS zoom does the
-   scaling; without that, a control's text would scale twice. The selector
-   list must match the control reset in app.css (tests/designTokens.test.mjs). */
+/* Type sizes, line heights and the layout grid: everything that follows
+   the interface size (--ui-font-scale, app.css). A custom property resolves
+   its var()s on the element that declares it, so these are declared again
+   on the control-reset selector, where --ui-font-scale is 1 and CSS zoom
+   does the scaling; without that, a control's text and spacing would scale
+   twice, and a clickable tile (a button) would sit off the lines of the
+   div beside it. A line computed from the others (--layout-text) is
+   computed here too, never inherited, so it stays right inside a control.
+   The selector list must match the control reset in app.css
+   (tests/designTokens.test.mjs). */
 :root,
 :where(button, summary, [role="button"], .uiBtn, .ctlBtn, .uiClose, .switch) {
+  /* Sizes, each a job: captions, badges, kinds and key caps (2xs); meta,
+     hints, section labels and tabs (xs); buttons, menus and dialog fields,
+     the default (sm); list rows, the settings rail, text fields and chat
+     messages (md); the notes' reading text (body); section titles and tile
+     values (lg); the page title and a Settings pane's title (xl); the
+     biggest headings (2xl). Text that follows a panel's Ctrl+scroll size
+     multiplies by --text-scale where it is used, since the panel carries
+     that. */
   --fs-2xs: calc(11px * var(--ui-font-scale, 1));
   --fs-xs: calc(12px * var(--ui-font-scale, 1));
   --fs-sm: calc(13px * var(--ui-font-scale, 1));
@@ -147,6 +163,73 @@
   --fs-lg: calc(17px * var(--ui-font-scale, 1));
   --fs-xl: calc(20px * var(--ui-font-scale, 1));
   --fs-2xl: calc(24px * var(--ui-font-scale, 1));
+  /* The type roles' line boxes, multiples of the 4 px unit, so a row's
+     text lands on the grid in every face (no role inherits `normal`, which
+     a CJK fallback draws taller): a caption, hint, section label, tile
+     label or tag; a row label, list item, block or dialog title; a tile's
+     value; a pane's title. */
+  --lh-caption: calc(16px * var(--ui-font-scale, 1));
+  --lh-label: calc(20px * var(--ui-font-scale, 1));
+  --lh-value: calc(24px * var(--ui-font-scale, 1));
+  --lh-title: calc(28px * var(--ui-font-scale, 1));
+  /* The layout grid (docs/dev/ui-design.md, "Grid and alignment"), in
+     lines measured from a card's outer edge, S for the inline start, E for
+     the end. The inset: a card's content from its edge, the section label,
+     a row's icon (S1), and a row control's end (E1). A row's leading icon
+     slot (a 16 px glyph at its start), a media row's avatar or mark, and
+     the gutter between columns, tiles, a list and its aside. */
+  --layout-inset: calc(16px * var(--ui-font-scale, 1));
+  --layout-icon: calc(20px * var(--ui-font-scale, 1));
+  --layout-media: calc(32px * var(--ui-font-scale, 1));
+  --layout-gutter: calc(12px * var(--ui-font-scale, 1));
+  /* A glyph beside text, sized with it: a row's, an Empty's, a button's
+     own (md, in the icon slot); a tile label's, a tray head's, a note's
+     (sm). An <svg>'s size attribute does not follow the Interface size. */
+  --glyph-sm: calc(14px * var(--ui-font-scale, 1));
+  --glyph-md: calc(16px * var(--ui-font-scale, 1));
+  /* S2, where a row's label and hint and the hairlines between rows start
+     (a nested row's icon too); S2 of a media list. */
+  --layout-text: calc(var(--layout-inset) + var(--layout-icon) + var(--layout-gutter));
+  --layout-text-media: calc(var(--layout-inset) + var(--layout-media) + var(--layout-gutter));
+  /* The vertical rhythm: a section header's line (its fixed height), that
+     line to its card, a card to the next header, a pane head's hairline to
+     the first block; a text block's padding inside a card (a note, a
+     caption; a media block takes the inset all round). */
+  --layout-label-line: calc(32px * var(--ui-font-scale, 1));
+  --layout-label-gap: calc(4px * var(--ui-font-scale, 1));
+  --layout-section-gap: calc(24px * var(--ui-font-scale, 1));
+  --layout-head-gap: calc(16px * var(--ui-font-scale, 1));
+  --layout-block-pad: calc(12px * var(--ui-font-scale, 1));
+  /* Row densities, each a minimum height: a setting row (label, hint,
+     control); a nested row; a compact one-line list row (shortcuts,
+     pickers); a data line inside a block (a breakdown, a timeline's or a
+     log's line, a key and its value). */
+  --layout-row: calc(52px * var(--ui-font-scale, 1));
+  --layout-row-nested: calc(44px * var(--ui-font-scale, 1));
+  --layout-row-compact: calc(40px * var(--ui-font-scale, 1));
+  --layout-row-data: calc(28px * var(--ui-font-scale, 1));
+  /* Measures: the aside column of a two-column widget (a timeline and its
+     detail, a list and its inspector), a text field in a row's control
+     column, and a Settings pane's padding (its own viewport rules drop
+     both to the inset on a narrow window: the pane is the container, so
+     its padding cannot follow a container query). */
+  --layout-aside: calc(320px * var(--ui-font-scale, 1));
+  --layout-field: calc(260px * var(--ui-font-scale, 1));
+  --layout-form-label: calc(160px * var(--ui-font-scale, 1));
+  --layout-pane-x: calc(32px * var(--ui-font-scale, 1));
+  --layout-pane-top: calc(24px * var(--ui-font-scale, 1));
+}
+
+/* A Chinese interface: no ideograph below 12 px (many-stroke glyphs close
+   up at 11), on the same root-and-controls pair as the sizes; and no
+   synthesized bold, since a CJK fallback without a 500 or 600 would smear
+   one (the hierarchy rests on size and colour; weight is a bonus). */
+:root:lang(zh),
+:root:lang(zh) :where(button, summary, [role="button"], .uiBtn, .ctlBtn, .uiClose, .switch) {
+  --fs-2xs: calc(12px * var(--ui-font-scale, 1));
+}
+:root:lang(zh) {
+  font-synthesis-weight: none;
 }
 
 /* ---- Colour: a theme is a few seeds, the rest is derived ----------------
@@ -233,10 +316,24 @@
   --text-tertiary: color-mix(in oklab, var(--ink) 78.5%, var(--ground));
   --text-muted: color-mix(in oklab, var(--ink) 56%, var(--ground));
   --text-dim: color-mix(in oklab, var(--ink) 40%, var(--ground));
+  /* The hint role (docs/dev/ui-design.md, "Type"): muted text that carries
+     information at the smallest sizes (a row's hint, a count, a tag, a
+     list's foot). A step from --text-muted toward --text-secondary, as far
+     as it takes to read 4.5:1 on every fill a hint sits on: a card's
+     --bg-block, the pane, a hovered, selected or floating fill
+     (tools/themes.mjs). Sepia and Solarized name their own. */
+  --text-hint: color-mix(in oklab, var(--text-muted) 75%, var(--text-secondary));
+  /* The shade a scroller casts over the lines that go on past its edge
+     (a ScrollBox's "more below"): deep enough to see on a dark card. */
+  --scroll-shade: rgba(0, 0, 0, 0.55);
   --accent-bright: color-mix(in oklab, var(--accent) 75%, white);
   --accent-hover: color-mix(in oklab, var(--accent-fill) 86%, black);
   --accent-bg: color-mix(in srgb, var(--accent) 13%, transparent);
   --accent-bg-light: color-mix(in srgb, var(--accent) 10%, transparent);
+  /* Selected text (app.css ::selection): a wash of the accent under the
+     text's own colour, clear on the ground while the text reads as before
+     (tools/themes.mjs holds it to 4.5:1). */
+  --selection: color-mix(in srgb, var(--accent) 40%, transparent);
   /* One red for every destructive affordance: the solid fill, the outline
      and the tinted hover/backdrop behind it. */
   --danger-bg: color-mix(in srgb, var(--danger) 14%, transparent);
@@ -245,6 +342,13 @@
      nearly full quota): one value in every theme, and its tint. */
   --warn: #d9822b;
   --warn-bg: color-mix(in srgb, var(--warn) 14%, transparent);
+  /* The tones as words (a warning tag, a tile's "1 error", an ok check, an
+     accent link in a line of text): the tone itself in the dark scheme;
+     the light recipe takes it toward the ink until it reads 4.5:1 on a
+     card and on the pane. A glyph, a dot or a fill keeps the tone. */
+  --warn-text: var(--warn);
+  --ok-text: var(--ok);
+  --accent-text: var(--accent);
   --scrollbar-thumb: color-mix(in oklab, var(--ground) 79.5%, var(--ink));
   --scrollbar-thumb-hover: color-mix(in oklab, var(--ground) 68%, var(--ink));
   /* Depth: raised controls (buttons, chips, the find box); what floats
@@ -281,6 +385,21 @@
   --on-strip-group: #202124;
   --on-strip-group-yellow: var(--on-strip-group);
   --on-strip-group-orange: var(--on-strip-group);
+  /* The highlight washes as the app paints them, for drawings of a
+     highlight (help/clips.css .m-wash-*): on a dark page, palette.js
+     darkPageColor of each WASH_COLORS colour; on a light one (below) the
+     colour itself at WASH_ALPHA. tests/helpClips.test.mjs holds them to
+     palette.js. */
+  --wash-yellow: rgba(255, 200, 41, 0.3);
+  --wash-green: rgba(58, 245, 58, 0.3);
+  --wash-blue: rgba(53, 154, 255, 0.3);
+  --wash-purple: rgba(190, 61, 255, 0.3);
+  /* Three people (or agents) in a drawing (help/clips.css .m-avatar-*):
+     the collaborator colours of app.css --peer-0, -1 and -3, a step
+     lighter on a dark ground. */
+  --presence-1: color-mix(in oklab, #e0534f 85%, white);
+  --presence-2: color-mix(in oklab, #2f8f9d 85%, white);
+  --presence-3: color-mix(in oklab, #7a5cc7 85%, white);
 }
 
 /* The light recipe: every surface steps from the ground toward the ink. */
@@ -307,10 +426,16 @@
   --text-tertiary: color-mix(in oklab, var(--ink) 70.5%, var(--ground));
   --text-muted: color-mix(in oklab, var(--ink) 47.75%, var(--ground));
   --text-dim: color-mix(in oklab, var(--ink) 40.5%, var(--ground));
+  --text-hint: color-mix(in oklab, var(--text-muted) 55%, var(--text-secondary));
+  --warn-text: color-mix(in oklab, var(--warn) 56%, var(--ink));
+  --ok-text: color-mix(in oklab, var(--ok) 78%, var(--ink));
+  --accent-text: color-mix(in oklab, var(--accent) 80%, var(--ink));
+  --scroll-shade: color-mix(in srgb, var(--ink) 12%, transparent);
   --accent-bright: color-mix(in oklab, var(--accent) 93%, black);
   --accent-hover: color-mix(in oklab, var(--accent-fill) 86%, black);
   --accent-bg: color-mix(in srgb, var(--accent) 10.5%, transparent);
   --accent-bg-light: color-mix(in srgb, var(--accent) 5.5%, transparent);
+  --selection: color-mix(in srgb, var(--accent) 26%, transparent);
   --danger-bg: color-mix(in srgb, var(--danger) 10%, transparent);
   --danger-border: color-mix(in srgb, var(--danger) 38%, transparent);
   --scrollbar-thumb: color-mix(in oklab, var(--ground) 79.75%, var(--ink));
@@ -341,6 +466,13 @@
   --on-strip-group: #fff;
   --on-strip-group-yellow: #202124;
   --on-strip-group-orange: #202124;
+  --wash-yellow: color-mix(in srgb, #ffe28f 65%, transparent);
+  --wash-green: color-mix(in srgb, #aaebaa 65%, transparent);
+  --wash-blue: color-mix(in srgb, #9bcdff 65%, transparent);
+  --wash-purple: color-mix(in srgb, #e6b4ff 65%, transparent);
+  --presence-1: #e0534f;
+  --presence-2: #2f8f9d;
+  --presence-3: #7a5cc7;
 }
 
 /* ---- The themes (THEMES in app/prefDefs.js; DARK_THEMES take the dark
@@ -437,6 +569,8 @@
   --text-tertiary: #586e75;
   --text-muted: #657b83;
   --text-dim: #839496;
+  /* its hover fill is a step darker than the recipe's */
+  --text-hint: color-mix(in oklab, var(--text-muted) 38%, var(--text-secondary));
   --accent-bright: #0f5c86;
   --accent-hover: #3568a0;
   --accent-bg: rgba(38, 139, 210, 0.14);
@@ -479,10 +613,19 @@
   --text-tertiary: #657b83;
   --text-muted: #839496;
   --text-dim: #93a1a1;
+  /* The ink (base00) is too light for the recipes' mixes: the hint and the
+     tone words step toward base02 instead. */
+  --text-hint: color-mix(in oklab, var(--text-secondary) 94%, #073642);
+  --warn-text: color-mix(in oklab, var(--warn) 60%, #073642);
+  --ok-text: color-mix(in oklab, var(--ok) 64%, #073642);
+  --accent-text: color-mix(in oklab, var(--accent) 72%, #073642);
   --accent-bright: #268bd2;
   --accent-hover: #3568a0;
   --accent-bg: rgba(38, 139, 210, 0.14);
   --accent-bg-light: rgba(38, 139, 210, 0.07);
+  /* The ink reads 4.13:1 on the ground: a lighter wash keeps selected text
+     about as legible as on the page's chrome. */
+  --selection: rgba(38, 139, 210, 0.16);
   --scrollbar-thumb: #586e754d;
   --scrollbar-thumb-hover: #586e7580;
 }
@@ -548,6 +691,8 @@
   --text-tertiary: #c2bdb1;
   --text-muted: #a9a69e;
   --text-dim: #9a958a;
+  /* the amber on its lighter card needs a little of the ink */
+  --warn-text: color-mix(in oklab, var(--warn) 95%, var(--ink));
   --accent-bright: #f1cf88;
   --accent-hover: #e8b451;
   --accent-bg: #493b23;

@@ -10,7 +10,7 @@
 // coming back drawn where it was left (from a notes page with the scrollbar
 // taking room, and between two papers read at different zooms), and the
 // share view opening a large document by ranges with the token on every
-// request.
+// request, and a CID font drawn from the CMaps the build ships.
 import { MAC, launchBrowser } from "../harness.mjs";
 
 export async function pdfLoadScenarios({ server, browser, alice, makePdf, step, until, assert, assertNoProblems, openPage }) {
@@ -570,5 +570,43 @@ export async function pdfLoadScenarios({ server, browser, alice, makePdf, step, 
     assertNoProblems(p); // a HEAD, a manifest or a range without the token would have logged a 401/403
     await c.close();
     return stat.text();
+  });
+
+  // pdf.js's data files, which the build ships under assets/pdfjs-<version>/ (vite.config.js, pdfjsData): a CID
+  // font with no ToUnicode map that names Adobe-GB1, as a Chinese PDF's fonts often are (#192), loads through the
+  // Adobe-GB1-UCS2 CMap, without which pdf.js drops the font and the line is neither drawn nor in the text layer;
+  // Symbol, named and not embedded, draws from its standard font's data.
+  await step("pdf load: a CID font with no ToUnicode map is drawn and selectable, from the CMaps the build ships", async () => {
+    const text = "Read through the Adobe-GB1 CMap";
+    const pdf = makePdf([{ runs: [{ x: 72, y: 700, size: 18, font: "F7", text }, { x: 72, y: 660, size: 18, font: "F4", text: "abg" }] }]);
+    const up = await account.upload("/api/uploads", pdf, "cid-font.pdf", "application/pdf");
+    const created = await account.api(`/api/blocks/by-doc/${up.doc_id}`, { method: "POST", body: { default_title: "CID font" } });
+    const c = await account.context(browser);
+    try {
+      const p = await openPage(c);
+      const fetched = [];
+      p.on("response", (r) => {
+        if (r.url().includes("/assets/pdfjs-")) fetched.push(`${r.url().split("/").slice(-2).join("/")} ${r.status()} ${r.headers()["content-type"]}`);
+      });
+      await p.goto(`${server.base}/?page=${created.id}&ws=${account.ws}`);
+      await waitPainted(p, 0);
+      await until(async () => (await pageText(p, 1)).includes("αβγ"), { timeout: 15000, what: "the page's text layer" });
+      assert((await pageText(p, 1)).includes(text), `the CID font's line in the text layer: ${JSON.stringify(await pageText(p, 1))}`);
+      // its line drawn: dark pixels in the band it takes on the page's bitmap (PDF y 696 to 713, x 72 on)
+      const ink = await p.locator('[data-page="1"] > .pdfPageCanvas > canvas:not(.pdfDetailCanvas):not([data-spare])').evaluate((cv) => {
+        const y0 = Math.floor(cv.height * (792 - 716) / 792), y1 = Math.ceil(cv.height * (792 - 694) / 792);
+        const data = cv.getContext("2d").getImageData(Math.floor(cv.width * 72 / 612), y0, Math.floor(cv.width * 250 / 612), y1 - y0).data;
+        let dark = 0;
+        for (let i = 0; i < data.length; i += 4) if (data[i + 3] && data[i] + data[i + 1] + data[i + 2] < 384) dark++;
+        return dark;
+      });
+      assert(ink > 200, `the CID font's line drawn: ${ink} dark pixels`);
+      for (const file of ["cmaps/Adobe-GB1-UCS2.bcmap", "standard_fonts/FoxitSymbol.pfb"]) {
+        assert(fetched.some((f) => f.startsWith(`${file} 200 `) && !f.includes("text/html")), `${file} fetched from the build: ${fetched.join(", ") || "nothing"}`);
+      }
+      assertNoProblems(p);
+    } finally {
+      await c.close();
+    }
   });
 }

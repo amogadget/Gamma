@@ -8,7 +8,8 @@
 // again. Once over it says what went, lists what failed with Retry, and
 // shows the folder it went into.
 import React from "react";
-import { FormNotice, SubDialog } from "../settings/SettingsKit";
+import { FormNotice } from "../settings/SettingsKit";
+import { SubDialog } from "../settings/DialogKit";
 import { fmtBytes } from "../shared/lib/format.js";
 import { TaskProgress } from "../tasks/TasksTray";
 import { isActive } from "../tasks/taskModel.js";

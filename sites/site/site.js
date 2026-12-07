@@ -3,6 +3,7 @@
 //  - "Download for <this OS>" on the primary buttons, and the visitor's card
 //    marked in the download section
 //  - a plain button if the Microsoft Store badge cannot load
+//  - the front page's headline word, typed, rendered and handwritten in turn
 //  - the front page's clips: a still until one comes near, then the animation
 //  - copy buttons on code blocks
 //  - on the front page, the latest release (version, per-OS asset links) and the
@@ -68,6 +69,185 @@
   if (badge) {
     badge.addEventListener('error', badgeFailed);
     if (badge.complete && badge.naturalWidth === 0) badgeFailed();
+  }
+
+  // The headline's word, written the ways Gamma's notes take it: "papers"
+  // typed; "books" typed as $\text{books}$ and rendered as LaTeX; "documents"
+  // typed as `documents` and rendered as code; "notes" handwritten. Each is
+  // deleted before the next. The line's room glides to what is written, so
+  // the line stays centred. Without script, or once reduced motion is asked
+  // for, it is "papers.", which is all a screen reader is told. It rests
+  // while the heading is out of view or the tab hidden.
+  const typer = document.querySelector('[data-typer]');
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+  if (typer && !reduced.matches) {
+    const el = (tag, className, ...kids) => { const e = document.createElement(tag); e.className = className; e.append(...kids); return e; };
+    const still = typer.textContent;
+    const said = el('span', 'sr-only', still);
+    const word = el('span', 'typer__word', still.slice(0, -1));
+    const box = el('span', 'typer__in', word, el('span', 'typer__caret'), '.');
+    typer.before(said);
+    typer.setAttribute('aria-hidden', 'true');
+    typer.replaceChildren(box);
+    document.fonts.load('1em KaTeX_Main').catch(() => {});
+
+    // The room follows what is written, from wherever it is now.
+    const fit = (ms = 160) => {
+      const from = typer.getBoundingClientRect().width, to = box.getBoundingClientRect().width;
+      typer.getAnimations().forEach(a => a.cancel());
+      typer.style.width = `${to / parseFloat(getComputedStyle(typer).fontSize)}em`;
+      typer.animate({ width: [`${from}px`, `${to}px`] }, { duration: ms, easing: 'cubic-bezier(0.2, 0.7, 0.3, 1)' });
+    };
+    let seen = true, wake = () => {};
+    new IntersectionObserver(([e]) => { seen = e.isIntersecting; wake(); }).observe(typer);
+    document.addEventListener('visibilitychange', () => wake());
+    const pause = async ms => {
+      await new Promise(r => setTimeout(r, ms));
+      while (!seen || document.hidden) await new Promise(r => { wake = r; });
+      if (reduced.matches) throw new Error('reduced motion');
+    };
+    const show = (...kids) => { word.className = 'typer__word'; word.replaceChildren(...kids); };
+    const pill = node => { show(node); word.classList.add('typer__word--code'); };
+    const mode = (name, on) => typer.classList.toggle(`typer--${name}`, on);
+    const hold = async () => { mode('busy', false); await pause(2200); mode('busy', true); };
+
+    // Keys at a typist's uneven pace (a key every `pace` to 2.6 × `pace`
+    // ms); Backspace quicker.
+    const type = async (text, paint = show, pace = 50) => {
+      for (let i = 1; i <= text.length; i++) { paint(text.slice(0, i)); fit(); await pause(pace * (1 + Math.random() * 1.6)); }
+    };
+    const backspace = async () => {
+      for (let s = word.textContent; s;) { s = s.slice(0, -1); show(s); fit(); await pause(45); }
+    };
+    // Raw LaTeX reads as code with its brackets coloured; Markdown is plain
+    // text until its closing backtick makes it code.
+    const tex = s => show(el('span', 'typer__tex', ...s.split(/([{}])/).filter(Boolean).map(p => /^[{}]$/.test(p) ? el('span', 'typer__bk', p) : p)));
+    const code = (...kids) => el('span', 'typer__mono', ...kids);
+    const md = s => (/^`.+`$/.test(s) ? pill(code(el('span', 'typer__tick', '`'), s.slice(1, -1), el('span', 'typer__tick', '`'))) : show(s));
+    // Typed, then rendered: the source gives way to what it makes.
+    const render = (node, paint = show) => {
+      paint(node);
+      fit(320);
+      node.animate({ opacity: [0, 1], filter: ['blur(4px)', 'none'] }, { duration: 320, easing: 'ease-out' });
+    };
+    // A rendered word goes whole: chosen, then deleted.
+    const cut = async () => {
+      mode('chosen', true);
+      await pause(420);
+      mode('chosen', false);
+      show();
+      fit(220);
+      await pause(380);
+    };
+
+    // Handwriting: the strokes drawn in turn at an even pace, a nib at the
+    // pen's point; then a faint eraser scrubs across from the left, and the
+    // ink it meets fades away: its trail, drawn the same way in a mask, is
+    // cut out of the strokes.
+    // The eraser's way: down and up across the word, 22 apart, turning just
+    // inside its top and bottom. A trail a little wider than the eraser
+    // clears the corners between its turns.
+    const RUB = 'M0 16C11 16 11 72 22 72C33 72 33 16 44 16C55 16 55 72 66 72C77 72 77 16 88 16C99 16 99 72 110 72C121 72 121 16 132 16C143 16 143 72 154 72C165 72 165 16 176 16C187 16 187 72 198 72C209 72 209 16 220 16';
+    // The ink fades over FADE ms in RUBS even steps from the moment the
+    // eraser meets it: the trail is laid RUBS times, each a little behind
+    // the one before, the first taking 1/RUBS of the ink, the next
+    // 1/(RUBS - 1) of what is left, and so on, the last all that remains.
+    const RUBS = 8, FADE = 320;
+    const INK = '<svg class="typer__ink" viewBox="2 0 210 80">'
+      + '<mask id="typer-rub" maskUnits="userSpaceOnUse" x="-30" y="-30" width="280" height="140">'
+      + '<rect x="-30" y="-30" width="280" height="140" fill="white"/>'
+      + Array.from({ length: RUBS }, (_, j) => `<path class="typer__rub" pathLength="1" stroke-opacity="${1 / (RUBS - j)}" d="${RUB}"/>`).join('')
+      + '</mask><g mask="url(#typer-rub)">'
+      // One stroke in a hand's order: n (lead-in, leg, arch, leg), up to the
+      // top of the o and round it anticlockwise, out of its top into the t
+      // (up, then down), the e's loop anticlockwise, the s; the t crossed last.
+      + '<path class="typer__stroke" pathLength="1" d="M4 66C8 50 12 36 17 32C19 46 19 64 18 80C19 62 26 36 39 34C50 33 50 50 49 62C48 72 50 80 57 78C63 70 70 44 84 36C88 34 91 36 93 39C89 34 78 34 74 44C70 56 72 76 84 79C96 81 101 66 99 54C98 45 96 41 93 39C97 38 103 38 108 36C112 32 116 20 118 8C116 30 113 56 114 72C115 82 124 82 133 72C142 63 160 58 162 46C163 36 152 33 145 40C136 49 135 70 146 78C156 84 168 76 175 66C180 58 185 46 192 36C198 44 188 52 196 60C204 68 208 78 196 81C188 83 182 80 178 74"/>'
+      + '<path class="typer__stroke" pathLength="1" d="M104 33C112 32 122 30 131 29"/>'
+      + '</g><circle class="typer__nib" r="4.5"/><circle class="typer__eraser" r="23"/></svg>';
+    // step(t) each frame, t the ms since the start, ending on t = ms.
+    const frames = (ms, step) => new Promise(resolve => {
+      const start = performance.now();
+      const frame = now => {
+        const t = Math.min(ms, now - start);
+        step(t);
+        if (t < ms) requestAnimationFrame(frame); else resolve();
+      };
+      requestAnimationFrame(frame);
+    });
+    const ease = k => (1 - Math.cos(Math.PI * Math.min(1, Math.max(0, k)))) / 2;
+    const put = (tip, at) => {
+      tip.style.opacity = at ? 1 : 0;
+      if (at) { tip.setAttribute('cx', at.x); tip.setAttribute('cy', at.y); }
+    };
+    // The paths drawn in turn at an even pace, `tip` at the point.
+    const trace = (paths, tip, ms) => {
+      const lengths = paths.map(p => p.getTotalLength()), total = lengths.reduce((a, b) => a + b);
+      return frames(ms, t => {
+        let left = ease(t / ms) * total, at = null;
+        paths.forEach((p, i) => {
+          const drawn = Math.max(0, Math.min(lengths[i], left));
+          p.style.strokeDashoffset = 1 - drawn / lengths[i];
+          if (left > 0 && left < lengths[i]) at = p.getPointAtLength(drawn);
+          left -= lengths[i];
+        });
+        put(tip, at);
+      });
+    };
+    const write = async () => {
+      mode('pen', true);
+      const sheet = document.createElement('span');
+      sheet.innerHTML = INK;
+      const ink = sheet.firstElementChild;
+      show(ink);
+      fit(300);
+      await pause(320);
+      await trace([...ink.querySelectorAll('.typer__stroke')], ink.querySelector('.typer__nib'), 1300);
+      return ink;
+    };
+    // Each trail runs the eraser's course, later by its share of FADE.
+    const rubOut = async (ink, ms = 1000) => {
+      const trails = [...ink.querySelectorAll('.typer__rub')], eraser = ink.querySelector('.typer__eraser');
+      const length = trails[0].getTotalLength(), lag = FADE / (RUBS - 1);
+      await frames(ms + FADE, t => {
+        trails.forEach((p, j) => { p.style.strokeDashoffset = 1 - ease((t - j * lag) / ms); });
+        put(eraser, t < ms && trails[0].getPointAtLength(ease(t / ms) * length));
+      });
+      show();
+      fit(220);
+      mode('pen', false);
+      await pause(300);
+    };
+
+    (async () => {
+      mode('busy', true);
+      for (;;) {
+        await hold();
+        await backspace();
+        await pause(300);
+        await type('$\\text{books}$', tex, 26);
+        await pause(380);
+        render(el('span', 'typer__math', 'books'));
+        await hold();
+        await cut();
+        await type('`documents`', md);
+        await pause(380);
+        render(code('documents'), pill);
+        await hold();
+        await cut();
+        const ink = await write();
+        await hold();
+        await rubOut(ink);
+        await type('papers');
+      }
+    })().catch(() => {
+      // Reduced motion asked for (or anything unforeseen): the plain headline back.
+      said.remove();
+      typer.removeAttribute('aria-hidden');
+      typer.getAnimations().forEach(a => a.cancel());
+      typer.removeAttribute('style');
+      typer.className = 'typer';
+      typer.replaceChildren(still);
+    });
   }
 
   // Clips: the still until one comes near, so a visit that stops at the top

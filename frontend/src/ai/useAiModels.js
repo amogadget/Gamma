@@ -16,7 +16,7 @@
 // - A share link's visitor reads but never writes.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { API, apiJson } from "../shared/lib/utils";
-import { modelFor as roleModel, withPick } from "./aiModels.js";
+import { modelFor as roleModel, toggledChatModel, withPick } from "./aiModels.js";
 import { createModelsSync } from "./modelsSync.js";
 
 const PULL_MIN_MS = 15000;
@@ -67,10 +67,11 @@ export function useAiModels({ user, shareMode, onError }) {
   const setRole = useCallback((role, id) => sync.write("/ai/models/roles", "PUT", { [role]: id || "" },
     (info) => withPick(info, role, id || "")), [sync]);
 
+  // A chat model added to the list, or taken off (aiModels.js toggledChatModel).
   const toggleFavorite = useCallback((id) => {
-    const on = (latest.current.aiInfo?.favorites || []).includes(id);
+    const { on } = toggledChatModel(latest.current.aiInfo, id);
     return sync.write("/ai/models/roles", "PUT", on ? { favorites_remove: [id] } : { favorites_add: [id] },
-      (info) => ({ ...info, favorites: on ? (info.favorites || []).filter((x) => x !== id) : [...(info.favorites || []), id] }));
+      (info) => ({ ...info, favorites: toggledChatModel(info, id).favorites }));
   }, [sync]);
 
   return useMemo(() => ({

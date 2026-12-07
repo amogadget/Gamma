@@ -1,0 +1,132 @@
+<svg viewBox="0 0 320 200" xmlns="http://www.w3.org/2000/svg" focusable="false" data-len="10.6" data-beats="1.3 4.55 7.15" aria-label="In Reviewing, an edit shows as a suggestion, struck out and tinted, to accept or reject">
+  <!-- Editing, Reviewing and Reading (editor/ReviewMode.jsx,
+       editor/ReviewButtons.jsx; docs/user_guide "Editing, Reviewing and
+       Reading"). A page of notes, its title row with the page's buttons at
+       the right: the mode button, bare like every .pageActionBtn (its glyph,
+       its name in the muted text tone, a chevron), reads Editing. It is pressed
+       and its menu opens under it with the three modes, each its glyph, its
+       name and a line on what it does (MODES: pencil Editing, ticked; text
+       search Reviewing; eye Reading). Reviewing is pressed: the menu closes
+       and the whole button turns accent (.reviewModeBtn.on). A click at the
+       end of some words opens the note's editor, an accent edge down its
+       left (app.css .blockEditorCm.tracked::before): the open editor shows
+       the text as it is (BlockTree.jsx `shown` needs !editing), so
+       Backspace takes the words away and the new ones type in plain. A
+       click on the page's empty foot closes it; the note then draws the
+       suggestion: the old words back, a step quieter and struck through in
+       red (del.mdDiff, its tint drawn as a red frame), the new words after
+       them, tinted green (ins.mdDiff, a green frame), the rest of the line
+       moving on to make room, and at the row's right edge the pill
+       (.reviewBtns: Accept, a green tick, and Reject, a cross). The pointer
+       rests where it clicked, off the edit and the pill.
+       Beats: 1.3 the mode button, 4.55 the edit, 7.15 the click away.
+       The accent is Reviewing (the button, the editor's edge); green and
+       red are the suggestion. -->
+
+  <!-- the page: its title row, then its notes -->
+  <rect class="m-card" x="12" y="12" width="296" height="176" rx="6" />
+  <rect class="m-line" x="24" y="23" width="96" height="6" rx="3" />
+  <path class="m-glyph" d="M290 26h.01M294 26h.01M298 26h.01" />
+  <path class="m-rule" d="M12 44H308" />
+  <rect class="m-line-dim" x="24" y="56" width="220" height="4" rx="2" />
+  <rect class="m-line-dim" x="24" y="64" width="176" height="4" rx="2" />
+  <!-- the note edited: its first words, then the words Backspace takes -->
+  <rect class="m-line-dim" x="24" y="80" width="60" height="4" rx="2" />
+  <g class="m-leave" style="--m-at: 4.95">
+    <rect class="m-line-dim" x="88" y="80" width="18" height="4" rx="2" />
+  </g>
+  <g class="m-leave" style="--m-at: 4.75">
+    <rect class="m-line-dim" x="110" y="80" width="22" height="4" rx="2" />
+  </g>
+  <!-- the new words, typed in plain, then moved on for the old ones -->
+  <g class="m-move" style="--m-at: 7.3; --m-dx: -52; --m-dy: 0">
+    <rect class="m-line-dim m-type" style="--m-at: 5.5; --m-dur: 0.6" x="140" y="80" width="38" height="4" rx="2" />
+  </g>
+  <g class="m-move" style="--m-at: 7.3; --m-dx: -48; --m-dy: 0">
+    <rect class="m-line-dim" x="184" y="80" width="64" height="4" rx="2" />
+  </g>
+  <rect class="m-line-dim" x="24" y="88" width="120" height="4" rx="2" />
+  <rect class="m-line-dim" x="24" y="104" width="200" height="4" rx="2" />
+  <rect class="m-line-dim" x="32" y="112" width="148" height="4" rx="2" />
+  <rect class="m-line-dim" x="24" y="128" width="232" height="4" rx="2" />
+  <rect class="m-line-dim" x="24" y="136" width="96" height="4" rx="2" />
+  <rect class="m-line-dim" x="24" y="152" width="172" height="4" rx="2" />
+  <!-- the open editor's accent edge while the account reviews -->
+  <g class="m-leave" style="--m-at: 7.2">
+    <path class="m-link m-light" style="--m-at: 4.6" d="M18 78V94" />
+  </g>
+  <!-- the note drawn again: the old words back, quieter, struck in red -->
+  <g class="m-light" style="--m-at: 7.75">
+    <g class="m-dim" style="--m-at: 0.3">
+      <rect class="m-line-dim" x="88" y="80" width="18" height="4" rx="2" />
+      <rect class="m-line-dim" x="110" y="80" width="22" height="4" rx="2" />
+    </g>
+  </g>
+  <rect class="m-err m-light" style="--m-at: 7.75" x="85" y="78" width="50" height="8" rx="2" />
+  <path class="m-err m-draw m-quick" pathLength="1" style="--m-at: 7.8" d="M134 82H86" />
+  <!-- the new words, tinted green -->
+  <rect class="m-ok m-light" style="--m-at: 7.95" x="137" y="78" width="44" height="8" rx="2" />
+  <!-- the suggestion's pill at the row's right edge: Accept, Reject -->
+  <g class="m-pulse" style="--m-at: 9.1">
+    <g transform="translate(262 74)">
+      <g class="m-pop" style="--m-at: 8.6">
+        <rect class="m-key" x="0" y="0" width="38" height="16" rx="8" />
+        <path class="m-ok" d="M7 8.5l2.5 2.5 5-5" />
+        <path class="m-glyph" d="M24 5l6 6M30 5l-6 6" />
+      </g>
+    </g>
+  </g>
+
+  <!-- the mode button, bare: Editing, then all of it in the accent -->
+  <g class="m-leave" style="--m-at: 2.78">
+    <rect class="m-well m-light" style="--m-at: 1.1" x="172" y="18" width="108" height="20" rx="4" />
+  </g>
+  <g class="m-leave" style="--m-at: 2.8">
+    <path class="m-glyph" d="M180 33l1-3.5 7-7 2.5 2.5-7 7Z" />
+    <text class="m-label-dim" x="196" y="32">Editing</text>
+    <path class="m-glyph" d="M266 26.5l3 3 3-3" />
+  </g>
+  <g class="m-light" style="--m-at: 3.0">
+    <path class="m-glyph-on" d="M179 23h7M179 27h4M179 31h4M190 30.5a3 3 0 1 0 0.01 0M192.2 32.7l2 2" />
+    <text class="m-label-on" x="196" y="32">Reviewing</text>
+    <path class="m-glyph-on" d="M266 26.5l3 3 3-3" />
+  </g>
+
+  <!-- the mode menu under the button: Editing ticked, Reviewing, Reading -->
+  <g class="m-leave" style="--m-at: 2.78">
+    <g transform="translate(152 42)">
+      <g class="m-pop" style="--m-at: 1.4">
+        <rect class="m-shadow" x="0" y="3" width="148" height="96" rx="6" />
+        <rect class="m-card" x="0" y="0" width="148" height="96" rx="6" />
+        <path class="m-glyph" d="M9 17l1-3.5 7-7 2.5 2.5-7 7Z" />
+        <rect class="m-line-dim" x="26" y="8" width="44" height="4" rx="2" />
+        <rect class="m-line-dim" x="26" y="16" width="96" height="4" rx="2" />
+        <path class="m-glyph" d="M130 12l2.5 2.5 5-5" />
+        <rect class="m-well m-light" style="--m-at: 2.45" x="4" y="32" width="140" height="30" rx="4" />
+        <path class="m-glyph" d="M8 38h7M8 42h4M8 46h4M19 45.5a3 3 0 1 0 0.01 0M21.2 47.7l2 2" />
+        <text class="m-label" x="26" y="46">Reviewing</text>
+        <rect class="m-line-dim" x="26" y="52" width="104" height="4" rx="2" />
+        <path class="m-glyph" d="M7 78s3-5 7-5 7 5 7 5-3 5-7 5-7-5-7-5ZM14 76.2a1.8 1.8 0 1 0 0.01 0" />
+        <rect class="m-line-dim" x="26" y="72" width="44" height="4" rx="2" />
+        <rect class="m-line-dim" x="26" y="80" width="100" height="4" rx="2" />
+      </g>
+    </g>
+  </g>
+
+  <!-- the hand: the mode button, Reviewing, the end of the words, the foot -->
+  <circle class="m-ripple m-press" style="--m-at: 1.3" cx="226" cy="36" r="7" />
+  <circle class="m-ripple m-press" style="--m-at: 2.65" cx="262" cy="90" r="7" />
+  <circle class="m-ripple m-press" style="--m-at: 4.55" cx="132" cy="86" r="7" />
+  <circle class="m-ripple m-press" style="--m-at: 7.15" cx="60" cy="166" r="7" />
+  <g class="m-move" style="--m-at: 6.35; --m-dx: 72; --m-dy: -80">
+    <g class="m-move" style="--m-at: 3.65; --m-dx: 130; --m-dy: 4">
+      <g class="m-move" style="--m-at: 1.95; --m-dx: -36; --m-dy: -54">
+        <g class="m-move" style="--m-at: 0.3; --m-dx: -76; --m-dy: 156">
+          <g transform="translate(58.4 164.4) scale(0.8)">
+            <path class="m-pointer" d="M2 2 L2 20 L7 15.5 L10.5 23 L14 21.5 L10.5 14 L17 14 Z" />
+          </g>
+        </g>
+      </g>
+    </g>
+  </g>
+</svg>

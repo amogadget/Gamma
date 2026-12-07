@@ -41,6 +41,7 @@ install steps, unpacked included, in
    under the paper matching this tab, else under a "Web clips" note page).
    Results arrive as a notification whose click opens the page.
 5. **Already in the library** — ✓ badge; the popup offers *Open in Gamma*
+   (in a Gamma tab already open, below "Opening Gamma")
    and *Add to another folder…* instead of a duplicate save. A save that
    just finished shows the same block, with "Saved to your library" (plus
    the server's note, in amber, when a PDF the page named could not be
@@ -62,7 +63,8 @@ install steps, unpacked included, in
 8. **Options**: saved-server switcher, server URL, sign in / out, default folder (the popup's own
    folder field) + labels, *prefer
    open-access fallback* and *keep a PDF copy* (the app's `oaFallback` /
-   `pdfSaveLocal` prefs, sent as `allow_oa` / `save_copy`), and whether
+   `pdfSaveLocal` prefs, sent as `allow_oa` / `save_copy`), whether
+   *Open in Gamma* uses a Gamma tab already open, and whether
    connected publisher sessions refresh automatically.
 9. **Publisher sessions** — the cookie button in the popup's footer. On a
    supported journal host over HTTPS it offers to send the browser's cookies
@@ -103,19 +105,19 @@ helpers — never re-implement it in the extension.
 |---|---|
 | `manifest.json` | MV3: module service worker, `<all_urls>` content scripts (`ids.js`, `detect.js`, `bridge.js`), popup, options, `save-to-gamma` command. `host_permissions: ["<all_urls>"]` — the same install warning the content script already carries, and it makes cookie-carrying fetches to the (user-configured) server origin and the PDF-from-tab fetch work without runtime permission prompts. `scripting` (no install warning of its own) injects the web clipper when a clip starts |
 | `clip.js`, `lib/Readability.js` | the web clipper, injected into the tab only when a clip starts (`chrome.scripting`; `worker.js` `clipTab`): Mozilla's Readability 0.6.0 (Apache-2.0, `lib/Readability-LICENSE.md`, vendored unchanged) and `globalThis.gammaClip(mode)`, which answers the article or the selection as a clean fragment (below, "Web clips") |
-| `worker.js` | per-tab state in `chrome.storage.session` (`tab:<id>` → `{candidate, hit, preview, auth, saving, error, log, origin, ws, pageLooked}`), badge/icon, `lookup` + `preview` (and `lookupWebPage`, a page naming no paper looked up once the popup opens on it), the save pipeline (a web clip's too: `webClip`, `uploadPictures`) and its log (`log:saves`, the last five), context menus, keyboard command, notifications, the publisher-session status cache + automatic refresh (`publisher:auto`, `publisher:attempts` in session storage), the tabs fetching for the chat (`handoffs`: tab id → request, `handoff:queue`), and the message API (`get-state`, `save`, `clip-selection`, `auth-changed`, `publisher-status`, `open`, and bridge.js's `connector-hello` / `connector-probe` / `connector-tab`) |
+| `worker.js` | per-tab state in `chrome.storage.session` (`tab:<id>` → `{candidate, hit, preview, auth, saving, error, log, origin, ws, pageLooked}`), badge/icon, `lookup` + `preview` (and `lookupWebPage`, a page naming no paper looked up once the popup opens on it), the save pipeline (a web clip's too: `webClip`, `uploadPictures`) and its log (`log:saves`, the last five), context menus, keyboard command, notifications, the publisher-session status cache + automatic refresh (`publisher:auto`, `publisher:attempts` in session storage), the tabs fetching for the chat (`handoffs`: tab id → request, `handoff:queue`), *Open in Gamma* (`openApp`, below "Opening Gamma"), and the message API (`get-state`, `save`, `clip-selection`, `auth-changed`, `publisher-status`, `open`, and bridge.js's `connector-hello` / `connector-probe` / `connector-tab`) |
 | `handoff.js` | the chat-fetch rules: a tab's `/go` address → the request id (`handoffIdFrom`), whether the tab's paper can be the requested one (`sameWork`), which URLs to try in it (`harvestUrls`, a save's list too, with an Atypon reader's file: `readerPdfUrl`), which one to open in the tab when downloads fail (`nextToOpen`, `needsSignIn`, `signInUrl`), whether the tab shows a bot check (`checkPage`), and whether every background turn is taken (`backgroundBusy`, `MAX_BACKGROUND`, `NEEDS_YOU`) — pure, tested in `tests/` |
-| `bridge.js` | content script between the Gamma app and the worker: a `connector-probe` window message gets the worker's verdict on one request (`ok` / `signed-out` / `other-account` / `unreachable`), a `connector-tab` one (`open`, `show`, `close`) the worker's answer (`opened` / `queued` / `shown` / `none` / `closed`), and a `connector-hello` (no request) answers `connector-here` to the Connector's own server's app only — how Gamma knows not to suggest the extension to a browser that has it (`shared/lib/connector.js`, [onboarding.md](onboarding.md)); nothing to a page the worker gives no answer for; a question a second per request and kind |
+| `bridge.js` | content script between the Gamma app and the worker: a `connector-probe` window message gets the worker's verdict on one request (`ok` / `signed-out` / `other-account` / `unreachable`), a `connector-tab` one (`open`, `show`, `close`) the worker's answer (`opened` / `queued` / `shown` / `none` / `closed`), and a `connector-hello` (no request) answers `connector-here` to the Connector's own server's app only — how Gamma knows not to suggest the extension to a browser that has it (`shared/lib/connector.js`, [onboarding.md](onboarding.md)); nothing to a page the worker gives no answer for; a question a second per request and kind. The other way, the worker's `app-open` (*Open in Gamma* in a Gamma tab already open) is posted to the app, whose `app-opened` answers it; no answer within a second is a no |
 | `ids.js` | the identifier rules — a DOI used as a URL path (`gammaDoiFromPath`), a DOI cleaned of what a sentence or a link puts after it (`gammaCleanDoi`), the distinct DOIs a page prints or links to through doi.org (`gammaTextDois`), and the arXiv id (`gammaArxivId`) — one file loaded by the content script and imported by the worker, tested in `tests/` |
 | `pageRecord.js` | the page's own citation record (`gammaPageRecord`): the Highwire `citation_*` tags, Dublin Core and PRISM filling gaps, read as Zotero's Embedded Metadata translator reads them (below, "Detection") — a classic script before `detect.js`, pure, tested in `tests/` |
 | `saveLog.js` | a save's log (below, "The save log"): the header, each timed step, the detection and a download's answer as lines, the last five kept — pure, tested in `tests/` |
 | `detect.js` | content script (`document_idle`): identifier extraction, re-run when a single-page app changes the address or the title (a page's title often lands after its address), reported only when the detection changed; answers `get-detection` / `get-selection` / `fetch-pdf` (downloads a PDF from inside the page and relays it base64, with the answer's status, type and size — publisher bot checks that 403 the worker's fetch accept the page's own same-origin request) |
-| `api.js` | settings (`chrome.storage.sync`: `server, servers, workspaces, defaultFolders, folder, labels, allowOa, saveCopy, autoRefreshSessions, webClip`), `api()` fetch wrapper (`credentials: "include"`, the chosen workspace as `X-Gamma-Workspace`, JSON `detail` → `ApiError{status}`), `login/logout/whoAmI`, the workspace and default folder, and the folder tree (`folderTree`, `namedKid`, `makeFolder`; below) |
+| `api.js` | settings (`chrome.storage.sync`: `server, servers, workspaces, defaultFolders, folder, labels, allowOa, saveCopy, autoRefreshSessions, reuseAppTab, webClip`), `api()` fetch wrapper (`credentials: "include"`, the chosen workspace as `X-Gamma-Workspace`, JSON `detail` → `ApiError{status}`), `login/logout/whoAmI`, the workspace and default folder, and the folder tree (`folderTree`, `namedKid`, `makeFolder`; below) |
 | `publisherSessions.js` | Publisher-host validation and the connection flow (checks the active tab and account, then sends a snapshot to Gamma with the browser's `navigator.userAgent`); the automatic-refresh rule (`shouldAutoRefresh`, `REFRESH_AFTER` / `RETRY_AFTER`) and the status text (`describeSession`) — pure, tested in `tests/` |
 | `popup.html/js/css` | setup (no server) → offline (server unreachable, with Retry) → sign-in → main view; the footer shows a connection dot (green signed in / amber signed out / red unreachable) beside `host · user`, the publisher-session **cookie button** and an options gear (the app's SettingsIcon). The folder and the labels are one control (`chipField`, `ui.js`): the app's `categoryTag` chip input over a ctxMenu of suggestions — typing filters them, arrow keys + Enter pick one, Enter commits what was typed, Backspace in an empty input removes the last chip, and text typed but not committed still counts at Save. Labels take any number (a comma commits one too) and suggest the library's labels holding the text. When there are some, *New label “…”* follows for text no label has, or with nothing typed *New label…*, a name input in place; alone, either would lie over Save, which takes typed text as it is. A new label is a chip like any, which the save makes by its name. The folder holds one, since a clip files into one folder (none is the library root). With nothing typed its menu is the tree (below, "The folder tree"); typed, it suggests every other folder whose path holds the typed names in order, each within one name of the path (`phys/c` finds *Physics / Clocks*), those whose own name the last typed one begins first, and a path no folder has as *New folder “…”*, sent as `folder_path`. **Tab completes** what is being typed (below, "Completing a folder path"). A save remembers its folder (the worker, once it succeeds) but not its labels — each popup prefills only the options-page default labels. `popup.css` reads the app's design tokens and repeats `shared/styles/app.css`'s control recipes (buttons, fields, the switch, the menu surface, the focus ring) — keep those in step when the app's recipes change. The main view between the head and the footer is one `.body` on one vertical rhythm: 12 px between its groups (the workspace row, a notice, the form or the saved page, the progress line or a result, the tab's tools), the form's rows 8 apart and 12 over its button. It shows one of two halves: `#found`, the folder and labels (`#filing`) with the one action under them — *Save to Gamma*, or, under the `#nothing` notice when no paper was detected, *Save as* Article · Selection · Link (`#mode-row`, the app's Segmented) over the folder and labels and the save named after the mode (*Save article*, *Save selection*, *Save link*; below, "Web clips"), since a page with none files like any other — and `#existing`, the page once it is in the library, with *Open in Gamma* over a quiet row of *Add to another folder…* and *Undo this save* 8 px under it (below, "Undo"). *Save the web page instead*, *Clip selected text* and *Copy the save log* (whenever the tab has one) share one row of quiet links at the bottom (`.tools`), 16 px under what is above so the two rows of links don't read as one; the log link copies the tab's last save log. `?tab=<id>` targets a specific tab when opened as a page (tests) |
 | `tokens.css`, `fonts/` | committed copies of the app's `shared/styles/tokens.css` and the Latin subset of Inter, like the desktop shell's ([ui-design.md](ui-design.md#the-desktop-shell-and-the-extension)): `npm run copy-tokens` in `frontend/` refreshes them, and `frontend/tests/themes.test.mjs` fails while a copy differs from its source |
 | `theme.js` | a classic script in the head of both pages, before the stylesheets: the app's pinned theme isn't knowable here, so it sets `data-theme` / `data-scheme` to Light or Dark from `prefers-color-scheme`, live |
-| `options.html/js` | server + host permission, account, saving defaults (the workspace picked from the signed-in account's libraries, the popup's folder field, whose choice is stored as it is made), *Copy recent saves* (the last five save logs) |
+| `options.html/js` | server + host permission, account, saving defaults (the workspace picked from the signed-in account's libraries, the popup's folder field, whose choice is stored as it is made) and whether *Open in Gamma* uses a Gamma tab already open (`reuseAppTab`), *Copy recent saves* (the last five save logs) |
 | `ui.js` | controls shared by the popup and options: the icons (mirroring `Icons.jsx`), ctxMenu rows (`menuRow`, a tree's row too), `placeMenu` (a menu opens under its field, or over it when it would not fit below and there is more room above, cut to the room it has: Chrome sizes a popup to its content, so a menu hanging past the footer would stretch the window), `menuSelect` (the app's MenuSelect over `[{value, label, icon}]`, a value no item carries falling back to the first) with `workspacePicker` (the libraries by name; it empties the folder field as a switch starts) over it, `chipField`, and `folderChipField` (the folder field: a `chipField` over the library's folders, with the tree) |
 | `serverList.js` | shared saved-server rows for options and the popup footer: active checkmark, switch action and remove button, using the existing menu/close-button styles |
 | `assets/icons/` | blue tile (paper detected) and grey tile (nothing) at 16/32/48/128, generated with Pillow |
@@ -137,7 +139,7 @@ helpers — never re-implement it in the extension.
 | `contentType === application/pdf` / `.pdf` URL, `citation_pdf_url`, `<link rel=alternate type=application/pdf>` (a page advertising none has no `pdf_url` — never itself) | `pdf_url` |
 | `citation_title`, JSON-LD headline, `dc.title`, `og:title`, `document.title` | `title` |
 | the distinct DOIs in the first 30 k chars of visible text and in the page's `doi.org` links (only when nothing else matched; `gammaTextDois`, case-insensitive, at most ten) | `kind: "maybe"` with that `doi` when there is exactly one; several are a reference list or a list of publications and name none (`kind: "none"`); the count is `dois_in_text` |
-| `citation_title` with `citation_author` (or `citation_authors`, else `dc.creator`), the date tags, `citation_journal_title` / `citation_conference_title` / `citation_inbook_title`, `citation_volume`, `citation_firstpage`/`lastpage`, `citation_publisher`, `citation_dissertation_institution`, `citation_technical_report_institution`, `citation_isbn` (`pageRecord.js`; none on a PDF tab) | `record`: `{title, authors, year, venue, volume, pages, publisher, isbn, kind}`, the item type by Embedded Metadata's rules (thesis, report, conference paper, chapter, journal article, book, most specific first), "Last, First" names turned around; `null` without a Highwire title and an author, so a blog post's Dublin Core makes none |
+| `citation_title` with `citation_author` (or `citation_authors`, else `dc.creator`), the date tags, `citation_journal_title` / `citation_conference_title` / `citation_inbook_title`, `citation_journal_abbrev`, `citation_volume`, `citation_issue` (else `prism.number`), `citation_firstpage`/`lastpage`, `citation_publisher`, `citation_dissertation_institution`, `citation_technical_report_institution`, `citation_isbn` (`pageRecord.js`; none on a PDF tab) | `record`: `{title, authors, year, date, venue, journal_abbr, volume, issue, pages, publisher, isbn, kind}` (`date` the date tag as the page wrote it, Highwire's `2019/03/14` or `2008/11/3`; the server reads it, `web_page.normalize_date` then `meta_fields.parse_date`, and keeps the month or the day only while it agrees with the year, [citations.md](citations.md#the-record-a-citation-reads)), the item type by Embedded Metadata's rules (thesis, report, conference paper, chapter, journal article, book, most specific first), the names as the tags wrote them (the server joins a "Last, First" one as a name kept in two fields, `routers/metadata.py` `_web_name`, so "Pereira Campos, Jorge Fernando" keeps its split); `null` without a Highwire title and an author, so a blog post's Dublin Core makes none |
 
 `kind` priority: pdf > arxiv > doi > maybe. A "maybe" DOI is the paper the
 page is about, the way Zotero's DOI translator takes a page's one DOI: the
@@ -509,7 +511,10 @@ Server side (`clip.py`, sync `def` — it downloads):
    skips the resolver and goes there directly, with no note: nothing was
    missed. Its note says only that a web clip found nothing to clip. Re-clipping the same URL finds
    that page (`find_web_page`: `web_url` match on attachment-less pages) and
-   only files it / appends the new selection. Only a request with nothing at
+   only files it / appends the new selection. A selection appended into a
+   page the account set to Reading is refused with 423 `page_reading`
+   before anything is written; a re-clip without one still files it
+   ([ai.md](ai.md#reading-a-page)). Only a request with nothing at
    all (no URL, title or selection) is a 400 — and, with `web_fallback:
    false`, one whose PDF can't be had: then no page is made, and the
    extension tries the browser's own download first. With `doc_id` (uploaded bytes)
@@ -580,7 +585,8 @@ Companions:
 page_id?}` — the explicit "clip selection INTO a page" append path (with
 `generate_key_between`; without `page_id` it uses/creates the root page
 flagged `properties.web_clips = 1`), as opposed to `/api/clip`'s "make a page
-of this tab". All session-only, and all in the workspace the request
+of this tab". An existing page the account set to Reading, the Web clips
+page included, answers 423 `page_reading`. All session-only, and all in the workspace the request
 names (`X-Gamma-Workspace`, above), else the account's default
 ([workspaces.md](workspaces.md)).
 
@@ -740,6 +746,26 @@ Without the Connector (or signed in as another account) the user downloads
 the PDF and drops it on the card.
 The desktop app opens the link in the system browser, where a Connector
 signed in to the same server works the same way.
+
+## Opening Gamma
+
+*Open in Gamma* (the popup's, and a save notification's click) goes to a
+Gamma tab already open when there is one, and to a new tab otherwise or when
+the options page's switch (`reuseAppTab`, on by default) is off. The worker
+(`openApp`) takes the Gamma tab used last at the Connector's server: an app
+page, not an `/api/` address such as a handoff's `/go`, not a share view
+(`?share=`), not in a private window, whose session is not the Connector's.
+It hands the tab the link through `bridge.js` (`app-open`). The app
+(`shared/lib/connector.js` `useConnectorOpen`, App's `openFromConnector`)
+opens a link into its workspace in place, as a note's link opens, with Back
+to return. A link naming another workspace, or one not found in this one,
+loads as an address, the way a workspace switch does. A share view, or a tab
+not yet signed in, says nothing. Every yes is answered (`app-opened`) before
+the open starts, so a load cannot unload the page first. Without an answer
+within a second (an app from before this, a tab still loading, a discarded
+tab, which is not asked at all), the worker loads the link in the tab. Then
+the tab comes forward, its window focused. The chat's fetches bring their
+Gamma tab back the same way (`focusGamma`, `bringForward`).
 
 ## Auth and permissions
 
@@ -926,6 +952,15 @@ signed in to the same server works the same way.
   tab comes forward. Tab activity is what is checked — headless Chromium
   does not hide an inactive tab's document, so `visibilityState` says
   nothing there.
+- `node extension/tests/openapp.e2e.mjs` — the same Chromium against a
+  fake Gamma server whose app page answers `app-open` as the app does, or,
+  at `?mute`, doesn't: *Open in Gamma* (sent from the options page as the
+  popup sends it) hands the link to the Gamma tab used last, never to a share view
+  used after it, and adds no tab; the app's tab stays where it is and comes forward. The tab of
+  a silent app loads the link, and with the options page's switch off a new
+  tab opens. The app's half is the browser suite's "the Connector's Open in
+  Gamma" step (`pdf.mjs`): a page and a highlight open in place without a
+  reload, and another workspace's page loads, answered before the load.
 - `frontend/tests/themes.test.mjs` — `tokens.css` and `fonts/` equal their
   sources, and both pages load `theme.js`, then `tokens.css`, then
   `popup.css`.

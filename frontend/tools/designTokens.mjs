@@ -3,7 +3,8 @@
 // ratchet in tests/designTokens.test.mjs.
 //
 //   node tools/designTokens.mjs              # totals per kind and per file
-//   node tools/designTokens.mjs --list z     # every offender of one kind (color, size, radius, shadow, z, duration, easing, family)
+//   node tools/designTokens.mjs --list z     # every offender of one kind (color, size, radius, shadow, z, duration, easing, family, space)
+//   node tools/designTokens.mjs --list space settings/   # … in the files under one path of src/
 //   node tools/designTokens.mjs --baseline   # rewrite tests/design-baseline.json
 //
 // What counts, per declaration, in every .css under src/ except tokens.css:
@@ -22,6 +23,16 @@
 //             out (the default ease). A loop of half a second or more keeps its own
 //   family    a font family that isn't var(--font-sans), var(--font-mono) or
 //             inherit, in font-family or the font shorthand
+//   space     a px or rem length over 2 px anywhere in a spacing value
+//             (inside calc()/min()/max() too, and in a var()'s fallback):
+//             padding, margin, gap and every longhand, logical ones
+//             included; inset, its longhands and top/right/bottom/left;
+//             scroll-padding*, scroll-margin*; and a custom property named
+//             for a space (…pad…, …gap…, …inset…, …indent…, …gutter…,
+//             …rule-at…). 0, auto, %, em, ch, cq*, a calc() of tokens and a
+//             1-2 px hairline or nudge are fine; grid tracks, widths and
+//             heights are measures, not spaces, and @keyframes travel is
+//             motion. The files under settings/ hold none at all (SPACE_ZERO).
 //
 // A justified raw value carries a comment: `ds-allow: why` in a comment on
 // the declaration's line exempts that line, and `ds-allow-start: why` …
@@ -34,16 +45,21 @@ import { fileURLToPath } from "node:url";
 const FRONTEND = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const SRC = path.join(FRONTEND, "src");
 export const BASELINE = path.join(FRONTEND, "tests", "design-baseline.json");
-export const KINDS = ["color", "size", "radius", "shadow", "z", "duration", "easing", "family"];
+export const KINDS = ["color", "size", "radius", "shadow", "z", "duration", "easing", "family", "space"];
+// The stylesheets on the layout grid with no baseline: a raw space in one
+// fails at once, and --baseline never records one (docs/dev/ui-design.md,
+// "Grid and alignment").
+export const SPACE_ZERO = "settings/";
 const TOKENS = path.join("shared", "styles", "tokens.css");
 
+// Every stylesheet under `dir` (src/ by default, or a copy of it), tokens.css aside.
 export function cssFiles(dir = SRC) {
   const out = [];
   (function walk(d) {
     for (const e of fs.readdirSync(d, { withFileTypes: true })) {
       const p = path.join(d, e.name);
       if (e.isDirectory()) walk(p);
-      else if (e.name.endsWith(".css") && path.relative(SRC, p) !== TOKENS) out.push(p);
+      else if (e.name.endsWith(".css") && path.relative(dir, p) !== TOKENS) out.push(p);
     }
   })(dir);
   return out.sort();
@@ -103,9 +119,17 @@ const splitTop = (s) => {
   }
   return parts.concat(cur).map((p) => p.trim()).filter(Boolean);
 };
+// A spacing property, physical or logical, and a custom property named for one.
+const SPACE_PROP = /^(?:(?:padding|margin|scroll-padding|scroll-margin)(?:-(?:top|right|bottom|left|inline|block)(?:-(?:start|end))?)?|(?:grid-)?(?:row-|column-)?gap|inset(?:-(?:inline|block)(?:-(?:start|end))?)?|top|right|bottom|left)$/;
+const SPACE_VAR = /^--[\w-]*(?:pad|gap|inset|indent|gutter|rule-at)/;
+// The px and rem lengths over 2 px in a value, in px (a rem is 16 px, as
+// the ratchet reads it). Only a var()'s reference is dropped, so its
+// fallback still counts.
+export const rawSpaces = (value) => [...value.replace(/var\(\s*--[\w-]+/g, " ").matchAll(/(?<![\w.])-?(\d*\.?\d+)(px|rem)\b/g)]
+  .map(([, n, unit]) => +n * (unit === "rem" ? 16 : 1)).filter((px) => px > 2);
 
 // The kinds of raw value one declaration holds (a kind may count twice).
-export function offences({ prop, value }) {
+export function offences({ prop, value, media = [] }) {
   const hits = [];
   if (!/mask/.test(prop)) for (const _ of value.matchAll(COLOR)) hits.push("color");
   if (prop === "font-size" || prop === "font") {
@@ -144,14 +168,17 @@ export function offences({ prop, value }) {
     const m = value.replace(/\s*!important$/, "").match(/(?:^|\s)(?:[\d.]+(?:px|pt|rem|em|%)|var\(--fs-[\w-]+\)|(?:x{1,2}-)?(?:small|large)|medium|smaller|larger)(?:\s*\/\s*\S+)?\s+(.+)$/);
     if (m && !FAMILY.test(m[1].trim())) hits.push("family");
   }
+  // once per declaration, as size and radius
+  if ((SPACE_PROP.test(prop) || SPACE_VAR.test(prop)) && !media.some((m) => /^@(?:-\w+-)?keyframes\b/.test(m)) && rawSpaces(value).length) hits.push("space");
   return hits;
 }
 
-// { file: { kind: [ "line: prop: value", … ] } } over every stylesheet.
-export function scan(files = cssFiles()) {
+// { file: { kind: [ "line: prop: value", … ] } } over every stylesheet, the
+// files named from `root` (src/, or a copy of it).
+export function scan(files = cssFiles(), root = SRC) {
   const found = {};
   for (const f of files) {
-    const rel = path.relative(SRC, f).split(path.sep).join("/");
+    const rel = path.relative(root, f).split(path.sep).join("/");
     for (const d of declarations(fs.readFileSync(f, "utf8"))) {
       if (d.allowed) continue;
       for (const kind of offences(d)) {
@@ -173,16 +200,28 @@ export function counts(found = scan()) {
 
 export const totals = (c) => Object.fromEntries(KINDS.map((k) => [k, Object.values(c).reduce((n, f) => n + (f[k] || 0), 0)]));
 
+// What the baseline may record: the counts, less any space under SPACE_ZERO.
+export function baselineOf(c) {
+  const out = {};
+  for (const [file, kinds] of Object.entries(c)) {
+    const keep = Object.fromEntries(Object.entries(kinds).filter(([k]) => !(k === "space" && file.startsWith(SPACE_ZERO))));
+    if (Object.keys(keep).length) out[file] = keep;
+  }
+  return out;
+}
+
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const args = process.argv.slice(2);
   const found = scan();
   const c = counts(found);
   if (args[0] === "--baseline") {
-    fs.writeFileSync(BASELINE, JSON.stringify(c, null, 2) + "\n");
-    console.log(`wrote ${path.relative(FRONTEND, BASELINE)}`, totals(c));
+    const b = baselineOf(c);
+    fs.writeFileSync(BASELINE, JSON.stringify(b, null, 2) + "\n");
+    console.log(`wrote ${path.relative(FRONTEND, BASELINE)}`, totals(b));
   } else if (args[0] === "--list") {
-    const kind = args[1];
+    const [, kind, under = ""] = args;
     for (const [file, kinds] of Object.entries(found)) {
+      if (!file.startsWith(under)) continue;
       for (const [k, list] of Object.entries(kinds)) {
         if (!kind || k === kind) for (const x of list) console.log(`${file}:${x}  [${k}]`);
       }

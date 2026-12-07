@@ -23,7 +23,8 @@
 // username for a co-author ("" for one's own). A computer's agent also
 // carries `code` (catalog.code), `version`, `found`, `enabled`, `runs`, and
 // for another computer's `remote: true`, `online` and `since`, and on a
-// page of the work folder that computer keeps `folder` and `paused`. Pure:
+// page of the work folder that computer keeps `folder` and `paused`. Pure
+// but for the signed-in account madeBy reads (`setViewer`):
 // tests/chatAgents.test.mjs.
 import { T, t } from "../shared/i18n/i18n.js";
 import { modelLabel } from "./modelPrefs.js";
@@ -193,19 +194,29 @@ export const agentChoice = (agent) => (agent?.where ? t("{agent} on {computer}",
 // token's id of a connection; "" for none (a person).
 export const agentKind = (id) => (!id ? "" : id === GAMMA ? "gamma" : String(id).startsWith("computer:") ? "computer" : "connection");
 
+// The signed-in account's username, which App sets as its session resolves
+// ("" until then, and in a share link's view): the person an agent acted
+// for is named only when it is someone else.
+let viewer = "";
+export const setViewer = (username) => { viewer = String(username || ""); };
+// Whether `person` (a username) is the viewer: what an agent did for them
+// says no "for {person}".
+export const isViewer = (person) => !!person && person === viewer;
+
 // Who an agent that wrote or made something is, with the person it acted
-// for: "Codex on TIM-PC, for tim", "Gamma AI, for tim", and for a
-// co-author's turn its owner too, "alice's Codex on TIM-PC, for bob". `id`
-// and `name` the agent's, `on` its computer ("" for none, or one no longer
-// known), `person` the account's username, `owner` the agent's owner's
-// where that is another account ("" otherwise). A comment's agent
+// for where that is not the viewer (`setViewer`): to tim, "Codex on
+// TIM-PC" and "Gamma AI" for his own, "Gamma AI, for bob" for bob's, and
+// for a co-author's turn its owner too, "alice's Codex on TIM-PC, for bob".
+// `id` and `name` the agent's, `on` its computer ("" for none, or one no
+// longer known), `person` the account's username, `owner` the agent's
+// owner's where that is another account ("" otherwise). A comment's agent
 // (comments.js) and a block's `properties.agent` (blockModel.js blockAgent)
 // read alike.
 export function madeBy({ id = "", name = "", on = "", person = "", owner = "" }) {
   const named = id === GAMMA ? t("Gamma AI") : name;
   const agent = owner ? t("{owner}'s {agent}", { owner, agent: named }) : named;
   const who = on ? t("{agent} on {computer}", { agent, computer: on }) : agent;
-  return person ? t("{agent}, for {person}", { agent: who, person }) : who;
+  return person && !isViewer(person) ? t("{agent}, for {person}", { agent: who, person }) : who;
 }
 
 // The same of a block an agent made, from its stamp (`properties.agent`,
@@ -213,6 +224,30 @@ export function madeBy({ id = "", name = "", on = "", person = "", owner = "" })
 export const stampLabel = (stamp) => (typeof stamp?.name === "string" && stamp.name ? madeBy({
   id: stamp.id, name: stamp.name, on: stamp.on || "", person: stamp.for || "", owner: stamp.owner || "",
 }) : "");
+
+// Who made a change on a page (chat/noteReview.js `authors`): a person
+// ({person}: their username, "" for an account deleted since) or an agent
+// ({stamp}: its stamp, null for none, which is Gamma AI's). `isYou`: the
+// person is the viewer, whom a change's words call "you" in sentences of
+// their own (editor/ReviewButtons.jsx); `authorLabel` names anyone else, a
+// person by username, an agent as stampLabel does.
+export const isYou = (author) => !!author && "person" in author && isViewer(author.person);
+export const authorLabel = (author) => (author && "person" in author ? author.person || t("Someone")
+  : stampLabel(author?.stamp) || t("Gamma AI"));
+// Names in one phrase: "alice", "alice and Codex", "alice, bob and Codex";
+// `open` leaves the last "and" to the sentence ("alice, Codex" before its
+// "and you").
+const listed = (names, open) => (names.length < 2 ? names[0] || ""
+  : names.length === 2 && !open ? t("{first} and {second}", { first: names[0], second: names[1] })
+    : t("{first}, {rest}", { first: names[0], rest: listed(names.slice(1), open) }));
+// A change's authors as its sentence names them: `you`, whether the viewer
+// is one, and `others`, everyone else's labels, each once, in one phrase
+// that a sentence of the viewer's own ends ("Edited by {agent} and you").
+export function namedAuthors(authors) {
+  const you = (authors || []).some(isYou);
+  const names = [...new Set((authors || []).filter((a) => !isYou(a)).map(authorLabel))];
+  return { you, others: listed(names, you) };
+}
 
 // The same of an agent the server names beside what it did (an Inbox
 // item's `agent`, a thread's `resolved_agent`: {id, kind, name, on?,
@@ -240,7 +275,7 @@ export function commentAgents(agents) {
 // still name, from the workspaces its owner edits with others (`places`, GET
 // /api/local-agents/people: [{server, workspace_id, name, origin, people:
 // [{id, username, role}], error}]): {named: [{key, server, workspace_id,
-// account, username, where}], offered: [{key, place, person, label}]},
+// account, username, where}], offered: [{key, place, person, where}]},
 // `where` the workspace's name ("Lab", "Group on https://nas.example"),
 // a place not read yet named by its server alone.
 export function agentPeople(people, places) {
@@ -255,8 +290,7 @@ export function agentPeople(people, places) {
   const taken = new Set(named.map((p) => p.key));
   const offered = (places || []).flatMap((place) => (place.people || [])
     .filter((person) => !taken.has(key(place.server, place.workspace_id, person.id)))
-    .map((person) => ({ key: key(place.server, place.workspace_id, person.id), place, person,
-      label: t("{person} in {workspace}", { person: person.username, workspace: placeWords(place) }) })));
+    .map((person) => ({ key: key(place.server, place.workspace_id, person.id), place, person, where: placeWords(place) })));
   return { named, offered };
 }
 

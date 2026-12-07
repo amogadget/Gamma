@@ -1,27 +1,31 @@
-// Settings → Account & sync → Zotero (backend gamma/routers/zotero.py,
+// Settings → Workspaces → Zotero (backend gamma/routers/zotero.py,
 // docs/dev/zotero_sync.md): the account's connection to a zotero.org
-// account, which the Zotero links read (Workspaces → Clones and Zotero
-// links → Link a Zotero library…). Connected, the row names the Zotero user and what the key may
-// do, asks Zotero whether the key still works (the libraries it reaches)
-// and offers to connect again, which replaces the key, and Disconnect,
-// which pauses the links. Not connected, it offers the OAuth round trip
-// where the server can broker one (its own Zotero app or Gamma Cloud's):
+// account, which the Zotero links read, at the head of the section that
+// links a library (SettingsMirrors.jsx ZoteroSection). Connected, the row
+// names the Zotero user and what the key may do, asks Zotero whether the
+// key still works (the libraries it reaches) and offers to connect again,
+// which replaces the key, and Disconnect, which pauses the links. Not
+// connected, it says so and offers one Connect: where the server can
+// broker the OAuth round trip (its own Zotero app or Gamma Cloud's) a menu
+// of signing in and an API key, else the key's dialog. Signing in,
 // zotero.org opens in a new tab and the row asks the server every few
 // seconds until the key has arrived there, which works in a browser and in
-// the desktop, iPad and Android shells alike, whose navigation guards send other
-// origins to the system browser. A key made by hand on zotero.org and
+// the desktop, iPad and Android shells alike, whose navigation guards send
+// other origins to the system browser. A key made by hand on zotero.org and
 // pasted always works. Guests keep no keys, so the row is not drawn for
 // them. The link dialog connects with the same pieces (useZoteroAccount,
 // useZoteroSignIn, ZoteroKeyDialog), so connecting there never leaves it.
 import React from "react";
 import { guideEvents } from "../guide/events.js";
-import { Field, PasswordInput, Row, Step, SubDialog } from "./SettingsKit";
+import { FormNotice, PasswordInput, Row } from "./SettingsKit";
+import { DialogButtons, Field, Step, SubDialog } from "./DialogKit";
 import { useSettingsRead } from "./settingsReads.js";
 import { ZOTERO_ACCOUNT, connectZoteroKey, disconnectZotero, startZoteroOAuth, zoteroKeyRefusal,
   zoteroOAuthStatus } from "../transfers/zoteroApi";
 import { composing } from "../shared/lib/hotkeys.js";
-import { BookIcon, ExternalLinkIcon } from "../shared/ui/Icons";
-import { T, t } from "../shared/i18n/i18n.js";
+import { ActionMenu } from "../shared/ui/Menus";
+import { BookIcon, ExternalLinkIcon, KeyIcon } from "../shared/ui/Icons";
+import { T, fmtDate, t } from "../shared/i18n/i18n.js";
 
 const NEW_KEY_URL = "https://www.zotero.org/settings/keys/new";
 const POLL_MS = 2500;
@@ -36,7 +40,7 @@ function accessHint(username, access = {}) {
 }
 
 // GET /api/zotero/account through the dialog's read store, shared by the
-// Account row and the link dialog: {account (null while loading), error,
+// account's row and the link dialog: {account (null while loading), error,
 // set, reload}. `poll` reads it again every so many ms (the dialog, while
 // it waits for a connection made elsewhere).
 export function useZoteroAccount({ poll = 0 } = {}) {
@@ -131,7 +135,7 @@ export function ZoteroAccountRow({ setStatus, confirm }) {
     return () => { live = false; };
   }, [connection]);
 
-  if (!account) return readError ? <p className="settingsPaneHint aiKeysError" role="alert">{readError}</p> : null;
+  if (!account) return readError ? <FormNotice>{readError}</FormNotice> : null;
   if (!account.can_edit) return null;
 
   async function doDisconnect() {
@@ -150,17 +154,30 @@ export function ZoteroAccountRow({ setStatus, confirm }) {
   }
 
   const oauth = Boolean(account.oauth?.available);
-  const since = account.connected_at ? account.connected_at.slice(0, 10) : "";
-  const keyButton = (primary) => <button className={`uiBtn sm${primary ? " primary" : ""}`}
-    onClick={() => { setError(""); setKeyOpen(true); }}>{t("Use an API key…")}</button>;
+  const since = account.connected_at ? fmtDate(account.connected_at, { dateStyle: "medium" }) : "";
+  const openKey = () => { setError(""); setKeyOpen(true); };
+  // One way to connect, said once: where the server can sign in at
+  // zotero.org a menu of that and a key, elsewhere the key's dialog;
+  // primary only to mend a key Zotero no longer takes.
+  const connect = (again, primary) => (oauth ? (
+    <ActionMenu label={again ? T("Connect again") : T("Connect")} disabled={signIn.starting} items={[
+      { icon: ExternalLinkIcon, label: T("Sign in at zotero.org"), title: T("Opens zotero.org in a new tab; this row updates by itself"),
+        onClick: signIn.connect },
+      { icon: KeyIcon, label: T("Use an API key…"), title: T("Paste a key you make at zotero.org"), onClick: openKey },
+    ]} />
+  ) : (
+    <button className={`uiBtn sm${primary ? " primary" : ""}`} onClick={openKey} title={t("Paste a key you make at zotero.org")}>
+      {again ? t("Connect again…") : t("Connect…")}
+    </button>
+  ));
   return <>
-    <Row icon={BookIcon} label={t("Zotero")}
+    <Row icon={BookIcon} label={t("Zotero account")}
       hint={signIn.waiting ? t("Finish signing in on zotero.org; this row updates by itself.")
         : account.connected ? (dead ? t(dead) : accessHint(account.username, account.access))
-        : t("Link a Zotero library to a workspace and keep the two in step")}
+        : t("Not connected")}
       title={account.connected
-        ? `${account.via === "oauth" ? t("Connected {date} by signing in at zotero.org.", { date: since })
-          : t("Connected {date} with the API key {hint}.", { date: since, hint: account.hint || "" })} ${t("Link a library to a workspace in Workspaces › Clones and Zotero links.")}`
+        ? account.via === "oauth" ? t("Connected {date} by signing in at zotero.org.", { date: since })
+          : t("Connected {date} with the API key {hint}.", { date: since, hint: account.hint || "" })
         : t("Connect your zotero.org account by signing in there or with an API key you make there. The key stays on this server.")}>
       <span className="setRowControls">
         {signIn.waiting ? <SignInWaiting waiting={signIn.waiting} onCancel={signIn.cancel} />
@@ -169,16 +186,12 @@ export function ZoteroAccountRow({ setStatus, confirm }) {
               made), which mends a dead key or one without the access a
               library needs. */}
           <span className={`uiTag ${dead ? "warn" : "ok"}`}>{dead ? t("key no longer works") : t("connected")}</span>
-          {oauth ? <button className={`uiBtn sm${dead ? " primary" : ""}`} disabled={signIn.starting} onClick={signIn.connect}>{t("Connect again")}</button> : null}
-          {keyButton(dead && !oauth)}
+          {connect(true, !!dead)}
           <button className="uiBtn sm" onClick={disconnect}>{t("Disconnect")}</button>
-        </> : <>
-          {oauth ? <button className="uiBtn sm primary" disabled={signIn.starting} onClick={signIn.connect}>{t("Connect Zotero")}</button> : null}
-          {keyButton(!oauth)}
-        </>}
+        </> : connect(false, false)}
       </span>
     </Row>
-    {error ? <p className="settingsPaneHint aiKeysError" role="alert">{error}</p> : null}
+    {error ? <FormNotice>{error}</FormNotice> : null}
     {keyOpen ? <ZoteroKeyDialog onClose={() => setKeyOpen(false)} onConnected={connected} /> : null}
   </>;
 }
@@ -219,11 +232,11 @@ export function ZoteroKeyDialog({ onClose, onConnected }) {
             onKeyDown={(event) => { if (event.key === "Enter" && !composing(event)) save(); }} />
         </Field>
       </Step>
-      {error ? <div className="settingsPaneHint aiKeysError" role="alert">{error}</div> : null}
-      <div className="reportModalBtns">
+      {error ? <FormNotice>{error}</FormNotice> : null}
+      <DialogButtons>
         <button className="uiBtn" onClick={onClose}>{t("Cancel")}</button>
         <button className="uiBtn primary" disabled={busy} onClick={save}>{busy ? t("Connecting…") : t("Save")}</button>
-      </div>
+      </DialogButtons>
     </div>
   </SubDialog>;
 }

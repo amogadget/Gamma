@@ -62,7 +62,7 @@ test("every colour token resolves in every theme", () => {
   for (const theme of PINNED) {
     const { values, colors } = resolveTheme(theme, TOKENS);
     for (const name of names) {
-      if (/^--(radius|font|z-|shadow|space|ctl|dur|ease|move|scale|blur|fs|lh)/.test(name)) assert.ok(values[name], `${theme}: ${name}`);
+      if (/^--(radius|font|z-|shadow|space|ctl|dur|ease|move|scale|blur|fs|lh|layout|glyph)/.test(name)) assert.ok(values[name], `${theme}: ${name}`);
       else assert.ok(colors[name], `${theme}: ${name} is ${values[name]}`);
     }
   }
@@ -86,6 +86,21 @@ test("no theme's text contrast gets worse than the baseline", () => {
     }
   }
   assert.deepEqual(worse, [], "contrast fell below the baseline (node tools/themes.mjs shows the table)");
+});
+
+// The hint role (hints, counts, tags and list feet, information at 11-12 px)
+// and the tones as words read AA on every fill they sit on, in every theme
+// (docs/dev/ui-design.md, "Type"): a floor no baseline can lower.
+test("the hint and the tone words read 4.5:1 on every fill they sit on in every theme", () => {
+  const table = contrastTable(TOKENS);
+  const below = [];
+  for (const [theme, row] of Object.entries(table)) {
+    for (const [pair, ratio] of Object.entries(row)) {
+      if (/^(text-hint|warn-text|ok-text|accent-text) \//.test(pair) && ratio < 4.5) below.push(`${theme}: ${pair} is ${ratio}`);
+    }
+  }
+  assert.ok(Object.keys(table.light).filter((p) => /^(text-hint|warn-text|ok-text|accent-text) \//.test(p)).length >= 11, "the pairs are measured");
+  assert.deepEqual(below, []);
 });
 
 test("the desktop shell and the extension carry the same tokens and font as the app", () => {

@@ -5,9 +5,13 @@
 // (tests/barLayout.test.mjs).
 //
 // A bar is a registry, its items in their default order. Each item has an
-// `id` (its key in the preference), `modes` (the choices offered, the first
-// its default), and may carry its own word and tooltip per mode (`labels`,
-// `tips`) where the bar's generic ones would read wrong. The preference is
+// `id` (its key in the preference), `modes` (the choices offered) and
+// `mode` (its default, else the first it offers in BAR_MODES' order), and
+// may carry its own word and tooltip per mode (`labels`, `tips`) where the
+// bar's generic ones would read wrong. A Settings card offers an item's
+// modes and places in the bar's one order (`modesOf`, `placesOf`), never
+// the registry's, so the same choice stands in the same spot from one
+// item to the next whatever each one's default. The preference is
 // { order: [ids], modes: { id: mode }, places: { id: place } }; defineBar
 // gives the codec that reads it back, the edits Settings makes, and where
 // each item goes.
@@ -21,16 +25,25 @@
 //   never gone.
 //
 // An item may also offer `places`, where it stands while the page's place
-// is split into panes (the top bar's, docs/dev/tab_groups.md), the first
-// its default: "top", on the bar, or "pane", at the end of each pane's tab
-// strip, acting on that pane. Only the items offering them have a place in
-// the preference; a bar without panes (the viewer's strip) has none.
+// is split into panes (the top bar's, docs/dev/tab_groups.md), with `place`
+// its default (else the first in BAR_PLACES' order): "top", on the bar, or
+// "pane", at the end of each pane's tab strip, acting on that pane. Only
+// the items offering them have a place in the preference; a bar without
+// panes (the viewer's strip) has none.
+//
+// Settings arranges a bar as tiles in zones (settings/BarConfigurator.jsx:
+// the bar, each pane's strip, the menu its hidden items go to; a phone's
+// More keeps what the bar has no room for): `zoneOf` says where an item
+// is drawn, `accepts` which zones take it, and `drop` is a move into a
+// zone, a mode, a place and a move in one edit.
 import { T } from "../i18n/locales.js";
 
 export const BAR_MODES = ["always", "auto", "hidden"];
 export const BAR_PLACES = ["top", "pane"];
 
 const MODE_LABELS = { always: T("Shown"), hidden: T("Hidden") };
+// What `offered` holds of `all`, in `all`'s order.
+const inOrder = (all, offered = []) => all.filter((v) => offered.includes(v));
 
 // Whether the bar shows an item in `mode`: always; auto while it has
 // something to say or its popover is open; hidden never.
@@ -62,10 +75,13 @@ export function defineBar(items, { tips = {}, placeLabels = {}, placeTips = {} }
   const byId = new Map(items.map((item) => [item.id, item]));
   const item = (id) => byId.get(id) || null;
   const placed = items.filter((x) => x.places?.length);
+  // An item's choices in the bar's order, and its defaults.
+  const modesOf = (x) => inOrder(BAR_MODES, x.modes);
+  const placesOf = (x) => (x.places?.length ? inOrder(BAR_PLACES, x.places) : null);
   const DEFAULT = Object.freeze({
     order: Object.freeze(items.map((x) => x.id)),
-    modes: Object.freeze(Object.fromEntries(items.map((x) => [x.id, x.modes[0]]))),
-    places: Object.freeze(Object.fromEntries(placed.map((x) => [x.id, x.places[0]]))),
+    modes: Object.freeze(Object.fromEntries(items.map((x) => [x.id, x.mode || modesOf(x)[0]]))),
+    places: Object.freeze(Object.fromEntries(placed.map((x) => [x.id, x.place || placesOf(x)[0]]))),
   });
 
   // The preference as stored, back to a whole layout: an unknown id is
@@ -82,9 +98,9 @@ export function defineBar(items, { tips = {}, placeLabels = {}, placeTips = {} }
       order.splice(i ? order.indexOf(items[i - 1].id) + 1 : 0, 0, x.id);
     });
     const stored = value.modes && typeof value.modes === "object" ? value.modes : {};
-    const modes = Object.fromEntries(items.map((x) => [x.id, x.modes.includes(stored[x.id]) ? stored[x.id] : x.modes[0]]));
+    const modes = Object.fromEntries(items.map((x) => [x.id, x.modes.includes(stored[x.id]) ? stored[x.id] : DEFAULT.modes[x.id]]));
     const at = value.places && typeof value.places === "object" ? value.places : {};
-    const places = Object.fromEntries(placed.map((x) => [x.id, x.places.includes(at[x.id]) ? at[x.id] : x.places[0]]));
+    const places = Object.fromEntries(placed.map((x) => [x.id, x.places.includes(at[x.id]) ? at[x.id] : DEFAULT.places[x.id]]));
     return { order, modes, places };
   }
   const read = (value) => normalize(value) || DEFAULT;
@@ -137,14 +153,76 @@ export function defineBar(items, { tips = {}, placeLabels = {}, placeTips = {} }
     });
   }
 
-  // A mode's word and tooltip in an item's Settings row (untranslated: the
-  // row's Segmented translates them).
+  // The zone of Settings' tiles (settings/BarConfigurator.jsx) an item is
+  // drawn in: "menu" (the tray) while it is hidden; in the phone's preview
+  // "more" for one shown that the phone's bar has no room for (a row of
+  // More whatever its mode, drawn muted in its tray); "pane" in the
+  // side-by-side preview (`split`) when its place is the panes; else "bar".
+  // An auto item is drawn on its bar, where it shows whenever it has
+  // something to say. Null for an id the bar lacks.
+  function zoneOf(value, id, { split = false, phone = false } = {}) {
+    const x = byId.get(id);
+    if (!x) return null;
+    const { modes, places } = read(value);
+    if (modes[id] === "hidden") return "menu";
+    if (phone && x.phone === false) return "more";
+    return split && !phone && places[id] === "pane" ? "pane" : "bar";
+  }
+
+  // Whether a zone of Settings' tiles takes `id`: the menu an item that can
+  // be hidden, the panes (side by side alone) one offering that place, a
+  // phone's bar any but one it has no room for, and a phone's "more" only
+  // those.
+  function accepts(id, zone, { split = false, phone = false } = {}) {
+    const x = byId.get(id);
+    if (!x) return false;
+    if (zone === "menu") return x.modes.includes("hidden");
+    if (zone === "pane") return split && !phone && !!x.places?.includes("pane");
+    const roomless = phone && x.phone === false;
+    if (zone === "more") return roomless;
+    return zone === "bar" && !roomless;
+  }
+
+  // A drop in Settings' tiles: `id` into `zone` at the slot `to` among the
+  // zone's items as they were drawn (the item counted among them when it
+  // stood in that zone already, else not), the others keeping their places.
+  // Into the menu it is hidden; out of it, it takes its default mode where
+  // that shows (the sync pill's "Synced pages"), else its first that does,
+  // on a phone's bar or in what its More keeps alike; on the bar or the
+  // panes of the side-by-side preview an item offering places takes that
+  // place. A zone that does not take the item (`accepts`) leaves the
+  // layout as it is. `isVisible` is move's: the items Settings draws
+  // (the Inbox only for an account that has one).
+  function drop(value, id, zone, to, { split = false, phone = false, isVisible = () => true } = {}) {
+    const layout = read(value);
+    const where = { split, phone };
+    if (!accepts(id, zone, where)) return layout;
+    const x = byId.get(id);
+    const from = zoneOf(layout, id, where);
+    let next = layout;
+    if (zone === "menu") {
+      if (from !== "menu") next = setMode(next, id, "hidden");
+    } else {
+      const back = DEFAULT.modes[id] !== "hidden" ? DEFAULT.modes[id] : modesOf(x).find((m) => m !== "hidden");
+      if (next.modes[id] === "hidden") next = setMode(next, id, back);
+      if (split && x.places) next = setPlace(next, id, zone === "pane" ? "pane" : "top");
+    }
+    const inZone = (y) => isVisible(y) && zoneOf(next, y.id, where) === zone;
+    if (from === zone) return move(next, id, to, inZone);
+    const shown = next.order.filter((y) => inZone(byId.get(y)));
+    const others = shown.filter((y) => y !== id);
+    return move(next, id, to >= others.length ? shown.length : shown.indexOf(others[to]), inZone);
+  }
+
+  // A mode's word and tooltip in an item's Settings card (untranslated:
+  // the card's Segmented translates them).
   const modeLabel = (x, mode) => x.labels?.[mode] || MODE_LABELS[mode] || mode;
   const modeTip = (x, mode) => x.tips?.[mode] || tips[mode] || "";
   const placeLabel = (where) => placeLabels[where] || where;
   const placeTip = (where) => placeTips[where] || "";
 
   return Object.freeze({
-    items, item, DEFAULT, normalize, read, isDefault, setMode, setPlace, move, place, modeLabel, modeTip, placeLabel, placeTip,
+    items, item, DEFAULT, normalize, read, isDefault, setMode, setPlace, move, place, zoneOf, accepts, drop,
+    modesOf, placesOf, modeLabel, modeTip, placeLabel, placeTip,
   });
 }

@@ -91,7 +91,7 @@ def channel() -> str:
     release's APK update), ``desktop`` (the desktop app's own updater),
     ``store`` (the Microsoft Store), ``mas`` (the Mac App Store), ``docker``
     (a stamped image, which its admin pulls) or ``checkout`` (run by hand).
-    Settings → Server's Updates row and the standby page word their advice
+    Settings → Server's Latest version row and the standby page word their advice
     by it (frontend shared/lib/updates.js)."""
     if UPDATES == "app":
         return "android" if system() == "Android" else "ipad"
@@ -168,10 +168,12 @@ def check(refresh: bool = False) -> dict:
     branch), ``update`` (``{kind: release|build, version, url}``, the one to
     move to, or None) and ``update_available``, None when this build carries
     no version or nothing could be asked. A newer release wins over the
-    branch: once a new tag exists, the branch's count no longer applies."""
+    branch: once a new tag exists, the branch's count no longer applies.
+    ``update_check`` False: GAMMA_UPDATE_CHECK is off, so nothing is asked
+    and Settings → Server has no Latest version row."""
     if not UPDATE_CHECK:
         return {"latest": None, "latest_build": None, "update": None, "update_available": None,
-                "latest_error": "the update check is switched off (GAMMA_UPDATE_CHECK)"}
+                "latest_error": "", "update_check": False}
     release, release_error = _cached("release", _fetch_latest, refresh)
     build, build_error = _cached("build", _fetch_build, refresh)
     mine = parse_version(VERSION)
@@ -184,7 +186,7 @@ def check(refresh: bool = False) -> dict:
     answered = bool(mine and (theirs or build))
     return {"latest": release, "latest_build": build, "update": update,
             "update_available": bool(update) if answered else None,
-            "latest_error": " · ".join(e for e in (release_error, build_error) if e)}
+            "latest_error": " · ".join(e for e in (release_error, build_error) if e), "update_check": True}
 
 
 def server_info(refresh: bool = False) -> dict:

@@ -48,7 +48,7 @@ export async function penScenarios({ server, browser, alice, makePdf, step, unti
     assertEq(await selected(), "beta gamma");
     await page.locator(".plainTip").waitFor();
     assertEq(await page.locator(ink).count(), 0, "no ink");
-    assertEq(await page.locator(".pdfViewer").evaluate((el) => el.dataset.penSelect), undefined, "the page answers hit tests again");
+    assertEq(await page.locator(".pdfViewer").evaluate((el) => el.dataset.textDrag), undefined, "the page answers hit tests again");
     assertNoProblems(page);
   });
 

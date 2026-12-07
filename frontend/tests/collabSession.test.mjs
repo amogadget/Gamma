@@ -19,7 +19,8 @@ const settle = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(
 // A session over fakes; `api(path, init)` answers the HTTP calls. Timers
 // never fire on their own: h.fire() runs whatever is armed.
 function setup(t, api, { canWrite = true, connect = true } = {}) {
-  const h = { calls: [], remote: [], reloads: [], status: [], notices: [], keepalive: [], sockets: [], timers: new Map(), peers: [], me: null, comments: [], inbox: 0, vault: 0, computer: 0, ocr: [] };
+  const h = { calls: [], remote: [], reloads: [], status: [], notices: [], keepalive: [], sockets: [], timers: new Map(), peers: [], me: null, comments: [], inbox: 0, vault: 0, computer: 0, ocr: [], aiChanges: [],
+    changes: [], reading: [], reviewMode: 0 };
   let timerId = 0;
   const options = {
     pageId: "page-a", canWrite,
@@ -31,6 +32,8 @@ function setup(t, api, { canWrite = true, connect = true } = {}) {
     onVault: () => { h.vault += 1; },
     onComputer: () => { h.computer += 1; },
     onOcr: (msg) => h.ocr.push(msg),
+    // (with how many remote ops had landed: a batch's rows come before its ops)
+    onChanges: (page, changes) => h.changes.push([page, changes, h.remote.length]),
   };
   h.session = createCollabSession({
     clientId: ME,
@@ -48,6 +51,9 @@ function setup(t, api, { canWrite = true, connect = true } = {}) {
     onPeers: (p) => { h.peers = p; },
     onMe: (m) => { h.me = m; },
     onInbox: () => { h.inbox += 1; },
+    onAiChanges: (pageId) => h.aiChanges.push(pageId),
+    onReading: (msg) => h.reading.push(msg),
+    onReviewMode: () => { h.reviewMode += 1; },
     timers: { set: (fn, ms) => { h.timers.set(++timerId, { fn, ms }); return timerId; }, clear: (id) => h.timers.delete(id) },
   });
   h.options = options;
@@ -796,6 +802,23 @@ test("a computer's nudge is the account's, on any page, and every hello reads th
   assert.equal(h.vault, 2, "a vault's nudge is not one");
 });
 
+test("an agent change's nudge is the account's, on any page, and every hello asks for the page's again", async (t) => {
+  const h = setup(t, async () => ({ seq: 0, batches: [] }));
+  h.message({ t: "hello", client: ME, seq: 0, peers: [] });
+  assert.deepEqual(h.aiChanges, ["page-a"], "the join asks: the page's read may have gone before it");
+  h.message({ t: "ai_changes", ws: "w", page_id: "page-x" });
+  assert.deepEqual(h.aiChanges, ["page-a", "page-x"], "passed on, whichever page it names");
+  h.socket().onclose({});
+  h.fire(); // the reconnect
+  h.message({ t: "hello", client: ME, seq: 0, peers: [] });
+  assert.equal(h.aiChanges.at(-1), "page-a", "the rejoin asks again: a nudge may have come while the socket was away");
+  h.load("page-b", [block("p")]); // navigated away while the socket is still the old page's
+  h.message({ t: "ai_changes", ws: "w", page_id: "page-b" });
+  assert.equal(h.aiChanges.at(-1), "page-b", "kept: the nudge is the account's");
+  h.message({ t: "hello", client: ME, seq: 0, peers: [] });
+  assert.equal(h.aiChanges.length, 4, "the old page's rejoin asks nothing for the page open now");
+});
+
 test("a recognition's nudge names its file, on any page; a hello after a dropped socket asks for the PDF on screen, the page's first does not", async (t) => {
   const h = setup(t, async () => ({ seq: 0, batches: [] }));
   h.message({ t: "hello", client: ME, seq: 0, peers: [] });
@@ -817,4 +840,173 @@ test("a recognition's nudge names its file, on any page; a hello after a dropped
   h.session.connect("page-b");
   h.message({ t: "hello", client: ME, seq: 0, peers: [] });
   assert.equal(h.ocr.length, 4, "another page's first hello: its load read its PDF's");
+});
+
+test("the journal's rows a batch carries are handed on before its ops, from its ack or its fan-out, once each, in the batches' order", async (t) => {
+  const log = deferred();
+  const mine = { rows: [{ id: "c1", block_id: "a" }], dropped: [], closed: {} };
+  const h = setup(t, (url) => (url.includes("?since=") ? log.promise
+    : Promise.resolve({ ...batch(1, [{ op: "set", id: "a", content: "mine" }], ME), changes: mine })));
+  h.edit([block("a", "mine"), block("b")]);
+  await h.session.flush();
+  assert.deepEqual(h.changes, [["page-a", mine, 0]], "the ack's");
+  h.ops({ ...batch(1, [{ op: "set", id: "a", content: "mine" }], ME), changes: mine });
+  assert.equal(h.changes.length, 1, "our fan-out after the ack: handed on already");
+  const theirs = { rows: [{ id: "c2", block_id: "b" }], dropped: [], closed: {} };
+  h.ops({ ...batch(2, [{ op: "set", id: "b", content: "theirs" }]), changes: theirs });
+  assert.deepEqual([h.changes[1], h.remote.length], [["page-a", theirs, 0], 1], "someone else's: its rows, then its text");
+  // a batch that comes before the one it follows waits for it, its rows too
+  const third = { rows: [], dropped: ["c2"], closed: {} }, fourth = { rows: [], dropped: [], closed: { c1: "kept" } };
+  h.ops({ ...batch(4, [{ op: "set", id: "b", content: "four" }]), changes: fourth });
+  assert.equal(h.changes.length, 2);
+  h.ops({ ...batch(3, [{ op: "set", id: "b", content: "three" }]), changes: third });
+  assert.deepEqual(h.changes.slice(2).map(([, c]) => c), [third, fourth]);
+  // a copy that carries no rows (the log's) keeps those the first one brought
+  const sixth = { rows: [{ id: "c6", block_id: "a" }], dropped: [], closed: {} };
+  h.ops({ ...batch(6, [{ op: "set", id: "a", content: "six" }]), changes: sixth });
+  h.ops(batch(6, [{ op: "set", id: "a", content: "six" }]));
+  h.ops(batch(5, [{ op: "set", id: "a", content: "five" }]));
+  assert.deepEqual([h.changes.length, h.changes.at(-1)[1]], [5, sixth]);
+  assert.equal(h.tree[0].content, "six");
+});
+
+test("an ack whose batch a copy of it without rows came before reads the page's suggestions again; one whose fan-out brought its rows hands nothing on again", async (t) => {
+  let ack = deferred();
+  const rows = (id) => ({ rows: [{ id, page_id: "page-a", block_id: "a" }], dropped: [], closed: {} });
+  const first = batch(1, [{ op: "set", id: "a", content: "mine" }], ME);
+  const second = batch(2, [{ op: "set", id: "a", content: "mine, more" }], ME), theirs = batch(3, [{ op: "set", id: "b", content: "theirs" }]);
+  const h = setup(t, (url) => (url.includes("?since=") ? Promise.resolve({ seq: 3, batches: [second, theirs] }) : ack.promise));
+  h.message({ t: "hello", client: ME, seq: 0, peers: [] });
+  const asked = h.aiChanges.length;
+  h.edit([block("a", "mine"), block("b")]);
+  let saving = h.session.flush();
+  h.ops({ ...first, changes: rows("c1") }); // our fan-out, ahead of the ack
+  ack.resolve({ ...first, changes: rows("c1") });
+  await saving;
+  assert.deepEqual([h.changes.length, h.aiChanges.length], [1, asked], "handed on once, from the fan-out; nothing read again");
+  ack = deferred();
+  h.edit([block("a", "mine, more"), block("b")]);
+  saving = h.session.flush();
+  h.ops(theirs); // a gap: the catch-up reads the log, which holds our batch without its rows
+  await settle();
+  ack.resolve({ ...second, changes: rows("c1") });
+  await saving;
+  assert.equal(h.changes.length, 1, "rows older than the log the page applied are not merged");
+  assert.deepEqual(h.aiChanges.slice(asked), ["page-a"], "the page's suggestions are read again instead");
+});
+
+test("the blocks with this tab's text on its way are told as they come and go", async (t) => {
+  const ack = deferred();
+  const h = setup(t, () => ack.promise);
+  let told = 0;
+  const stop = h.session.textPending.subscribe(() => { told += 1; });
+  h.edit([block("a", "mine"), block("b")]);
+  assert.deepEqual([h.session.textPending.has("a"), h.session.textPending.has("b"), told], [true, false, 1]);
+  h.edit([block("a", "mine, more"), block("b")]);
+  assert.equal(told, 1, "more text for a block whose text is on its way already: nothing new");
+  const saving = h.session.flush();
+  ack.resolve(batch(1, [{ op: "set", id: "a", content: "mine, more" }], ME));
+  await saving;
+  assert.deepEqual([h.session.textPending.has("a"), told], [false, 2], "answered: its suggestion's drawing need wait no more");
+  stop();
+});
+
+test("a batch refused because the page is set to Reading is dropped, said so, the page refetched, and not retried", async (t) => {
+  const h = setup(t, async () => {
+    const e = new Error("You set this page to Reading.");
+    e.status = 423; e.data = { detail: e.message, error: "page_reading", page_id: "page-a" };
+    throw e;
+  });
+  h.edit([block("a", "mine"), block("b")]);
+  await h.session.flush();
+  assert.deepEqual(h.notices.map(([kind]) => kind), ["rejected"]);
+  assert.match(h.notices[0][1], /Reading/, "the notice says why: the page's Reading");
+  assert.deepEqual(h.status, [h.notices[0][1]], "and the status line with it");
+  assert.deepEqual(h.reloads, ["page-a"], "the page as the server holds it");
+  assert.equal(h.session.hasPending(), false);
+  assert.equal(h.timers.size, 0, "no retry is armed");
+});
+
+// The session over a server that refuses a batch as too large to keep as a
+// suggestion (`untrackable`) as gamma/change_tracking.py does: `refuse(ops,
+// n)` names, in the n-th batch, the first op of the suggestion that would
+// be too large ({index}), or nothing, and the server takes the batch.
+function untrackable(t, refuse) {
+  const bodies = [];
+  let seq = 0;
+  const h = setup(t, async (url, init) => {
+    const body = JSON.parse(init.body);
+    bodies.push(body.ops);
+    const named = refuse(body.ops, bodies.length);
+    if (named) throw Object.assign(new Error("Too large"), { status: 403, data: { detail: "Too large", conflict: "untrackable", ...named } });
+    return batch(++seq, body.ops, ME);
+  });
+  return { h, bodies };
+}
+const sent = (ops) => ops.map((op) => [op.op, op.id]).sort();
+// What the person is told: the change is refused, and the way to make it (Editing).
+const toldToEdit = (h) => {
+  assert.deepEqual(h.notices.map(([kind]) => kind), ["rejected"], "one refusal, never silently");
+  assert.match(h.notices[0][1], /Editing/);
+};
+
+test("a deletion too large to keep as a suggestion is dropped alone: the rest goes, the note comes back, and the person is told how to make it", async (t) => {
+  const { h, bodies } = untrackable(t, (ops, n) => (n === 1 ? { index: ops.findIndex((op) => op.op === "delete") } : null));
+  h.edit([block("a", "a changed")]);
+  await h.session.flush();
+  assert.deepEqual(sent(bodies[0]), [["delete", "b"], ["set", "a"]]);
+  assert.deepEqual(sent(bodies[1]), [["set", "a"]]);
+  toldToEdit(h);
+  assert.deepEqual(h.reloads, ["page-a"], "refetched: the note is still there");
+  assert.equal(h.session.hasPending(), false);
+});
+
+// A server for which a paste `p` is too large to keep: the batch that makes
+// it is refused at its top; one that would add to it after an earlier batch
+// made it (a block under p, or under what was pasted with it: on the server
+// a suggestion of its own, as large) is refused at its first such op.
+const PASTE = new Set(["p", "q", "r", "s"]);
+const pasteRefused = (from) => (ops, n) => {
+  const index = n >= from ? ops.findIndex((op) => op.op === "insert" && (op.id === "p" || PASTE.has(op.parent))) : -1;
+  return index >= 0 ? { index } : null;
+};
+
+test("a paste too large to keep as a suggestion goes whole, what was to go under it with it, in one round; the other edits go on", async (t) => {
+  const { h, bodies } = untrackable(t, pasteRefused(1));
+  h.edit([block("a", "a changed"), { ...block("b"), position: "a1" },
+    { ...block("p", "pasted"), position: "a2", children: [{ ...block("q", "under it"), children: [block("s", "deeper")] }] }]);
+  await h.session.flush();
+  assert.deepEqual(sent(bodies[0]), [["insert", "p"], ["insert", "q"], ["insert", "s"], ["set", "a"]]);
+  assert.deepEqual(bodies.slice(1).map(sent), [[["set", "a"]]], "the rest goes once, and nothing of the paste with it");
+  toldToEdit(h);
+  assert.deepEqual(h.reloads, ["page-a"]);
+});
+
+test("a paste that grows past what a suggestion keeps across batches goes whole from the batch in one round; what an earlier batch made of it stays", async (t) => {
+  const { h, bodies } = untrackable(t, pasteRefused(2));
+  const a = block("a"), b = { ...block("b"), position: "a1" };
+  h.edit([a, b, { ...block("p", "pasted"), position: "a2", children: [block("q", "under it")] }]);
+  await h.session.flush(); // p and q: taken
+  h.edit([block("a", "a changed"), b, { ...block("p", "pasted"), position: "a2",
+    children: [{ ...block("q", "under it"), children: [block("s", "deeper")] }, { ...block("r", "more"), position: "a1" }] }]);
+  await h.session.flush();
+  assert.deepEqual(sent(bodies[1]), [["insert", "r"], ["insert", "s"], ["set", "a"]]);
+  assert.deepEqual(bodies.slice(2).map(sent), [[["set", "a"]]], "refused once: neither r nor s comes back to be refused again");
+  toldToEdit(h);
+  assert.equal(h.session.hasPending(), false);
+});
+
+test("a page's Reading and the review mode's nudges are the account's, on any page; a rejoin asks for the mode again", async (t) => {
+  const h = setup(t, async () => ({ seq: 0, batches: [] }));
+  h.message({ t: "hello", client: ME, seq: 0, peers: [] });
+  assert.equal(h.reviewMode, 0, "the first join: the page's header has read it");
+  h.socket().onclose({});
+  h.fire(); // the reconnect
+  h.message({ t: "hello", client: ME, seq: 0, peers: [] });
+  assert.equal(h.reviewMode, 1, "a switch may have come while the socket was away");
+  h.load("page-b", [block("p")]); // navigated away while the socket is still the old page's
+  const reading = { t: "reading", ws: "w", page_id: "page-x", on: true };
+  h.message(reading);
+  h.message({ t: "review_mode" });
+  assert.deepEqual([h.reading, h.reviewMode], [[reading], 2], "passed on, whichever page carries them");
 });

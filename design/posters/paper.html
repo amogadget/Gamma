@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en" data-landscape>
+<head>
+<meta charset="utf-8">
+<title>Gamma PDF poster: Paper</title>
+<link rel="stylesheet" href="poster.css">
+<style>
+  /* Paper: the promise, its word highlighted, over the app itself. Portrait:
+     the headline, the app and the sign-off down one column, the app running
+     off the right edge, equal space above and below it. */
+  .a-head { font-size: calc(var(--u) * 12.6); }
+  .a-shot { margin: auto calc(var(--pad) * -1) auto 0; }
+  .a-shot img {
+    width: 100%;
+    height: auto;
+    border-radius: calc(var(--u) * 1.4) 0 0 calc(var(--u) * 1.4);
+    box-shadow: 0 0 0 calc(var(--u) * 0.12) var(--line), 0 calc(var(--u) * 2) calc(var(--u) * 6) calc(var(--u) * -2) var(--shadow);
+  }
+
+  /* Landscape: two blocks on one row, the headline's three lines and the app
+     the same height (12.4 units: 2.93 lines of type against the app's width
+     over 1.6), centred on each other; the sign-off under both. */
+  [data-orientation="landscape"] .poster {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto;
+    align-items: center;
+    column-gap: calc(var(--u) * 7);
+  }
+  [data-orientation="landscape"] .a-head { font-size: calc(var(--u) * 12.4); }
+  [data-orientation="landscape"] .a-shot { margin: 0 calc(var(--pad) * -1) 0 0; }
+  [data-orientation="landscape"] .sign { grid-column: 1 / -1; }
+</style>
+</head>
+<body>
+<main class="poster">
+  <h1 class="head a-head">Read <span class="hl">papers.</span><br>Keep what<br>you learn.</h1>
+  <figure class="a-shot"><img src="../../docs/assets/screenshots/hero-app.webp" width="2880" height="1800" alt="Gamma with a paper open: a highlighted sentence and its note beside the page, and an AI chat answering what the paper's key idea is"></figure>
+  <footer class="sign">
+    <div>
+      <svg class="logo" viewBox="-8 -8 680 112" role="img" aria-label="Gamma PDF"><image href="../brand/marks/favicon.svg" width="96" height="96"/><text x="122" y="83" font-size="100" font-weight="700" letter-spacing="-2.7">Gamma<tspan font-weight="400" dx="23">PDF</tspan></text></svg>
+      <p class="sign__line">AI-native knowledge base<br>Free and open source</p>
+    </div>
+    <p class="sign__url">gammapdf.com</p>
+    <div class="qr"><img src="qr-gammapdf.svg" width="25" height="25" alt="QR code for gammapdf.com"></div>
+  </footer>
+</main>
+</body>
+</html>

@@ -1,0 +1,214 @@
+<svg viewBox="0 0 320 200" xmlns="http://www.w3.org/2000/svg" focusable="false" data-len="10.25" data-beats="1.05 2.4 5.44 6.93 7.88 9.35" aria-label="Record while you write; on Play your strokes fade and come back as the sound reaches them">
+  <!-- Record and replay (docs/dev/recording.md). The pen's tools are open,
+       its first pen armed (the pen stays lit in the column: App.jsx
+       viewerTool.ink is modeActive while the tools are open). The
+       microphone in the viewer's tool column, after the pen (App.jsx
+       viewerTool.record), is pressed and turns on; the recording pill comes
+       up at the foot of the viewer (RecordingPill: the red dot, the time,
+       the input level, Pause, Bookmark, Stop) and a recording block lands
+       at the end of the notes at once: its mic marker, its title, and its
+       card saying it is recording (RecordingCard live). Two things are
+       written meanwhile, a word and then a ring round a phrase; each
+       carries its moment. Stop on the pill: the pill goes, the microphone
+       turns off, the card shows Play (round, recording.css .recPlay) and
+       its length; its menu button shows only while the card is hovered
+       (.recMenuBtn). Play: the card's button turns on (.modeActive, the
+       accent glyph on the active background) and to Pause, the player docks at the foot of the
+       viewer (PlayerBar: play, back and forward 10 s, the time, the
+       scrubber with a mark where each writing starts, Previous and Next
+       writing, the mode, Done; the length, speed and Follow left out for
+       room), the writing not yet reached fades (Spotlight, the default
+       mode, ContrastIcon), and as the playing passes the first mark the
+       word is written again as it was written (ink.js inkUntil). The
+       played part comes to rest between the marks: the word back, the ring
+       still faded. The pointer steps aside into the empty foot of Notes.
+       Beats: 1.05 the microphone, 2.4 the writing, 5.44 Stop, 6.93
+       Play, 7.88 the writing faded, 9.35 the word back. The accent is
+       what is on: the armed pen, the microphone, the card playing and the
+       part played; the red is the recording. -->
+
+  <!-- the viewer: the well, the page, the tool column with the pen on -->
+  <rect class="m-well" x="12" y="12" width="188" height="176" rx="6" />
+  <path class="m-card" d="M42 188V22a2 2 0 0 1 2-2H190a2 2 0 0 1 2 2V188" />
+  <rect class="m-line" x="54" y="44" width="72" height="6" rx="3" />
+  <rect class="m-line-dim" x="54" y="54" width="48" height="4" rx="2" />
+  <rect class="m-line-dim" x="54" y="66" width="126" height="4" rx="2" />
+  <rect class="m-line-dim" x="54" y="74" width="118" height="4" rx="2" />
+  <rect class="m-line-dim" x="54" y="82" width="126" height="4" rx="2" />
+  <rect class="m-line-dim" x="54" y="90" width="70" height="4" rx="2" />
+  <rect class="m-line-dim" x="54" y="102" width="126" height="4" rx="2" />
+  <rect class="m-line-dim" x="54" y="110" width="118" height="4" rx="2" />
+  <rect class="m-line-dim" x="54" y="118" width="126" height="4" rx="2" />
+  <rect class="m-line-dim" x="54" y="126" width="96" height="4" rx="2" />
+  <rect class="m-line-dim" x="54" y="138" width="126" height="4" rx="2" />
+  <rect class="m-line-dim" x="54" y="146" width="126" height="4" rx="2" />
+  <rect class="m-line-dim" x="54" y="154" width="104" height="4" rx="2" />
+  <rect class="m-line-dim" x="54" y="166" width="126" height="4" rx="2" />
+  <rect class="m-line-dim" x="54" y="174" width="96" height="4" rx="2" />
+  <rect class="m-line-dim" x="54" y="182" width="126" height="4" rx="2" />
+  <rect class="m-card" x="18" y="60" width="16" height="80" rx="4" />
+  <path class="m-glyph" d="M22.5 68h7M22.5 84h7M26 80.5v7M22.5 100h7M22.5 100l2-2M22.5 100l2 2M29.5 100l-2-2M29.5 100l-2 2M29.4 113.6a1.4 1.4 0 0 0-2-2L22 117l-0.8 2.8 2.8-0.8zM24.2 130V128.8a1.8 1.8 0 0 1 3.6 0V131.6a1.8 1.8 0 0 1-3.6 0zM22.6 132a3.4 3.4 0 0 0 6.8 0M26 135.4V137" />
+  <g>
+    <rect class="m-well" x="19.5" y="109.5" width="13" height="13" rx="3" />
+    <path class="m-glyph-on" d="M29.4 113.6a1.4 1.4 0 0 0-2-2L22 117l-0.8 2.8 2.8-0.8z" />
+  </g>
+  <g class="m-leave" style="--m-at: 5.54">
+  <g class="m-light" style="--m-at: 1.1">
+    <rect class="m-well" x="19.5" y="125.5" width="13" height="13" rx="3" />
+    <path class="m-glyph-on" d="M24.2 130V128.8a1.8 1.8 0 0 1 3.6 0V131.6a1.8 1.8 0 0 1-3.6 0zM22.6 132a3.4 3.4 0 0 0 6.8 0M26 135.4V137" />
+  </g>
+  </g>
+
+  <!-- the strip, open, its first pen armed -->
+  <g transform="translate(20.32 16) scale(0.84)">
+    <rect class="m-shadow" x="0" y="2" width="204" height="20" rx="5" />
+    <rect class="m-card" x="0" y="0" width="204" height="20" rx="5" />
+    <path class="m-rule" d="M75.5 5V15M128.5 5V15M145.5 5V15M174.5 5V15" />
+    <path class="m-glyph" d="M10 5L6.5 10.5M20 5L16.5 10.5M30 5L26.5 10.5M40 5L36.5 10.5M50.5 5.5L48 4L45.5 8L48 9.5zM60.5 5.5L58 4L55.5 8L58 9.5zM70.5 5.5L68 4L65.5 8L68 9.5zM80.5 11.5l3.5-4.5h3.5l-3.5 4.5zM80.5 13.5h7M92 8.5c0-2.6 8-2.6 8 0s-8 2.6-8 0M94 10.8c0 1.6-1 2.6-2 3.4M104.5 6.5h7M108 6.5v7.5M116 6.5h8v7h-8zM117 12.5l2.5-2.5 2 2 1.5-1.5 1.5 1.5M135 10.5v-4M137 10v-5M139 10.5v-4M135 10.5c-1.6-1.6-3 0-1.6 1.4l2.4 2.6h3.4c1.2 0 1.8-1 1.8-2.4v-2.6M150.5 10h.01M154 10h.01M157.5 10h.01M163 7l6 6M169 7l-6 6M179.5 9h4.5a2.75 2.75 0 0 1 0 5.5h-2M181.5 6.5l-2 2.5 2 2.5M198.5 9h-4.5a2.75 2.75 0 0 0 0 5.5h2M196.5 6.5l2 2.5-2 2.5" />
+    <rect class="m-line" x="5.5" y="13" width="5" height="2" rx="1" />
+    <rect class="m-line" x="15.5" y="13" width="5" height="2" rx="1" />
+    <rect class="m-line" x="25.5" y="13" width="5" height="2" rx="1" />
+    <rect class="m-line" x="35.5" y="13" width="5" height="2" rx="1" />
+    <rect class="m-wash-yellow" x="45.5" y="13" width="5" height="3" rx="1" />
+    <rect class="m-wash-yellow" x="45.5" y="13" width="5" height="3" rx="1" />
+    <rect class="m-wash-green" x="55.5" y="13" width="5" height="3" rx="1" />
+    <rect class="m-wash-green" x="55.5" y="13" width="5" height="3" rx="1" />
+    <rect class="m-wash-purple" x="65.5" y="13" width="5" height="3" rx="1" />
+    <rect class="m-wash-purple" x="65.5" y="13" width="5" height="3" rx="1" />
+    <g>
+      <rect class="m-well" x="3.5" y="2.5" width="9" height="15" rx="3" />
+      <path class="m-glyph-on" d="M10 5L6.5 10.5" />
+      <rect class="m-line" x="5.5" y="13" width="5" height="2" rx="1" />
+    </g>
+  </g>
+
+  <!-- the writing, while it records; on Play it fades -->
+  <g class="m-dim" style="--m-at: 7.08">
+    <path class="m-ink m-draw m-quick" pathLength="1" style="--m-at: 2.4" d="M134 97c2 -7 5 -7 6 0c1 -7 5 -7 6 0c0.8 3 3 3 4.5 -0.5c1.5 -3.5 2.2 -10 -0.3 -10c-2.3 0 -1.8 8 1.4 10.8c2.2 1.8 4.9 -0.2 5.6 -3.2c0.6 -2.3 4.5 -2.7 4.7 0.2c0.2 2.7 -4.1 3.8 -4.8 0.9c-0.3 -1.3 3 -0.9 5 1.8c1.8 2.1 5 -0.5 5.9 -3" />
+    <path class="m-ink m-draw m-quick" pathLength="1" style="--m-at: 3.67" d="M106 141C96 136 60 136 53 146" />
+    <path class="m-ink m-draw m-quick" pathLength="1" style="--m-at: 4.17" d="M53 146C50 157 96 159 110 144" />
+  </g>
+  <!-- the word again, as the playing reaches its mark -->
+  <path class="m-ink m-draw m-quick" pathLength="1" style="--m-at: 8.8" d="M134 97c2 -7 5 -7 6 0c1 -7 5 -7 6 0c0.8 3 3 3 4.5 -0.5c1.5 -3.5 2.2 -10 -0.3 -10c-2.3 0 -1.8 8 1.4 10.8c2.2 1.8 4.9 -0.2 5.6 -3.2c0.6 -2.3 4.5 -2.7 4.7 0.2c0.2 2.7 -4.1 3.8 -4.8 0.9c-0.3 -1.3 3 -0.9 5 1.8c1.8 2.1 5 -0.5 5.9 -3" />
+
+  <!-- the recording pill at the foot of the viewer, until Stop -->
+  <g class="m-leave" style="--m-at: 5.54">
+    <g transform="translate(47 164)">
+      <g class="m-pop" style="--m-at: 1.2">
+        <rect class="m-shadow" x="0" y="2" width="118" height="20" rx="10" />
+        <rect class="m-card" x="0" y="0" width="118" height="20" rx="10" />
+        <circle class="m-err" cx="11" cy="10" r="1" />
+        <circle class="m-err" cx="11" cy="10" r="2.6" />
+        <rect class="m-line" x="19" y="8" width="18" height="4" rx="2" />
+        <rect class="m-well" x="42" y="8" width="22" height="4" rx="2" />
+        <rect class="m-line m-blink" style="--m-at: 1.7" x="42" y="8" width="14" height="4" rx="2" />
+        <rect class="m-line m-blink" style="--m-at: 2.5" x="42" y="8" width="18" height="4" rx="2" />
+        <rect class="m-line m-blink" style="--m-at: 3.77" x="42" y="8" width="16" height="4" rx="2" />
+        <path class="m-glyph" d="M71 6.5v7M75 6.5v7M83 5.5h6v9l-3-2-3 2z" />
+        <rect class="m-well" x="98" y="3.5" width="13" height="13" rx="3" />
+        <path class="m-err" d="M100.5 6h8v8h-8z" />
+      </g>
+    </g>
+  </g>
+
+  <!-- the player, docked at the foot of the viewer on Play -->
+  <g transform="translate(20 162)">
+    <g class="m-grow-x" style="--m-at: 7.03">
+      <rect class="m-shadow" x="0" y="2" width="174" height="20" rx="5" />
+      <rect class="m-card" x="0" y="0" width="174" height="20" rx="5" />
+    </g>
+  </g>
+  <g class="m-appear" style="--m-at: 7.38">
+    <g transform="translate(20 162)">
+      <!-- pause (playing), back and forward 10 s, the time, the track -->
+      <path class="m-glyph-on" d="M7 6.5v7M11 6.5v7" />
+      <path class="m-glyph" d="M24 7a3.5 3.5 0 1 0 1 2.5M24 5v2h2M32 7a3.5 3.5 0 1 1-1 2.5M32 5v2h-2" />
+      <rect class="m-line" x="40" y="8" width="12" height="4" rx="2" />
+      <rect class="m-well" x="58" y="8" width="60" height="4" rx="2" />
+      <!-- Previous and Next writing, a rule, the mode (Spotlight: a half-filled circle), Done -->
+      <path class="m-glyph" d="M124 6v8M132 6l-5 4 5 4M144 6v8M136 6l5 4-5 4M164 6l6 6M170 6l-6 6" />
+      <path class="m-rule" d="M147.5 5V15" />
+      <path class="m-glyph" d="M151 10a4 4 0 1 0 8 0a4 4 0 1 0-8 0" />
+      <path class="m-line" d="M155 6a4 4 0 0 1 0 8z" />
+    </g>
+  </g>
+  <!-- the played part, resting between the marks -->
+  <rect class="m-chip-on m-type" style="--m-at: 7.98; --m-dur: 1.28" x="78" y="170" width="25.56" height="4" rx="2" />
+  <!-- the marks where each writing starts, over the played part -->
+  <g class="m-appear" style="--m-at: 7.38">
+    <rect class="m-line" x="93.47" y="167" width="2" height="10" rx="1" />
+    <rect class="m-line" x="111.65" y="167" width="2" height="10" rx="1" />
+  </g>
+
+  <!-- Notes: the recording's block lands at the end as it starts -->
+  <rect class="m-card" x="208" y="12" width="100" height="176" rx="6" />
+  <path class="m-glyph" d="M215 19h.01M218 19h.01M215 22h.01M218 22h.01M215 25h.01M218 25h.01" />
+  <text class="m-label" x="224" y="26">Notes</text>
+  <path class="m-glyph" d="M296 19l5 5M301 19l-5 5" />
+  <path class="m-rule" d="M208 32H308" />
+  <rect class="m-line-dim" x="226" y="44" width="66" height="4" rx="2" />
+  <rect class="m-line-dim" x="226" y="52" width="48" height="4" rx="2" />
+  <rect class="m-line-dim" x="234" y="64" width="50" height="4" rx="2" />
+  <rect class="m-line-dim" x="234" y="72" width="38" height="4" rx="2" />
+  <g transform="translate(218 90)">
+    <g class="m-pop" style="--m-at: 1.25">
+      <circle class="m-chip" cx="0" cy="0" r="5" />
+      <path class="m-glyph" d="M-1 -1V-2a1 1 0 0 1 2 0V-0.2a1 1 0 0 1-2 0zM-2.2 0.2a2.2 2.2 0 0 0 4.4 0M0 2.4V3.2" />
+    </g>
+  </g>
+  <g class="m-appear" style="--m-at: 1.3">
+    <text class="m-label" x="226" y="94">Recording</text>
+    <rect class="m-card" x="226" y="100" width="72" height="24" rx="12" />
+  </g>
+  <!-- the card, live: the red dot and Recording..., until Stop -->
+  <g class="m-leave" style="--m-at: 5.54">
+    <g class="m-appear" style="--m-at: 1.4">
+      <circle class="m-err" cx="235.5" cy="112" r="1" />
+      <circle class="m-err" cx="235.5" cy="112" r="2.6" />
+      <rect class="m-line-dim" x="246" y="110" width="40" height="4" rx="2" />
+    </g>
+  </g>
+  <!-- the card hovered: Play's hover well and the menu button -->
+  <g class="m-leave" style="--m-at: 7.23">
+    <g class="m-light" style="--m-at: 6.48">
+      <circle class="m-well" cx="235.5" cy="112" r="7" />
+      <path class="m-glyph" d="M284 112h.01M287.5 112h.01M291 112h.01" />
+    </g>
+  </g>
+  <!-- stopped: Play (a bare round button), the length and date -->
+  <g class="m-light" style="--m-at: 5.64">
+    <path class="m-glyph" d="M232.5 108v8l7-4z" />
+    <rect class="m-line-dim" x="247" y="110" width="30" height="4" rx="2" />
+  </g>
+  <!-- playing: the button on (.modeActive: the accent glyph on the active background), a pause -->
+  <g class="m-light" style="--m-at: 6.98">
+    <circle class="m-well" cx="235.5" cy="112" r="7" />
+    <path class="m-glyph-on" d="M233.5 108.5v7M237.5 108.5v7" />
+  </g>
+
+  <!-- the hand: the microphone, the word, the ring, Stop, Play, aside -->
+  <circle class="m-ripple m-press" style="--m-at: 1.05" cx="32" cy="134" r="7" />
+  <circle class="m-ripple m-press" style="--m-at: 5.44" cx="157" cy="179" r="7" />
+  <circle class="m-ripple m-press" style="--m-at: 6.93" cx="240.5" cy="117.5" r="7" />
+  <g class="m-move" style="--m-at: 7.18; --m-dx: -21.5; --m-dy: -34.5">
+    <g class="m-move" style="--m-at: 5.99; --m-dx: -83.5; --m-dy: 61.5">
+      <g class="m-move" style="--m-at: 4.78; --m-dx: -47; --m-dy: -35">
+        <g class="m-move" style="--m-at: 4.17; --m-dx: -57; --m-dy: 2">
+          <g class="m-move" style="--m-at: 3.67; --m-dx: 53; --m-dy: -5">
+            <g class="m-move" style="--m-at: 2.95; --m-dx: 62; --m-dy: -47">
+              <g class="m-move" style="--m-at: 2.4; --m-dx: -34; --m-dy: 3">
+                <g class="m-move" style="--m-at: 1.6; --m-dx: -102; --m-dy: 37">
+                  <g class="m-move" style="--m-at: 0.3; --m-dx: 32; --m-dy: 80">
+                    <g transform="translate(260.4 150.4) scale(0.8)">
+                      <path class="m-pointer" d="M2 2 L2 20 L7 15.5 L10.5 23 L14 21.5 L10.5 14 L17 14 Z" />
+                    </g>
+                  </g>
+                </g>
+              </g>
+            </g>
+          </g>
+        </g>
+      </g>
+    </g>
+  </g>
+</svg>

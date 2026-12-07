@@ -191,7 +191,7 @@ def _tools(about: dict, owner: str) -> list[str]:
 
 def build_chat(*, agent: str, owner: str, about: dict, place: dict, message: str, selections: list[dict],
                earlier: list[dict] | None = None, ask: bool = False, tools: bool = False,
-               skill: dict | None = None) -> str:
+               skills: list[dict] | None = None) -> str:
     """The prompt of a chat turn of ``agent`` (codex, claude): the message
     the account ``owner`` (its username) wrote in the chat of what
     ``about`` names (``chats.about``: a page, its id, title and format,
@@ -205,10 +205,11 @@ def build_chat(*, agent: str, owner: str, about: dict, place: dict, message: str
     turn may ask the owner to run what its confinement keeps from it;
     ``tools``, whether it has Gamma's tools (``_tools``), with which it
     reads the page's notes, highlights and comments and the library, none
-    of them pasted here; ``skill``, the skill the owner ran with the
-    message (``{name, instructions}``, ``chats.skill_of``: its body, its
-    ``$ARGUMENTS`` the message's arguments), whose instructions are part of
-    the owner's request (``_skill``). The message is the owner's request;
+    of them pasted here; ``skills``, the skills the owner ran with the
+    message (``[{name, instructions}]``, ``chats.skills_of``: each body, its
+    ``$ARGUMENTS`` the text after its mention), whose instructions are part
+    of the owner's request (``_skill``, one section each, in the order of
+    the mentions). The message is the owner's request;
     what it is about, the selections and the earlier messages are data,
     each a JSON string."""
     lines = [
@@ -218,7 +219,7 @@ def build_chat(*, agent: str, owner: str, about: dict, place: dict, message: str
         *_how(agent, owner, place, ask, tools),
         f"- {_asking(owner, tools)}",
         *(_tools(about, owner) if tools else []),
-        *(_skill(skill, owner) if skill else []),
+        *(line for skill in skills or [] for line in _skill(skill, owner)),
         "",
         "## The message",
         "",

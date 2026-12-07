@@ -1,0 +1,127 @@
+<svg viewBox="0 0 320 200" xmlns="http://www.w3.org/2000/svg" focusable="false" data-len="6.9" data-beats="1.1 2.4 3.6 4.35" aria-label="Press the pen and write: the first stroke starts a note in Notes and the next joins it">
+  <!-- Write on the page. The pointer presses the pen in the viewer's tool
+       column (App.jsx viewerTool.ink, after zoom; app/viewerToolItems.js),
+       which turns on (.modeActive: the accent glyph), and the markup strip
+       opens at the top of the viewer with its first pen armed
+       (markup/MarkupToolbar.jsx: four pens and three highlighters, the
+       eraser, the lasso, Text, Picture, the hand, More, close, Undo and
+       Redo; opening it arms the last pen used). The pen underlines a phrase
+       and writes a word in the empty end of a short line. The strokes on a
+       page are one handwriting block in Notes, inserted at the end as the
+       first stroke is drawn (docs/dev/handwriting.md; later strokes on the
+       page join the page's current group): its pen marker in the dot slot
+       (BlockTree .inkMarker) and the strokes as a picture, cropped to their
+       box (ink/InkLayer.jsx InkCard; its replay button shows only while
+       the card is hovered or on a touch screen, app.css .inkReplayBtn,
+       and the pointer never hovers it, so it is not drawn). So
+       the note lands after the underline, and the word joins it. The
+       pointer steps aside into the well's margin under the column. Beats:
+       1.1 the pen, 2.4 the underline, 3.6 the note, landed, 4.35 the
+       word. The accent is the pen being on. -->
+
+  <!-- the viewer: its well, the page fit to the width, the tool column -->
+  <rect class="m-well" x="12" y="12" width="192" height="176" rx="6" />
+  <path class="m-card" d="M42 188V22a2 2 0 0 1 2-2H194a2 2 0 0 1 2 2V188" />
+  <rect class="m-line" x="54" y="44" width="72" height="6" rx="3" />
+  <rect class="m-line-dim" x="54" y="54" width="48" height="4" rx="2" />
+  <rect class="m-line-dim" x="54" y="66" width="130" height="4" rx="2" />
+  <rect class="m-line-dim" x="54" y="74" width="122" height="4" rx="2" />
+  <rect class="m-line-dim" x="54" y="82" width="130" height="4" rx="2" />
+  <rect class="m-line-dim" x="54" y="90" width="70" height="4" rx="2" />
+  <rect class="m-line-dim" x="54" y="102" width="130" height="4" rx="2" />
+  <rect class="m-line-dim" x="54" y="110" width="118" height="4" rx="2" />
+  <rect class="m-line-dim" x="54" y="118" width="130" height="4" rx="2" />
+  <rect class="m-line-dim" x="54" y="126" width="56" height="4" rx="2" />
+  <rect class="m-well" x="54" y="138" width="52" height="34" rx="2" />
+  <path class="m-glyph" d="M59 166L67 157L74 161L82 151L98 155" />
+  <rect class="m-line-dim" x="114" y="140" width="70" height="4" rx="2" />
+  <rect class="m-line-dim" x="114" y="148" width="62" height="4" rx="2" />
+  <rect class="m-line-dim" x="114" y="156" width="70" height="4" rx="2" />
+  <rect class="m-line-dim" x="114" y="164" width="40" height="4" rx="2" />
+  <rect class="m-line-dim" x="54" y="180" width="130" height="4" rx="2" />
+  <rect class="m-card" x="18" y="60" width="16" height="80" rx="4" />
+  <path class="m-glyph" d="M22.5 68h7M22.5 84h7M26 80.5v7M22.5 100h7M22.5 100l2-2M22.5 100l2 2M29.5 100l-2-2M29.5 100l-2 2M29.4 113.6a1.4 1.4 0 0 0-2-2L22 117l-0.8 2.8 2.8-0.8zM24.2 130V128.8a1.8 1.8 0 0 1 3.6 0V131.6a1.8 1.8 0 0 1-3.6 0zM22.6 132a3.4 3.4 0 0 0 6.8 0M26 135.4V137" />
+  <g class="m-light" style="--m-at: 1.15">
+    <rect class="m-well" x="19.5" y="109.5" width="13" height="13" rx="3" />
+    <path class="m-glyph-on" d="M29.4 113.6a1.4 1.4 0 0 0-2-2L22 117l-0.8 2.8 2.8-0.8z" />
+  </g>
+
+  <!-- the markup strip, opening with the first pen armed -->
+  <g class="m-appear" style="--m-at: 1.2">
+    <g transform="translate(22.32 16) scale(0.84)">
+      <rect class="m-shadow" x="0" y="2" width="204" height="20" rx="5" />
+      <rect class="m-card" x="0" y="0" width="204" height="20" rx="5" />
+      <path class="m-rule" d="M75.5 5V15M128.5 5V15M145.5 5V15M174.5 5V15" />
+      <path class="m-glyph" d="M10 5L6.5 10.5M20 5L16.5 10.5M30 5L26.5 10.5M40 5L36.5 10.5M50.5 5.5L48 4L45.5 8L48 9.5zM60.5 5.5L58 4L55.5 8L58 9.5zM70.5 5.5L68 4L65.5 8L68 9.5zM80.5 11.5l3.5-4.5h3.5l-3.5 4.5zM80.5 13.5h7M92 8.5c0-2.6 8-2.6 8 0s-8 2.6-8 0M94 10.8c0 1.6-1 2.6-2 3.4M104.5 6.5h7M108 6.5v7.5M116 6.5h8v7h-8zM117 12.5l2.5-2.5 2 2 1.5-1.5 1.5 1.5M135 10.5v-4M137 10v-5M139 10.5v-4M135 10.5c-1.6-1.6-3 0-1.6 1.4l2.4 2.6h3.4c1.2 0 1.8-1 1.8-2.4v-2.6M150.5 10h.01M154 10h.01M157.5 10h.01M163 7l6 6M169 7l-6 6M179.5 9h4.5a2.75 2.75 0 0 1 0 5.5h-2M181.5 6.5l-2 2.5 2 2.5M198.5 9h-4.5a2.75 2.75 0 0 0 0 5.5h2M196.5 6.5l2 2.5-2 2.5" />
+      <rect class="m-line" x="5.5" y="13" width="5" height="2" rx="1" />
+      <rect class="m-line" x="15.5" y="13" width="5" height="2" rx="1" />
+      <rect class="m-line" x="25.5" y="13" width="5" height="2" rx="1" />
+      <rect class="m-line" x="35.5" y="13" width="5" height="2" rx="1" />
+      <rect class="m-wash-yellow" x="45.5" y="13" width="5" height="3" rx="1" />
+      <rect class="m-wash-yellow" x="45.5" y="13" width="5" height="3" rx="1" />
+      <rect class="m-wash-green" x="55.5" y="13" width="5" height="3" rx="1" />
+      <rect class="m-wash-green" x="55.5" y="13" width="5" height="3" rx="1" />
+      <rect class="m-wash-purple" x="65.5" y="13" width="5" height="3" rx="1" />
+      <rect class="m-wash-purple" x="65.5" y="13" width="5" height="3" rx="1" />
+      <g>
+        <rect class="m-well" x="3.5" y="2.5" width="9" height="15" rx="3" />
+        <path class="m-glyph-on" d="M10 5L6.5 10.5" />
+        <rect class="m-line" x="5.5" y="13" width="5" height="2" rx="1" />
+      </g>
+    </g>
+  </g>
+
+  <!-- the ink: a phrase underlined, then a word written after a short line -->
+  <path class="m-ink m-draw m-quick" pathLength="1" style="--m-at: 2.4" d="M84 116C102 115 122 117.2 140 115.6" />
+  <path class="m-ink m-draw m-quick" pathLength="1" style="--m-at: 4.35" d="M134 97c2 -7 5 -7 6 0c1 -7 5 -7 6 0c0.8 3 3 3 4.5 -0.5c1.5 -3.5 2.2 -10 -0.3 -10c-2.3 0 -1.8 8 1.4 10.8c2.2 1.8 4.9 -0.2 5.6 -3.2c0.6 -2.3 4.5 -2.7 4.7 0.2c0.2 2.7 -4.1 3.8 -4.8 0.9c-0.3 -1.3 3 -0.9 5 1.8c1.8 2.1 5 -0.5 5.9 -3" />
+
+  <!-- Notes: the first stroke lands at the end as a handwriting note; the word joins it -->
+  <rect class="m-card" x="212" y="12" width="96" height="176" rx="6" />
+  <path class="m-glyph" d="M219 19h.01M222 19h.01M219 22h.01M222 22h.01M219 25h.01M222 25h.01" />
+  <text class="m-label" x="228" y="26">Notes</text>
+  <path class="m-glyph" d="M296 19l5 5M301 19l-5 5" />
+  <path class="m-rule" d="M212 32H308" />
+  <rect class="m-line-dim" x="230" y="44" width="66" height="4" rx="2" />
+  <rect class="m-line-dim" x="230" y="52" width="48" height="4" rx="2" />
+  <rect class="m-line-dim" x="238" y="64" width="50" height="4" rx="2" />
+  <rect class="m-line-dim" x="238" y="72" width="38" height="4" rx="2" />
+  <g class="m-pulse" style="--m-at: 5.4">
+    <g transform="translate(222 92)">
+      <g class="m-pop" style="--m-at: 2.95">
+        <circle class="m-chip" cx="0" cy="0" r="5" />
+        <path class="m-glyph" d="M2.2 -1.8L-1.8 2.2" />
+      </g>
+    </g>
+    <g class="m-leave" style="--m-at: 4.9">
+      <g transform="translate(230 86)">
+        <g class="m-grow-y" style="--m-at: 2.95">
+          <rect class="m-card" x="0" y="0" width="52" height="18" rx="3" />
+          <path class="m-ink" d="M7 7.5C18 7 30 8 45 7" />
+        </g>
+      </g>
+    </g>
+    <g class="m-light" style="--m-at: 4.9">
+      <rect class="m-card" x="230" y="86" width="66" height="32" rx="3" />
+      <path class="m-ink" d="M233 110.36H273" />
+      <path class="m-ink" d="M268.71 96.79c1.43 -5 3.57 -5 4.29 0c0.71 -5 3.57 -5 4.29 0c0.57 2.14 2.14 2.14 3.21 -0.36c1.07 -2.5 1.57 -7.14 -0.21 -7.14c-1.64 0 -1.29 5.71 1 7.71c1.57 1.29 3.5 -0.14 4 -2.29c0.43 -1.64 3.21 -1.93 3.36 0.14c0.14 1.93 -2.93 2.71 -3.43 0.64c-0.21 -0.93 2.14 -0.64 3.57 1.29c1.29 1.5 3.57 -0.36 4.21 -2.14" />
+    </g>
+  </g>
+
+  <!-- the hand: to the pen, to the phrase, along it, to the word, aside -->
+  <circle class="m-ripple m-press" style="--m-at: 1.1" cx="31" cy="118" r="7" />
+  <g class="m-move" style="--m-at: 4.95; --m-dx: 144; --m-dy: -68">
+    <g class="m-move" style="--m-at: 4.35; --m-dx: -34; --m-dy: 3">
+      <g class="m-move" style="--m-at: 3.75; --m-dx: 6; --m-dy: 19">
+        <g class="m-move" style="--m-at: 2.4; --m-dx: -56; --m-dy: 0">
+          <g class="m-move" style="--m-at: 1.7; --m-dx: -53; --m-dy: 2">
+            <g class="m-move" style="--m-at: 0.3; --m-dx: 33; --m-dy: 96">
+              <g transform="translate(22.4 160.4) scale(0.8)">
+                <path class="m-pointer" d="M2 2 L2 20 L7 15.5 L10.5 23 L14 21.5 L10.5 14 L17 14 Z" />
+              </g>
+            </g>
+          </g>
+        </g>
+      </g>
+    </g>
+  </g>
+</svg>

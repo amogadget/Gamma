@@ -172,9 +172,9 @@ def _reply_text(text: str, assets: _Assets) -> str:
 
 
 def _asked_text(message: dict) -> str:
-    """A person's message as the export writes it: ``/name args`` for one
-    that ran a skill (skills.display), else its text."""
-    return skills.display(skills.invocation(message.get("skill")), str(message.get("text") or "")).strip()
+    """A person's message as the export writes it: its text, the skills'
+    mentions in it (skills.display)."""
+    return skills.display(message).strip()
 
 
 def _message(message: dict, assets: _Assets) -> list[str]:

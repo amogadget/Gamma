@@ -1,0 +1,36 @@
+/* Settings → Server (SettingsServer.jsx) and Network proxy
+   (SettingsProxy.jsx). The Overview's six tiles sit three to a row, on a
+   narrow pane two; each row as tall as its own tiles, its labels, values
+   and details on the tracks the row's tiles share (the kit's subgrid,
+   settingsDialog.css .setStats: equal rows here would stretch every track
+   to the tallest detail), the kit's gutter between them. A tile's value and its line under it wrap rather than cut
+   (the kit's), a long host anywhere in it; a count in the value ("2
+   warnings", a StatText part) is one unit, broken only at the " · "
+   between counts. */
+.setStats.serverOverview { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.setStats.serverOverview .setStatHint { overflow-wrap: anywhere; }
+.setStats.serverOverview .setStatPart { white-space: nowrap; }
+@container settings-pane (max-width: 32rem) {
+  .setStats.serverOverview { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* A row whose control is an address to type (Public server URL, the
+   proxy's Test): on a narrow pane, where the control goes under the text,
+   the field takes that line's width, its button beside it. */
+@container settings-pane (max-width: 36rem) {
+  .setRow.setUrlRow > .setRowControls { justify-self: stretch; }
+  .setRow.setUrlRow > .setRowControls > .aiKeyInput { flex: 1 1 auto; width: auto; }
+}
+
+/* Network proxy's Test lines: the Test row's answer, nested under its
+   words (S2, a nested block's S1) to E1, the row's own padding under
+   them, as a connection's chips are under its row; one status region,
+   mounted before any Test so its outcome is read out; empty, it takes no
+   room in the card. */
+.settingsPane .setGroup > .setSubRows.proxyTestLines {
+  gap: var(--space-1);
+  padding-block: 0 var(--space-4);
+  padding-inline: calc(var(--layout-text) - 1px) var(--set-pad-x);
+  line-height: var(--lh-caption);
+}
+.settingsPane .setGroup > .setSubRows.proxyTestLines:empty { padding-block: 0; }

@@ -302,9 +302,9 @@ export function useAppJobs({
       return;
     }
     if (job.kind === "import") {
-      // a setup guide's import step (Notability), or its offer (a Zotero
-      // library); the note apps' import tells of each app it brought notes
-      // of (params.apps), so a GoodNotes import offers no Notability guide
+      // the Notability tip, or the Zotero link guide's offer; the note apps'
+      // import tells of each app it brought notes of (params.apps), so a
+      // GoodNotes import offers no Notability tip
       if (job.state === "done" && started) {
         for (const source of job.params?.apps || [job.params?.source || ""]) guideEvents.emit("import.finished", { source });
       }
@@ -364,7 +364,7 @@ export function useAppJobs({
       }
       return;
     }
-    if (job.kind === "ocr" || job.kind === "ocr-tab" || job.kind === "ocr-drop") {
+    if (ocrState.isOcrJob(job)) {
       // However it ended, every tab that heard it end reads the document's
       // recognition again (pdf/ocrState.js): the pages a done run or forget
       // changed build their text again, and a stopped or failed run leaves

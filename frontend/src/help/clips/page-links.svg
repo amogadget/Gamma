@@ -1,0 +1,132 @@
+<svg viewBox="0 0 320 200" xmlns="http://www.w3.org/2000/svg" focusable="false" data-len="10.05" data-beats="1.25 2.65 4.15 5.7" aria-label="Typing [[ links a page; clicking the link opens it, listing the note under Linked from">
+  <!-- A link between pages. Draft, a page of notes: a click under its
+       notes starts a note (App.jsx notesTail), a few words and [[ are
+       typed there: the link picker opens at the caret (editor/RefPicker.jsx
+       RefPickerPopup: the Pages heading, page rows with their glyph, the
+       open page left out, the key hint at its foot). Methods is pressed:
+       the picker closes and the link's source [[…]] stands where it was
+       typed, the caret at its end, for the editor shows a construct the
+       caret touches as its source (BlockCmEditor.jsx buildInlineDecos
+       `touched`; refLists.js refInsertEdit puts the caret after it). A
+       click away closes the editor (BlockTree's onBlur → onStartEdit
+       false) and the rendered note shows the link as its chip, the page's
+       title on the accent tint (app.css .blockRefChip). A click on that
+       chip jumps to Methods in Draft's place (BlockTree chip onClick →
+       App.jsx openBlockLink → openBlock with pushNav and link: the same
+       tab, Back returns): Draft's words leave and the card widens to
+       Methods. Opened, Methods fetches its Linked from (App.jsx's
+       backlinks effect runs on the open page, with Settings › Reading &
+       editing › Linked from on: prefDefs.js backlinksVisible, off at
+       first) and lists it under its notes, under the panel's rule
+       (editor/BacklinksPanel.jsx, app.css .backlinksPanel border-top:
+       "Linked from 1 page", open, then the linking page's glyph and title
+       over its note through BlockMarkdown, indented: the same words and
+       the link's chip, drawn with a bar for its title). The row swells;
+       the pointer steps aside to the card's free right side.
+       Beats: 1.25 the click, 2.65 Methods picked, 4.15 the click away,
+       5.7 the chip clicked. The accent is the link: the chip, and its
+       copy in Linked from. -->
+
+  <!-- Methods' card, under Draft's: it widens out of Draft's place -->
+  <g transform="translate(12 12)">
+    <g class="m-grow-x" style="--m-at: 5.85">
+      <rect class="m-card" x="0" y="0" width="296" height="176" rx="6" />
+    </g>
+  </g>
+
+  <!-- Draft: its title and notes; the new note lands under them. All of
+       it leaves when the chip is clicked. -->
+  <g class="m-leave" style="--m-at: 5.85">
+    <rect class="m-card" x="12" y="12" width="124" height="176" rx="6" />
+    <text class="m-title" x="24" y="34">Draft</text>
+    <rect class="m-line-dim" x="24" y="46" width="88" height="4" rx="2" />
+    <rect class="m-line-dim" x="24" y="54" width="64" height="4" rx="2" />
+    <rect class="m-line-dim" x="24" y="66" width="80" height="4" rx="2" />
+    <rect class="m-line-dim" x="32" y="74" width="56" height="4" rx="2" />
+    <!-- the new note: a few words, then [[, typed -->
+    <g class="m-type" style="--m-at: 1.4; --m-dur: 0.45">
+      <rect class="m-line-dim" x="24" y="94" width="20" height="4" rx="2" />
+      <g class="m-leave" style="--m-at: 4.28">
+        <text class="m-code" x="48" y="100">[[</text>
+      </g>
+    </g>
+    <!-- the page picked: the link's source, the caret at its end -->
+    <g class="m-leave" style="--m-at: 4.28">
+      <g class="m-appear" style="--m-at: 2.85">
+        <text class="m-code" x="61" y="100">…]]</text>
+      </g>
+    </g>
+    <!-- clicked away: the rendered note shows the link's chip -->
+    <g transform="translate(48 88)">
+      <g class="m-pop" style="--m-at: 4.3">
+        <rect class="m-chip-on" x="0" y="0" width="74" height="16" rx="2" />
+        <text class="m-label-on" x="6" y="12">Methods</text>
+      </g>
+    </g>
+  </g>
+
+  <!-- Methods, in Draft's place: its notes, then its Linked from -->
+  <g class="m-appear" style="--m-at: 6.55">
+    <text class="m-title" x="24" y="34">Methods</text>
+    <rect class="m-line-dim" x="24" y="46" width="200" height="4" rx="2" />
+    <rect class="m-line-dim" x="24" y="54" width="156" height="4" rx="2" />
+    <rect class="m-line-dim" x="24" y="66" width="220" height="4" rx="2" />
+    <rect class="m-line-dim" x="32" y="74" width="136" height="4" rx="2" />
+  </g>
+  <g class="m-appear" style="--m-at: 6.8">
+    <path class="m-rule" d="M24 112H296" />
+    <path class="m-glyph" d="M20 126l3 3 3-3" />
+    <text class="m-label" x="32" y="132">Linked from 1 page</text>
+  </g>
+  <!-- Draft's row: its glyph and title, then its note as written there,
+       the words and the link's chip -->
+  <g class="m-pulse" style="--m-at: 7.8">
+    <g transform="translate(24 140)">
+      <g class="m-grow-y" style="--m-at: 6.95">
+        <path class="m-glyph" d="M1 1h5l3 3v7h-8Z" />
+        <text class="m-label" x="16" y="11">Draft</text>
+        <rect class="m-line-dim" x="16" y="22" width="20" height="4" rx="2" />
+        <rect class="m-chip-on" x="40" y="16" width="64" height="16" rx="2" />
+        <rect class="m-chip-on" x="46" y="22" width="36" height="4" rx="2" />
+      </g>
+    </g>
+  </g>
+
+  <!-- the link picker at the caret: Pages, two pages, Methods pressed -->
+  <g class="m-leave" style="--m-at: 2.78">
+    <g transform="translate(44 108)">
+      <g class="m-pop" style="--m-at: 1.9">
+        <rect class="m-shadow" x="0" y="3" width="104" height="70" rx="6" />
+        <rect class="m-card" x="0" y="0" width="104" height="70" rx="6" />
+        <rect class="m-line-dim" x="8" y="7" width="28" height="4" rx="2" />
+        <path class="m-glyph" d="M9 18h5l3 3v7h-8Z" />
+        <rect class="m-line-dim" x="24" y="22" width="52" height="4" rx="2" />
+        <rect class="m-well m-light" style="--m-at: 2.45" x="4" y="32" width="96" height="18" rx="4" />
+        <path class="m-glyph" d="M9 36h5l3 3v7h-8Z" />
+        <text class="m-label" x="24" y="45">Methods</text>
+        <path class="m-rule" d="M0 56H104" />
+        <rect class="m-line-dim" x="8" y="61" width="64" height="4" rx="2" />
+      </g>
+    </g>
+  </g>
+
+  <!-- the hand: under Draft's notes, Methods in the picker, away beside
+       Draft, the chip, then aside to the card's free right side -->
+  <circle class="m-ripple m-press" style="--m-at: 1.25" cx="108" cy="96" r="7" />
+  <circle class="m-ripple m-press" style="--m-at: 2.65" cx="130" cy="150" r="7" />
+  <circle class="m-ripple m-press" style="--m-at: 4.15" cx="196" cy="100" r="7" />
+  <circle class="m-ripple m-press" style="--m-at: 5.7" cx="112" cy="92" r="7" />
+  <g class="m-move" style="--m-at: 8.5; --m-dx: -124; --m-dy: -44">
+    <g class="m-move" style="--m-at: 4.95; --m-dx: 84; --m-dy: 8">
+      <g class="m-move" style="--m-at: 3.4; --m-dx: -66; --m-dy: 50">
+        <g class="m-move" style="--m-at: 1.95; --m-dx: -22; --m-dy: -54">
+          <g class="m-move" style="--m-at: 0.3; --m-dx: 42; --m-dy: 92">
+            <g transform="translate(234.4 134.4) scale(0.8)">
+              <path class="m-pointer" d="M2 2 L2 20 L7 15.5 L10.5 23 L14 21.5 L10.5 14 L17 14 Z" />
+            </g>
+          </g>
+        </g>
+      </g>
+    </g>
+  </g>
+</svg>

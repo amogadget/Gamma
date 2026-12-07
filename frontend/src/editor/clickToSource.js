@@ -10,7 +10,8 @@
 // the gap between two blocks that opens the editor on a line between them,
 // and the source range a Ctrl-selection of rendered text covers, for the
 // chat's selection chip. The reverse lookup places another person's caret
-// (a source offset) on the rendered view.
+// (a source offset) on the rendered view, and the start of a selection
+// carried from a note's editor onto the rendered notes (noteText.js).
 // `locateInSource`, `locateInRendered` and `gapInSource` are pure; the rest
 // reads the DOM.
 import { caretAt } from "../shared/lib/caret.js";
@@ -74,7 +75,7 @@ export function locateInSource(source, ctx) {
 }
 
 // Text that isn't the note's own: KaTeX's hidden MathML copy, tool buttons.
-const SKIP = ".katex-mathml, [data-markdown-copy-ignore], .mdImgTools, style, script";
+export const NOT_OWN_TEXT = ".katex-mathml, [data-markdown-copy-ignore], .mdImgTools, style, script";
 
 // The context for locateInSource of a caret at `offset` in text node `node`
 // (or anywhere in a KaTeX formula) inside `container`, a block's rendered
@@ -88,7 +89,7 @@ function contextAt(container, node, offset) {
   let text = "", nodeFrom = -1, nodeTo = -1;
   const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT);
   for (let n = walker.nextNode(); n; n = walker.nextNode()) {
-    if (n.parentElement?.closest(SKIP)) continue;
+    if (n.parentElement?.closest(NOT_OWN_TEXT)) continue;
     const mine = math ? math.contains(n) : n === node;
     if (mine && nodeFrom < 0) nodeFrom = text.length;
     text += n.data;
@@ -171,7 +172,7 @@ export function renderedGaps(container) {
 export function blockStartInSource(container, source, below) {
   const walker = document.createTreeWalker(below, NodeFilter.SHOW_TEXT);
   for (let n = walker.nextNode(); n; n = walker.nextNode()) {
-    if (n.parentElement?.closest(SKIP) || !n.data.trim()) continue;
+    if (n.parentElement?.closest(NOT_OWN_TEXT) || !n.data.trim()) continue;
     return locateInSource(source, contextAt(container, n, n.data.length - n.data.trimStart().length));
   }
   return null;
@@ -247,18 +248,20 @@ export function locateInRendered(text, source, at) {
   return null;
 }
 
-// Where source offset `at` shows in `container` (a block's rendered view):
-// {left, top, height} in px from the container's top-left, or null when it
-// can't be placed. An offset inside one of `spans` ([{from, to}]: math) goes
-// to the span's start, before the formula.
-export function renderedCaretRect(container, source, at, spans = []) {
+// Where source offset `at` falls in `container` (a block's rendered view):
+// {node, offset} in one of its text nodes, or null when it can't be placed.
+// `end`: the position ends the text before it (a paragraph's last
+// character) rather than starting the text after it. An offset inside one
+// of `spans` ([{from, to}]: math) goes to the span's start, before the
+// formula.
+export function renderedPointAt(container, source, at, spans = []) {
   const span = spans.find((sp) => at > sp.from && at < sp.to);
   if (span) at = span.from;
   const nodes = [];
   let text = "";
   const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT);
   for (let n = walker.nextNode(); n; n = walker.nextNode()) {
-    if (n.parentElement?.closest(SKIP)) continue;
+    if (n.parentElement?.closest(NOT_OWN_TEXT)) continue;
     nodes.push({ node: n, from: text.length });
     text += n.data;
   }
@@ -272,10 +275,19 @@ export function renderedCaretRect(container, source, at, spans = []) {
     : nodes.find((n) => i >= n.from && i < n.from + n.node.data.length);
   const holder = pick || nodes.findLast((n) => n.from <= i);
   if (!holder) return null;
-  const node = holder.node, off = Math.min(i - holder.from, node.data.length);
+  return { node: holder.node, offset: Math.min(i - holder.from, holder.node.data.length), end: hit.end };
+}
+
+// Where source offset `at` shows in `container` (a block's rendered view):
+// {left, top, height} in px from the container's top-left, or null when it
+// can't be placed (renderedPointAt).
+export function renderedCaretRect(container, source, at, spans = []) {
+  const point = renderedPointAt(container, source, at, spans);
+  if (!point) return null;
+  const { node, offset: off } = point;
   // A character's box is steadier than a collapsed range's: the caret sits
   // on the left edge of the character after it, or the right of the one before.
-  const after = off < node.data.length && !hit.end;
+  const after = off < node.data.length && !point.end;
   const range = document.createRange();
   range.setStart(node, after ? off : Math.max(0, off - 1));
   range.setEnd(node, after ? off + 1 : off);
@@ -304,13 +316,19 @@ function textPoint(node, offset) {
   return last ? { node: last, offset: last.data.length } : null;
 }
 
-// The source range {from, to} a selection inside one block's rendered view
-// covers, or null when an end can't be placed. `spans` ([{from, to}]: math)
+// The source range {from, to} a selection in one block's rendered view
+// covers, or null when an end can't be placed. An end the selection runs
+// past (`fromStart`: it starts before the view, `toEnd`: it ends after it,
+// as a selection across notes does, editor/noteText.js) is the source's own
+// end; the others are located by their text. `spans` ([{from, to}]: math)
 // are taken whole — an end inside a formula widens to cover it.
-export function sourceRangeOfSelection(container, source, range, spans = []) {
-  const ends = [textPoint(range.startContainer, range.startOffset), textPoint(range.endContainer, range.endOffset)];
-  if (ends.some((p) => !p)) return null;
-  const [a, b] = ends.map((p) => locateInSource(source, contextAt(container, p.node, p.offset)));
+export function sourceRangeOfSelection(container, source, range, spans = [], { fromStart = false, toEnd = false } = {}) {
+  const at = (node, offset) => {
+    const p = textPoint(node, offset);
+    return p ? locateInSource(source, contextAt(container, p.node, p.offset)) : null;
+  };
+  const a = fromStart ? 0 : at(range.startContainer, range.startOffset);
+  const b = toEnd ? source.length : at(range.endContainer, range.endOffset);
   if (a == null || b == null) return null;
   let from = Math.min(a, b), to = Math.max(a, b);
   for (const sp of spans) {

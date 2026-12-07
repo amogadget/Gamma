@@ -1,0 +1,188 @@
+<svg viewBox="0 0 320 200" xmlns="http://www.w3.org/2000/svg" focusable="false" data-len="9.4" data-beats="1.1 2.35 3.05 5.05 6.3" aria-label="A highlight made in Gamma shows up in Zotero, and a colour changed there comes back">
+  <!-- A Zotero link, both ways (docs/user_guide/user_guide.md "Zotero link",
+       "What travels": highlights travel with their colour, place and text, a
+       paper's PDF being the one Zotero's reader opens; docs/dev/zotero_sync.md).
+       Left, Gamma: the paper's page in the viewer. Right, Zotero's reader:
+       its annotations sidebar and the same page. Between them the link, by
+       way of zotero.org (the cloud). A sentence is selected in Gamma and
+       yellow pressed in the colour popup (pdf/selectionTip.js: under the
+       release point); the wash sweeps along it; a packet crosses and the
+       same sentence takes the yellow wash in Zotero, its annotation landing
+       in the sidebar. There the annotation's menu (a right-click) sets it
+       green; the packet comes back and Gamma's highlight turns green too.
+       The pointer rests in the gap between the windows.
+       Beats: 1.1 the drag, 2.35 yellow, 3.05 to Zotero (the crossing), 5.05 the annotation's
+       menu, 6.3 green. The accent is the link and what travels on it (and
+       the selection while it lasts); highlights use the wash colours. -->
+
+  <!-- Gamma: the paper in the viewer -->
+  <rect class="m-card" x="12" y="12" width="124" height="176" rx="6" />
+  <text class="m-label" x="24" y="26">Gamma</text>
+  <path class="m-rule" d="M12 32H136" />
+  <rect class="m-well" x="16" y="36" width="116" height="148" rx="4" />
+  <rect class="m-card" x="22" y="40" width="104" height="140" rx="2" />
+  <rect class="m-line" x="30" y="50" width="56" height="6" rx="3" />
+  <rect class="m-line-dim" x="30" y="60" width="40" height="4" rx="2" />
+  <rect class="m-line-dim" x="30" y="72" width="88" height="4" rx="2" />
+  <rect class="m-line-dim" x="30" y="80" width="84" height="4" rx="2" />
+  <rect class="m-line-dim" x="30" y="88" width="88" height="4" rx="2" />
+  <rect class="m-line-dim" x="30" y="96" width="72" height="4" rx="2" />
+  <rect class="m-line-dim" x="30" y="104" width="88" height="4" rx="2" />
+  <rect class="m-line-dim" x="30" y="112" width="56" height="4" rx="2" />
+  <rect class="m-well" x="30" y="122" width="40" height="28" rx="2" />
+  <path class="m-glyph" d="M34 145L42 137L49 140L57 130L66 134" />
+  <rect class="m-line-dim" x="78" y="124" width="40" height="4" rx="2" />
+  <rect class="m-line-dim" x="78" y="132" width="36" height="4" rx="2" />
+  <rect class="m-line-dim" x="78" y="140" width="40" height="4" rx="2" />
+  <rect class="m-line-dim" x="30" y="158" width="88" height="4" rx="2" />
+  <rect class="m-line-dim" x="30" y="166" width="64" height="4" rx="2" />
+  <!-- the highlight: the selection with the drag, the yellow wash once it
+       has gone, then green when Zotero's change comes back -->
+  <g class="m-leave" style="--m-at: 2.4">
+    <path class="m-mark m-draw m-quick" pathLength="1" style="--m-at: 1.15" d="M30 98H102" />
+  </g>
+  <g class="m-leave" style="--m-at: 7.3">
+    <g transform="translate(30 93)">
+      <g class="m-grow-x" style="--m-at: 2.45">
+        <rect class="m-wash-yellow" x="0" y="0" width="72" height="10" rx="1" />
+      </g>
+    </g>
+  </g>
+  <rect class="m-wash-green m-light" style="--m-at: 7.3" x="30" y="93" width="72" height="10" rx="1" />
+
+  <!-- Zotero: its annotations sidebar and the same page -->
+  <rect class="m-card" x="184" y="12" width="124" height="176" rx="6" />
+  <text class="m-label" x="196" y="26">Zotero</text>
+  <path class="m-rule" d="M184 32H308" />
+  <rect class="m-well" x="188" y="36" width="34" height="148" rx="4" />
+  <rect class="m-well" x="226" y="36" width="78" height="148" rx="4" />
+  <rect class="m-card" x="230" y="40" width="72" height="140" rx="2" />
+  <rect class="m-line" x="236" y="50" width="39" height="6" rx="3" />
+  <rect class="m-line-dim" x="236" y="60" width="28" height="4" rx="2" />
+  <rect class="m-line-dim" x="236" y="72" width="61" height="4" rx="2" />
+  <rect class="m-line-dim" x="236" y="80" width="58" height="4" rx="2" />
+  <rect class="m-line-dim" x="236" y="88" width="61" height="4" rx="2" />
+  <rect class="m-line-dim" x="236" y="96" width="50" height="4" rx="2" />
+  <rect class="m-line-dim" x="236" y="104" width="61" height="4" rx="2" />
+  <rect class="m-line-dim" x="236" y="112" width="39" height="4" rx="2" />
+  <rect class="m-well" x="236" y="122" width="28" height="28" rx="2" />
+  <path class="m-glyph" d="M239 145L244 139L249 141L254 132L260 135" />
+  <rect class="m-line-dim" x="270" y="124" width="28" height="4" rx="2" />
+  <rect class="m-line-dim" x="270" y="132" width="25" height="4" rx="2" />
+  <rect class="m-line-dim" x="270" y="140" width="28" height="4" rx="2" />
+  <rect class="m-line-dim" x="236" y="158" width="61" height="4" rx="2" />
+  <rect class="m-line-dim" x="236" y="166" width="44" height="4" rx="2" />
+  <!-- the same sentence highlighted there, yellow, then green -->
+  <g class="m-leave" style="--m-at: 6.45">
+    <g transform="translate(236 93)">
+      <g class="m-grow-x" style="--m-at: 3.5">
+        <rect class="m-wash-yellow" x="0" y="0" width="50" height="10" rx="1" />
+      </g>
+    </g>
+  </g>
+  <rect class="m-wash-green m-light" style="--m-at: 6.45" x="236" y="93" width="50" height="10" rx="1" />
+  <!-- its annotation in the sidebar: the colour, the text quoted -->
+  <g transform="translate(190 44)">
+    <g class="m-pulse" style="--m-at: 4.15">
+    <g class="m-pop" style="--m-at: 3.6">
+      <rect class="m-card" x="0" y="0" width="30" height="32" rx="3" />
+      <g class="m-leave" style="--m-at: 6.45">
+        <circle class="m-wash-yellow" cx="7" cy="7" r="3.5" />
+        <circle class="m-wash-yellow" cx="7" cy="7" r="3.5" />
+      </g>
+      <g class="m-light" style="--m-at: 6.45">
+        <circle class="m-wash-green" cx="7" cy="7" r="3.5" />
+        <circle class="m-wash-green" cx="7" cy="7" r="3.5" />
+      </g>
+      <rect class="m-line" x="4" y="16" width="22" height="4" rx="2" />
+      <rect class="m-line" x="4" y="24" width="14" height="4" rx="2" />
+    </g>
+    </g>
+  </g>
+
+  <!-- the link, by way of zotero.org, and what travels on it -->
+  <path class="m-glyph" d="M152 89H168A4 4 0 0 0 168.5 81A6 6 0 0 0 157 80A4.5 4.5 0 0 0 152 89Z" />
+  <path class="m-link" d="M137 98H183" />
+  <g class="m-blink" style="--m-at: 3.05">
+    <g class="m-move" style="--m-at: 3.1; --m-dx: -36; --m-dy: 0">
+      <circle class="m-chip-on" cx="178" cy="98" r="4.5" />
+    </g>
+  </g>
+  <g class="m-blink" style="--m-at: 6.85">
+    <g class="m-move" style="--m-at: 6.9; --m-dx: 36; --m-dy: 0">
+      <circle class="m-chip-on" cx="142" cy="98" r="4.5" />
+    </g>
+  </g>
+
+  <!-- the colour popup under the release point, yellow pressed -->
+  <g class="m-leave" style="--m-at: 2.5">
+    <g transform="translate(94 110)">
+      <g class="m-pop" style="--m-at: 1.75">
+        <rect class="m-shadow" x="0" y="2" width="78" height="22" rx="6" />
+        <rect class="m-card" x="0" y="0" width="78" height="22" rx="6" />
+        <circle class="m-halo m-light" style="--m-at: 2.1" cx="11" cy="11" r="9" />
+        <circle class="m-key" cx="11" cy="11" r="6.2" />
+        <circle class="m-wash-yellow" cx="11" cy="11" r="5.5" />
+        <circle class="m-key" cx="26" cy="11" r="6.2" />
+        <circle class="m-wash-green" cx="26" cy="11" r="5.5" />
+        <circle class="m-key" cx="41" cy="11" r="6.2" />
+        <circle class="m-wash-blue" cx="41" cy="11" r="5.5" />
+        <circle class="m-key" cx="56" cy="11" r="6.2" />
+        <circle class="m-wash-purple" cx="56" cy="11" r="5.5" />
+        <path class="m-glyph" d="M66 9.5l3 3 3-3" />
+      </g>
+    </g>
+  </g>
+
+  <!-- the annotation's menu in Zotero (its reader's own): Add to Note, a
+       divider, then its colours in Zotero's order (Yellow, Red, Green, Blue,
+       Purple; more below them), Green pressed -->
+  <g class="m-leave" style="--m-at: 6.4">
+    <g transform="translate(216 52)">
+      <g class="m-pop" style="--m-at: 5.1">
+        <rect class="m-shadow" x="0" y="3" width="80" height="120" rx="6" />
+        <rect class="m-card" x="0" y="0" width="80" height="120" rx="6" />
+        <rect class="m-line-dim" x="8" y="9" width="44" height="4" rx="2" />
+        <path class="m-rule" d="M6 24H74" />
+        <circle class="m-wash-yellow" cx="12" cy="36" r="4" />
+        <circle class="m-wash-yellow" cx="12" cy="36" r="4" />
+        <rect class="m-line-dim" x="24" y="34" width="28" height="4" rx="2" />
+        <circle class="m-err" cx="12" cy="54" r="3.2" />
+        <circle class="m-err" cx="12" cy="54" r="1.6" />
+        <circle class="m-err" cx="12" cy="54" r="0.4" />
+        <rect class="m-line-dim" x="24" y="52" width="20" height="4" rx="2" />
+        <rect class="m-well m-light" style="--m-at: 6.1" x="4" y="63" width="72" height="18" rx="4" />
+        <circle class="m-wash-green" cx="12" cy="72" r="4" />
+        <circle class="m-wash-green" cx="12" cy="72" r="4" />
+        <text class="m-label" x="24" y="76">Green</text>
+        <circle class="m-wash-blue" cx="12" cy="90" r="4" />
+        <circle class="m-wash-blue" cx="12" cy="90" r="4" />
+        <rect class="m-line-dim" x="24" y="88" width="24" height="4" rx="2" />
+        <circle class="m-wash-purple" cx="12" cy="108" r="4" />
+        <circle class="m-wash-purple" cx="12" cy="108" r="4" />
+        <rect class="m-line-dim" x="24" y="106" width="32" height="4" rx="2" />
+      </g>
+    </g>
+  </g>
+
+  <!-- the hand: along the sentence, yellow, the annotation, Green, aside -->
+  <circle class="m-ripple m-press" style="--m-at: 1.1" cx="30" cy="98" r="7" />
+  <circle class="m-ripple m-press" style="--m-at: 2.35" cx="107" cy="123" r="7" />
+  <circle class="m-ripple m-press" style="--m-at: 5.05" cx="216" cy="52" r="7" />
+  <circle class="m-ripple m-press" style="--m-at: 6.3" cx="278" cy="124" r="7" />
+  <g class="m-move" style="--m-at: 7.85; --m-dx: 122; --m-dy: -26">
+    <g class="m-move" style="--m-at: 5.5; --m-dx: -62; --m-dy: -72">
+      <g class="m-move" style="--m-at: 4.2; --m-dx: -109; --m-dy: 71">
+        <g class="m-move" style="--m-at: 1.7; --m-dx: -5; --m-dy: -25">
+          <g class="m-move" style="--m-at: 1.15; --m-dx: -72; --m-dy: 0">
+            <g class="m-move" style="--m-at: 0.3; --m-dx: 40; --m-dy: 98">
+              <g transform="translate(154.4 148.4) scale(0.8)">
+                <path class="m-pointer" d="M2 2 L2 20 L7 15.5 L10.5 23 L14 21.5 L10.5 14 L17 14 Z" />
+              </g>
+            </g>
+          </g>
+        </g>
+      </g>
+    </g>
+  </g>
+</svg>

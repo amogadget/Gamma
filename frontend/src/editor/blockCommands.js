@@ -205,7 +205,7 @@ export const BLOCK_COMMANDS = [
     run: (c) => { c.row.onEnterSibling?.(c.block.id, { above: true }); },
   },
   {
-    // What the new-note Enter does (Settings → Keyboard, "Enter makes"),
+    // What the new-note Enter does (Settings → Reading & editing › Notes, "Enter makes"),
     // for the editing bar and anyone who wants it on another key.
     id: "block.newBelow", label: t("New block below"), group: GROUP_NOTES, keys: null, edits: true,
     run: (c) => { newBlockKey(c); },

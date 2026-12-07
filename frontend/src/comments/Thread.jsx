@@ -145,7 +145,7 @@ function Comment({ comment, me, owner, canComment, people, labelsFor, later, fie
       <div className="commentMain">
         <div className="commentMeta">
           <span className="commentAuthor" title={comment.agent ? byline : undefined}>{who || t("Someone")}</span>
-          {comment.agent ? <span className="commentFor" title={byline}>{agentFor(comment)}</span> : null}
+          {comment.agent && agentFor(comment) ? <span className="commentFor" title={byline}>{agentFor(comment)}</span> : null}
           <span className="commentTime" title={fmtDate(comment.created_at, { dateStyle: "medium", timeStyle: "short" })}>
             {formatRelativeTime(comment.created_at)}
           </span>
@@ -310,9 +310,9 @@ export function SignInToComment({ onSignIn }) {
 
 // The menus and popups a comment surface opens and draws outside itself: a
 // comment's "⋯" menu, a field's [[, @ and "/" menus, its LaTeX preview and
-// completion, another popover. A press in one is no press outside the
-// popover or the margin card.
-export const COMMENT_POPUPS = "[data-popover], .ctxMenu, .refPopup, .slashMenu, .mathPreviewTip, .latexAcPopup";
+// completion, its selection toolbar, another popover. A press in one is no
+// press outside the popover or the margin card.
+export const COMMENT_POPUPS = "[data-popover], .ctxMenu, .refPopup, .slashMenu, .mathPreviewTip, .latexAcPopup, .selTools";
 
 // A handler that keeps its identity and calls the latest one given: the
 // comments' [[link]] clicks, since BlockMarkdown leaves its handlers out of

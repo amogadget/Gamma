@@ -6,7 +6,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { importLegacyPicks, modelName, probeModel, removalNotice, resolveRoles, roleStatus, tasksAffectedBy, withPick } from "../src/ai/aiModels.js";
+import { MAX_CHAT_MODELS, chatModelList, importLegacyPicks, modelName, probeModel, removalNotice, resolveRoles, roleStatus, tasksAffectedBy, toggledChatModel, withPick,
+} from "../src/ai/aiModels.js";
 import { createModelsSync } from "../src/ai/modelsSync.js";
 
 const SHARED = JSON.parse(readFileSync(new URL("../../tests/shared/ai_models.json", import.meta.url), "utf8"));
@@ -39,6 +40,32 @@ test("a pick shows at once as the server will resolve it: the tasks that follow 
   assert.deepEqual([next.roles.chat.model, next.roles.metadata.model, next.roles.ink.model], [A2.id, B1.id, A2.id]);
   assert.equal(next.chat_migrated, false, "the chat's pick is the user's own now");
   assert.equal(withPick(info, "ink", B1.id).roles.ink.state, "ok");
+});
+
+test("a write keeps the chat models as shown, and a chat pick joins them last, while there is room, as the server's does", () => {
+  const info = { models: [A1, A2, B1], roles: resolveRoles([A1, A2, B1], { chat: B1.id }), translate_engines: [], favorites: [B1.id] };
+  assert.deepEqual(withPick(info, "chat", A2.id).favorites, [B1.id, A2.id]);
+  assert.deepEqual(withPick(info, "chat", B1.id).favorites, [B1.id], "listed already: it keeps its place");
+  assert.deepEqual(withPick(info, "metadata", A2.id).favorites, [B1.id], "another task's pick is not a chat model");
+  const full = { ...info, favorites: Array.from({ length: MAX_CHAT_MODELS }, (_, i) => `x${i}:m`) };
+  assert.equal(withPick(full, "chat", A2.id).favorites.length, MAX_CHAT_MODELS);
+  // the chat model shown at the list's head though the list lacks it (no pick: the first offered) joins it first
+  const unlisted = { ...info, roles: resolveRoles([A1, A2, B1], {}) };
+  assert.deepEqual(withPick(unlisted, "chat", A2.id).favorites, [A1.id, B1.id, A2.id]);
+  assert.deepEqual(withPick(unlisted, "metadata", A2.id).favorites, [A1.id, B1.id]);
+  assert.deepEqual(toggledChatModel(unlisted, B1.id), { on: true, favorites: [A1.id] });
+  assert.deepEqual(toggledChatModel(info, A2.id), { on: false, favorites: [B1.id, A2.id] });
+});
+
+test("the chat models as the chip and Settings list them: the chat model first when the list lacks it, one no longer offered kept", () => {
+  const listed = (info) => chatModelList(info).map((row) => [row.id, !!row.model, row.current]);
+  const info = { models: [A1, A2, B1], roles: resolveRoles([A1, A2, B1], { chat: A2.id }), favorites: [B1.id, A2.id, "gone:x"],
+    missing: { "gone:x": { model: "x", connection: "" } } };
+  assert.deepEqual(listed(info), [[B1.id, true, false], [A2.id, true, true], ["gone:x", false, false]]);
+  assert.equal(chatModelList(info)[2].label, "x", "named as `missing` names it");
+  // no pick: the first model offered is the chat model, listed first
+  assert.deepEqual(listed({ ...info, roles: resolveRoles([A1, A2, B1], {}), favorites: [B1.id] }), [[A1.id, true, true], [B1.id, true, false]]);
+  assert.deepEqual(chatModelList(null), []);
 });
 
 test("a task shows the exact name but keeps the routing ID and probes the original model", () => {

@@ -1,0 +1,122 @@
+<svg viewBox="0 0 320 200" xmlns="http://www.w3.org/2000/svg" focusable="false" data-len="9.7" data-beats="0.6 1.9 4.1 6.25 7.5" aria-label="An assistant searches and reads your library through Gamma, then cites the page">
+  <!-- Gamma is an MCP server (docs/dev/mcp.md; docs/user_guide/user_guide.md
+       "Assistants", "What an assistant can use"). Left, an assistant's
+       terminal (Codex: a tool call is a dot, the tool's name, its result under
+       a corner); right, Gamma with the page Paper open. A question with
+       @Gamma PDF (the mention Codex is told to use, SettingsIntegrations.jsx)
+       is typed. The first call, search_library, goes to Gamma at /mcp
+       (the link draws; a packet goes over and comes back with the hits); the
+       second, read_page, reads the page the same way. Reading changes nothing
+       in Gamma, so nothing lights there. The answer comes with a citation of
+       the page (p. 4): its link opens the page in Gamma with the quoted
+       passage marked (the citation links: "a PDF's passage, which opens in
+       Gamma marked"). The accent is what goes between the assistant and
+       Gamma: the link, its packets, the tool calls' dots, the citation and
+       the passage it marks.
+       Beats: 0.6 the question, 1.9 search_library, 4.1 read_page, 6.25 the
+       answer, 7.5 the citation clicked. The pointer rests in the terminal's
+       empty foot. -->
+
+  <!-- the assistant's terminal -->
+  <rect class="m-card" x="12" y="12" width="152" height="176" rx="6" />
+  <path class="m-glyph" d="M20 19l3 3-3 3M25 25h5" />
+  <text class="m-code" x="36" y="26">codex</text>
+  <path class="m-rule" d="M12 32H164" />
+  <rect class="m-well" x="16" y="36" width="144" height="148" rx="4" />
+
+  <!-- the question, typed after the prompt -->
+  <path class="m-glyph" d="M24 44l4 4-4 4" />
+  <text class="m-code m-appear" style="--m-at: 0.6" x="34" y="52">@Gamma PDF</text>
+  <rect class="m-line-dim m-type" style="--m-at: 0.75; --m-dur: 0.6" x="108" y="46" width="44" height="4" rx="2" />
+
+  <!-- the first call: search_library, and its hits -->
+  <g transform="translate(26 68)">
+    <circle class="m-chip-on m-pop" style="--m-at: 1.9" cx="0" cy="0" r="3" />
+  </g>
+  <text class="m-code m-appear" style="--m-at: 1.95" x="34" y="72">search_library</text>
+  <g class="m-appear" style="--m-at: 3.4">
+    <path class="m-glyph" d="M27 77v5h5" />
+    <rect class="m-line-dim" x="36" y="80" width="96" height="4" rx="2" />
+  </g>
+
+  <!-- the second call: read_page, and what it read -->
+  <g transform="translate(26 96)">
+    <circle class="m-chip-on m-pop" style="--m-at: 4.1" cx="0" cy="0" r="3" />
+  </g>
+  <text class="m-code m-appear" style="--m-at: 4.15" x="34" y="100">read_page</text>
+  <g class="m-appear" style="--m-at: 5.55">
+    <path class="m-glyph" d="M27 105v5h5" />
+    <rect class="m-line-dim" x="36" y="108" width="72" height="4" rx="2" />
+  </g>
+
+  <!-- the answer, and its citation of the page -->
+  <rect class="m-line-dim m-appear" style="--m-at: 6.25" x="24" y="124" width="128" height="4" rx="2" />
+  <rect class="m-line-dim m-appear" style="--m-at: 6.35" x="24" y="132" width="120" height="4" rx="2" />
+  <rect class="m-line-dim m-appear" style="--m-at: 6.45" x="24" y="144" width="60" height="4" rx="2" />
+  <g transform="translate(92 138)">
+    <g class="m-pop" style="--m-at: 6.6">
+      <rect class="m-chip-on" x="0" y="0" width="44" height="16" rx="4" />
+      <text class="m-code" x="6" y="12">p. 4</text>
+    </g>
+  </g>
+
+  <!-- Gamma, the page Paper open -->
+  <rect class="m-card" x="212" y="12" width="96" height="176" rx="6" />
+  <path class="m-glyph" d="M220 17h5l3 3v8h-8Z" />
+  <text class="m-label" x="234" y="26">Paper</text>
+  <path class="m-glyph" d="M294 19l5 5M299 19l-5 5" />
+  <path class="m-rule" d="M212 32H308" />
+  <rect class="m-well" x="216" y="36" width="88" height="148" rx="4" />
+  <rect class="m-card" x="222" y="42" width="76" height="136" rx="2" />
+  <rect class="m-line" x="230" y="50" width="40" height="6" rx="3" />
+  <rect class="m-line-dim" x="230" y="60" width="28" height="4" rx="2" />
+  <rect class="m-line-dim" x="230" y="72" width="60" height="4" rx="2" />
+  <rect class="m-line-dim" x="230" y="80" width="56" height="4" rx="2" />
+  <rect class="m-line-dim" x="230" y="88" width="60" height="4" rx="2" />
+  <rect class="m-line-dim" x="230" y="96" width="36" height="4" rx="2" />
+  <rect class="m-well" x="230" y="108" width="36" height="24" rx="2" />
+  <path class="m-glyph" d="M234 127L240 120L246 123L252 115L262 119" />
+  <rect class="m-line-dim" x="230" y="140" width="60" height="4" rx="2" />
+  <rect class="m-line-dim" x="230" y="148" width="58" height="4" rx="2" />
+  <rect class="m-line-dim" x="230" y="156" width="60" height="4" rx="2" />
+  <rect class="m-line-dim" x="230" y="164" width="44" height="4" rx="2" />
+  <!-- the passage the citation quotes, marked as the page opens at it -->
+  <path class="m-mark m-draw m-quick" pathLength="1" style="--m-at: 7.6" d="M229 150H289" />
+  <path class="m-mark m-draw m-quick" pathLength="1" style="--m-at: 7.75" d="M229 158H291" />
+
+  <!-- the MCP link between them, and each call's packet there and back -->
+  <text class="m-code m-light" style="--m-at: 2" x="174" y="80">/mcp</text>
+  <path class="m-link m-draw m-quick" pathLength="1" style="--m-at: 1.9" d="M165 88H211" />
+  <g class="m-blink" style="--m-at: 2.2">
+    <g class="m-move" style="--m-at: 2.3; --m-dx: -36; --m-dy: 0">
+      <circle class="m-chip-on" cx="206" cy="88" r="4.5" />
+    </g>
+  </g>
+  <g class="m-blink" style="--m-at: 2.8">
+    <g class="m-move" style="--m-at: 3; --m-dx: 36; --m-dy: 0">
+      <circle class="m-chip-on" cx="170" cy="88" r="4.5" />
+    </g>
+  </g>
+  <g class="m-blink" style="--m-at: 4.3">
+    <g class="m-move" style="--m-at: 4.4; --m-dx: -36; --m-dy: 0">
+      <circle class="m-chip-on" cx="206" cy="88" r="4.5" />
+    </g>
+  </g>
+  <g class="m-blink" style="--m-at: 4.9">
+    <g class="m-move" style="--m-at: 5.1; --m-dx: 36; --m-dy: 0">
+      <circle class="m-chip-on" cx="170" cy="88" r="4.5" />
+    </g>
+  </g>
+
+  <!-- the hand: in from the foot, the citation, aside -->
+  <circle class="m-ripple m-press" style="--m-at: 7.5" cx="130" cy="149" r="7" />
+  <g class="m-move" style="--m-at: 8.45; --m-dx: -10; --m-dy: -17">
+    <g class="m-move" style="--m-at: 6.9; --m-dx: 2; --m-dy: 15">
+      <g class="m-move" style="--m-at: 0.3; --m-dx: 2; --m-dy: 40">
+        <g transform="translate(138.4 164.4) scale(0.8)">
+          <path class="m-pointer" d="M2 2 L2 20 L7 15.5 L10.5 23 L14 21.5 L10.5 14 L17 14 Z" />
+        </g>
+      </g>
+    </g>
+  </g>
+</svg>

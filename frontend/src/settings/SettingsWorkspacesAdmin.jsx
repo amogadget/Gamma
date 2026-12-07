@@ -1,120 +1,53 @@
-// Settings → Server → Shared workspaces (admins): every shared workspace on
-// the server with its access, owners, members and size, each with Manage
-// (the workspace dialog from settingsWorkspace.jsx, in admin mode: access,
-// quota, ownership, kind conversion, join) and New workspace (for any
-// owner, private or public). Personal workspaces belong to an account, so
-// they sit under its row in Settings → Users (settingsUsers.jsx). GUI for
-// GET /api/admin/workspaces + /api/workspaces* (docs/dev/workspaces.md).
+// Settings → Workspaces, an admin's part (docs/dev/workspaces.md): every
+// shared workspace on the server (GET /api/admin/workspaces), which the
+// pane's one list shows beside the admin's own, those they are not a member
+// of tagged so and offering Join (as an owner); New shared workspace… (for
+// any owner, private or public, with an optional quota) on the list's New
+// menu; and the directories under workspaces/ that no workspace names, a
+// note under the list. Manage opens the workspace's page in admin mode
+// (access, quota, ownership, kind conversion, join; SettingsWorkspace.jsx
+// ManageWorkspaceDialog). Personal workspaces belong to an account, so they
+// sit under its row in Settings → Users (SettingsUsers.jsx).
 import React from "react";
-import { API, apiJson, fmtBytes } from "../shared/lib/utils";
+import { API, apiJson } from "../shared/lib/utils";
 import { MenuSelect } from "../shared/ui/Menus";
-import { Section, SubDialog, Field, DialogButtons, Empty, UnitInput, AccountPicker } from "./SettingsKit";
-import { ManageWorkspaceDialog, useAccounts, ACCESS_OPTIONS, PUBLIC_ROLE_OPTIONS } from "./SettingsWorkspace";
+import { FormNotice } from "./SettingsKit";
+import { SubDialog, Field, DialogButtons } from "./DialogKit";
+import { AccountPicker } from "./AccountPicker";
+import { UnitInput } from "./SettingsPaneKit";
 import { useSettingsRead } from "./settingsReads.js";
-import { GlobeIcon, PenIcon, PlusIcon, UsersIcon } from "../shared/ui/Icons";
+import { GlobeIcon, UsersIcon } from "../shared/ui/Icons";
 import { MorphText } from "../shared/ui/MotionWidgets";
-import { TaskBlock } from "../tasks/TasksTray";
-import { useActiveJobs, useJobEnd } from "../tasks/useTasks";
-import { t, tn } from "../shared/i18n/i18n.js";
+import { t } from "../shared/i18n/i18n.js";
 import { composing } from "../shared/lib/hotkeys.js";
 
-export function WorkspacesAdmin({ value }) {
-  const { me, workspaces: mine, switchWorkspace, refreshSession, tasks, setStatus, confirm, closeSettings } = value;
-  // {workspaces, orphans}: the Server pane's read (settingsReads.js)
-  const { data: listing, error: readError, reload } = useSettingsRead("/admin/workspaces");
-  const [ownError, setError] = React.useState("");
-  const error = ownError || readError;
-  const [manage, setManage] = React.useState(null);   // workspace id
-  const [creating, setCreating] = React.useState(false);
-  const accounts = useAccounts();
-  const refresh = React.useCallback(() => {
-    reload().then(() => setError(""), (err) => setError(err.message));
-  }, [reload]);
-  const deleting = useActiveJobs(tasks, "workspace-delete", "ws");
-  useJobEnd(tasks, ["workspace-delete"], refresh);
+// Who may open a shared workspace, and the role everyone gets in a public
+// one: what an admin decides (here and in the Manage page's AccessRows).
+export const ACCESS_OPTIONS = [["private", t("Private"), UsersIcon], ["public", t("Public"), GlobeIcon]];
+export const PUBLIC_ROLE_OPTIONS = [["viewer", t("Everyone can view")], ["editor", t("Everyone can edit")]];
 
-  const shared = (listing?.workspaces || []).filter((w) => !w.personal);
-  const openable = new Set((mine || []).map((w) => w.id));
+// The server's shared workspaces as an admin sees them, the pane's read
+// (settingsReads.js PANE_READS.workspaces): {shared (null while loading),
+// orphans, error, reload}. For anyone else nothing is read.
+export function useAdminWorkspaces(admin) {
+  const { data, error, reload } = useSettingsRead(admin ? "/admin/workspaces" : null);
+  return { shared: data ? (data.workspaces || []).filter((w) => !w.personal) : null, orphans: data?.orphans || [], error, reload };
+}
 
-  function row(w) {
-    const owners = w.members.filter((m) => m.role === "owner").map((m) => m.username);
-    const isPublic = w.access === "public";
-    const job = deleting.get(w.id);
-    return (
-      <div key={w.id} className="aiProvRow">
-        <span className={`aiProvAvatar ${isPublic ? "active" : ""}`}>
-          {isPublic ? <GlobeIcon size={16} /> : <UsersIcon size={16} />}
-        </span>
-        <span className="aiProvMeta">
-          <span className="aiProvName">
-            {w.name}
-            {isPublic ? <span className="uiTag">{w.public_role === "editor" ? t("public · everyone edits") : t("public · everyone views")}</span> : null}
-          </span>
-          <span className="aiProvDesc">
-            {`${owners.length ? t("owner {names}", { names: owners.join(", ") }) : t("no owner")} · ${tn("{n} member", "{n} members", w.members.length)}`}
-            {` · ${fmtBytes(w.used_bytes)}`}
-            {w.quota_mb ? t(" of {quota_mb} MB", { quota_mb: w.quota_mb }) : ""}
-          </span>
-        </span>
-        <span className="aiProvActions">
-          {openable.has(w.id) ? (
-            <button className="uiBtn sm" disabled={!!job} onClick={() => { closeSettings?.(); switchWorkspace(w.id); }}>{t("Open")}</button>
-          ) : null}
-          <button className="uiBtn sm" disabled={!!job} onClick={() => setManage(w.id)} title={t("Manage {name}", { name: w.name })}>
-            <PenIcon size={14} /> {t("Manage")}
-          </button>
-        </span>
-        {job ? <div className="aiProvSub"><TaskBlock task={job} tasks={tasks} /></div> : null}
-      </div>
-    );
-  }
-
+// The directories a workspace left behind (or another tool made) under
+// workspaces/, which no workspace names: a note for the admin to look.
+export function OrphanDirs({ orphans }) {
+  if (!orphans.length) return null;
   return (
-    <>
-      {!listing && !error ? <Empty icon={UsersIcon} loading>{t("Loading…")}</Empty> : null}
-      {error ? <Empty icon={UsersIcon}>{t("Workspaces unavailable — {error}", { error: error })}</Empty> : null}
-      {listing ? (
-        <>
-          <Section
-            title={t("Shared workspaces")}
-            action={(
-              <button className="uiBtn sm" onClick={() => setCreating(true)}>
-                <PlusIcon size={14} /> {t("New workspace")}
-              </button>
-            )}
-          >
-            {shared.length ? shared.map(row) : <Empty icon={UsersIcon}>{t("No shared workspaces yet.")}</Empty>}
-          </Section>
-          {listing.orphans?.length ? (
-            <div className="settingsPaneHint">
-              {t("Directories under workspaces/ that no workspace names (inspect or delete by hand):")} {listing.orphans.join(", ")}
-            </div>
-          ) : null}
-        </>
-      ) : null}
-
-      {manage ? (
-        <ManageWorkspaceDialog
-          wsId={manage} me={me} admin accounts={accounts} tasks={tasks} confirm={confirm} setStatus={setStatus}
-          canOpen={openable.has(manage)}
-          onOpen={() => { closeSettings?.(); switchWorkspace(manage); }}
-          onClose={() => { setManage(null); refresh(); refreshSession?.(); }}
-        />
-      ) : null}
-      {creating ? (
-        <NewWorkspaceDialog
-          me={me} accounts={accounts} setStatus={setStatus}
-          onCreated={() => { setCreating(false); refresh(); refreshSession?.(); }}
-          onClose={() => setCreating(false)}
-        />
-      ) : null}
-    </>
+    <FormNotice tone="info">
+      {t("Directories under workspaces/ that no workspace names (inspect or delete by hand):")} {orphans.join(", ")}
+    </FormNotice>
   );
 }
 
 // New shared workspace: a name, an owner picked from the directory (you, by
 // default), private or public with its public role, and an optional quota.
-function NewWorkspaceDialog({ me, accounts, setStatus, onCreated, onClose }) {
+export function NewWorkspaceDialog({ me, accounts, setStatus, onCreated, onClose }) {
   const [form, setForm] = React.useState({ name: "", owner: me, access: "private", public_role: "viewer", quota_mb: "" });
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState("");
@@ -145,7 +78,7 @@ function NewWorkspaceDialog({ me, accounts, setStatus, onCreated, onClose }) {
   return (
     <SubDialog title={t("New shared workspace")} onClose={onClose} draft={form}>
       <div className="settingsForm">
-        <Field label={t("Name")} hint={t("A lab, a course, a reading room — personal workspaces are made from Manage workspaces")}>
+        <Field label={t("Name")} hint={t("A lab, a course, a reading room")}>
           <input
             className="aiKeyInput" type="text" autoFocus value={form.name}
             onChange={(e) => set({ name: e.target.value })}
@@ -166,7 +99,7 @@ function NewWorkspaceDialog({ me, accounts, setStatus, onCreated, onClose }) {
         <Field label={t("Workspace quota")} hint={t("Total uploads · blank = unlimited")}>
           <UnitInput unit="MB" min={0} placeholder={t("unlimited")} value={form.quota_mb} onChange={(quota_mb) => set({ quota_mb })} />
         </Field>
-        {error ? <div className="settingsPaneHint aiKeysError">{error}</div> : null}
+        {error ? <FormNotice>{error}</FormNotice> : null}
         <DialogButtons footnote={form.name.trim() && form.owner ? null : t("Give it a name and an owner to continue.")}>
           <button className="uiBtn" onClick={onClose}>{t("Cancel")}</button>
           <button className="uiBtn primary" disabled={busy || !form.name.trim() || !form.owner} onClick={submit}>

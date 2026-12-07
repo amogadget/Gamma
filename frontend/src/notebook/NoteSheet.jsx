@@ -25,7 +25,8 @@ import { NotebookIcon, PenIcon, PlusIcon, SheetIcon } from "../shared/ui/Icons";
 import { t } from "../shared/i18n/i18n.js";
 
 // {marks (surface → marks, markup/MarkupLayers.jsx useMarks), inkOpen (the
-// strip is open), onPen(), onPaper(sheetId, paper), onPaperAll(paper),
+// strip is open), onPen(), onPenPreload() (fetches the strip, on the pen
+// button's hover or focus), onPaper(sheetId, paper), onPaperAll(paper),
 // onAddAfter(sheetId), onNotebookView(sheetId) (a page without a PDF)}; null in the
 // notebook view.
 export const NoteSheetContext = createContext(null);
@@ -82,7 +83,8 @@ export function NoteSheet({ block, number }) {
       <div className="noteSheetBar">
         {editable ? (
           <button type="button" className={"ctlBtn" + (ctx.inkOpen ? " modeActive" : "")} aria-pressed={ctx.inkOpen}
-            onClick={press || ctx.onPen} aria-label={t("Write on this page")} data-guide="sheet.pen"
+            onClick={press || ctx.onPen} onPointerEnter={ctx.onPenPreload} onFocus={ctx.onPenPreload}
+            aria-label={t("Write on this page")}
             title={ctx.inkOpen ? t("Close the markup tools (Esc)") : t("Handwriting: write on this page with a pen, highlighter or eraser")}>
             <PenIcon size={16} />
           </button>

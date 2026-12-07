@@ -1,0 +1,10 @@
+<svg viewBox="0 0 56 16" xmlns="http://www.w3.org/2000/svg" focusable="false">
+  <!-- clip-parts/avatars.svg. People and agents (m-avatar-1, -2, -3, the presence colours), r 8, 20
+       apart. A person's cursor or tag takes the same number. Place one with a
+       parent g transform at its centre; m-pop brings one in. -->
+  <g>
+    <circle class="m-avatar-1" cx="8" cy="8" r="8" />
+    <circle class="m-avatar-2" cx="28" cy="8" r="8" />
+    <circle class="m-avatar-3" cx="48" cy="8" r="8" />
+  </g>
+</svg>

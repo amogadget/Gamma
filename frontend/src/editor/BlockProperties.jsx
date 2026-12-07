@@ -34,7 +34,7 @@ import { T, t } from "../shared/i18n/i18n.js";
 import { inkFor, subscribe as inkSubscribe, currentVersion as inkVersion } from "../ink/inkStore.js";
 import { CLIENT_ID } from "../collaboration/usePageCollab.js";
 import { zoteroReadonlyWords } from "../collaboration/ZoteroPage.jsx";
-import { highlightCode } from "./codeHighlight.js";
+import { highlightCode, useCodeHighlightReady } from "./codeHighlight.js";
 import { DIFFER_MS, changedKeys, effectiveKind, headInfo, jsonSources, jsonText, propertySections, refsToFetch, statusChips,
   timeDisplay } from "./blockProps.js";
 import "./blockProperties.css";
@@ -261,7 +261,8 @@ export default function BlockProperties({ target, live, isOpenPage = false, ctx,
   const sources = useMemo(() => jsonSources(mine, server), [mine, server]);
   const shownSource = source === "server" && !sources.server ? "block" : source;
   const json = jsonText(shownSource === "server" ? sources.server : shownSource === "block" ? sources.block : sources.properties);
-  const jsonHtml = useMemo(() => (view === "json" ? highlightCode(json, "json") : ""), [json, view]);
+  const hlReady = useCodeHighlightReady(); // the JSON colours once the highlighter is in
+  const jsonHtml = useMemo(() => (view === "json" ? highlightCode(json, "json") : ""), [json, view, hlReady]);
 
   const toggle = (key, was) => setOpen((o) => ({ ...o, [key]: !was }));
 

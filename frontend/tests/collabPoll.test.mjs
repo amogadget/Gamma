@@ -51,7 +51,7 @@ function server() {
 function setup(t, { canWrite = true, fallback = true, srv = server() } = {}) {
   const h = {
     srv, calls: [], remote: [], reloads: [], status: [], notices: [], comments: [], builds: [], sockets: [],
-    timers: new Map(), now: 0, hidden: false, me: null, peers: [], vault: 0, computer: 0, ocr: [],
+    timers: new Map(), now: 0, hidden: false, me: null, peers: [], vault: 0, computer: 0, ocr: [], aiChanges: [],
   };
   let timerId = 0;
   const options = {
@@ -81,6 +81,7 @@ function setup(t, { canWrite = true, fallback = true, srv = server() } = {}) {
     opts: () => options,
     onPeers: (p) => { h.peers = p; },
     onMe: (m) => { h.me = m; },
+    onAiChanges: (pageId) => h.aiChanges.push(pageId),
     fallback,
     hidden: () => h.hidden,
     timers: {
@@ -248,6 +249,41 @@ test("a run's first answer refetches the threads and the vault's standing and se
   await h.advance(POLL_MS);
   assert.equal(h.polls().length, asked + 1);
   assert.deepEqual(h.comments, [null, null, null], "showing again starts a run: the threads again");
+});
+
+test("a run's first answer, every POLL_COMMENTS_EVERY after and an answer with others' edits read the page's suggestions again", async (t) => {
+  const h = setup(t);
+  await polling(h);
+  assert.deepEqual(h.aiChanges, ["page-a"], "the run's first answer, as a hello would: a suggestion's nudge has no log");
+  await h.advance(POLL_MS);
+  assert.equal(h.aiChanges.length, 1, "nothing new: nothing asked");
+  h.edit([block("a", "mine"), { ...block("b"), position: "a1" }]);
+  await h.advance(POLL_MS);
+  assert.equal(h.aiChanges.length, 1, "our own edit: its answer brought its rows");
+  h.srv.add([{ op: "set", id: "b", content: "theirs" }]);
+  await h.advance(POLL_MS);
+  assert.deepEqual(h.aiChanges, ["page-a", "page-a"], "someone else's edit, read from the log, which carries no rows");
+  for (let i = 0; i < POLL_COMMENTS_EVERY; i++) await h.advance(POLL_MS);
+  assert.equal(h.aiChanges.length, 3, `again within the ${POLL_COMMENTS_EVERY} answers after, as the threads are`);
+});
+
+test("our own edit the poll read from the log before its answer came reads the page's suggestions again once the answer brings rows", async (t) => {
+  const h = setup(t);
+  await polling(h);
+  const log = h.srv.api, answer = deferred();
+  const changes = { rows: [{ id: "c1", page_id: "page-a", block_id: "a", kind: "edit", tool: "edit_block" }], dropped: [], closed: {} };
+  h.srv.api = async (url, init) => {
+    if (init?.method !== "POST") return log(url, init);
+    const b = h.srv.add(JSON.parse(init.body).ops, ME); // committed: in the log the poll reads
+    await answer.promise;
+    return { ...b, cursor: null, changes };
+  };
+  h.edit([block("a", "mine"), { ...block("b"), position: "a1" }]);
+  await h.advance(POLL_MS); // the batch goes out, and the poll's next read finds it, without rows
+  assert.equal(h.aiChanges.length, 1, "our own batch, read from the log: its answer is still to come");
+  answer.resolve();
+  await settle();
+  assert.deepEqual(h.aiChanges, ["page-a", "page-a"], "its rows came after a copy the page has applied: read again");
 });
 
 test("a 410 or a reload batch refetches the page and polls nothing until its load, then since the load's seq; a failed refetch resumes too", async (t) => {

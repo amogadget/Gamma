@@ -218,7 +218,7 @@ def google_api_base() -> str:
 # desktop applications" (Microsoft's page, on the server's own computer;
 # the port is not matched), asking for Files.ReadWrite, User.Read and
 # offline_access. A public client has no secret. Registered as "Gamma PDF"
-# in the xwtim directory (docs/dev/debugging.md "OneDrive"). A server may
+# in the xwtim directory (docs/dev/backups.md "OneDrive"). A server may
 # use its own instead (manage.py cloud-client onedrive <id>); a build with
 # none reads "Not available".
 ONEDRIVE_CLIENT_ID = "180e2624-e809-4621-b4c9-6271859dc18e"
@@ -280,7 +280,7 @@ def guest_max_override() -> int | None:
     """``GAMMA_GUEST_MAX``: how many guest accounts may live at once, as the
     public demo's environment sets it (and the account server sets 0, no
     guests, on a hosted container); None unless it holds a whole number of
-    0 or more. Elsewhere an admin sets it in Settings → Users → Guests
+    0 or more. Elsewhere an admin sets it in Settings → Users › Sign-in
     (gamma/server_options.py ``guest_max``)."""
     try:
         value = int(os.environ.get("GAMMA_GUEST_MAX", "").strip())
@@ -301,7 +301,7 @@ def demo_override() -> bool:
     return _env_on("GAMMA_DEMO")
 
 
-# --- Text recognition (gamma/ocr_engine.py, gamma/pdf_ocr.py) -----------------
+# --- OCR (gamma/ocr_engine.py, gamma/pdf_ocr.py) -----------------
 
 def tessdata_dir() -> Path:
     """Where the text recognition models are: ``GAMMA_TESSDATA_DIR`` (the
@@ -319,7 +319,7 @@ def ocr_override() -> bool | None:
     0/false/no/off), as a hosted container's environment turns text
     recognition on (docs/dev/hosted.md) or the desktop's engine check does;
     None when it is unset or says neither. Elsewhere an admin sets it in
-    Settings → Server → Text recognition (gamma/server_options.py
+    Settings → Maintenance → OCR (gamma/server_options.py
     ``ocr_enabled``). Read when asked, so a test can turn it either way."""
     raw = os.environ.get("GAMMA_OCR", "").strip().lower()
     if raw in ("1", "true", "yes", "on"):

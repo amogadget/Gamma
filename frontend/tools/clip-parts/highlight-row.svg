@@ -1,0 +1,20 @@
+<svg viewBox="0 0 84 40" xmlns="http://www.w3.org/2000/svg" focusable="false">
+  <!-- clip-parts/highlight-row.svg. A highlight's block in Notes (editor/BlockTree.jsx): its dot in the
+       highlight's colour (.highlightDot, a wash class), the page tag, and the
+       passage quoted in .blockQuote. The quote's bar is drawn in the same
+       wash, twice over so it holds on light themes (the app draws it grey and
+       colours only the dot): the row then reads as that passage. Plain note
+       rows around it are bars with no dot. 84 × 40, the dot's centre at
+       (4, 4). Place it with a parent g transform="translate(x y)"; land the
+       tag with m-appear and the quote with m-grow-y in a g of its own, and
+       give the dot its own g (m-pop, then m-pulse) for a link to end at. -->
+  <g>
+    <circle class="m-wash-yellow" cx="4" cy="4" r="4.5" />
+    <rect class="m-line-dim" x="12" y="2" width="16" height="4" rx="2" />
+    <rect class="m-chip" x="12" y="10" width="70" height="30" rx="2" />
+    <rect class="m-wash-yellow" x="12" y="10" width="5" height="30" />
+    <rect class="m-wash-yellow" x="12" y="10" width="5" height="30" />
+    <rect class="m-line" x="23" y="19" width="52" height="4" rx="2" />
+    <rect class="m-line" x="23" y="27" width="34" height="4" rx="2" />
+  </g>
+</svg>

@@ -313,6 +313,16 @@ def steers_of(holder: str) -> list[dict]:
     return [{"id": kept["id"], "run": kept["run"], "steer": item} for kept in taken for item in kept["items"]]
 
 
+def _for_older(ran: list[dict]) -> dict:
+    """The claim's ``skill``, for a computer before several, which reads
+    that one alone (its home.py ``_skill``): the one skill, or for several
+    the first's name with no instructions, which such a computer reads as a
+    skill gone and fails the turn rather than run part of the request. The
+    turn's start refuses a turn of several for it (``registry.runs_skills``);
+    this holds for one taken back to an older app between the two."""
+    return ran[0] if len(ran) == 1 else {"name": ran[0]["name"], "instructions": None}
+
+
 def claim(ws: str, turn_id: str, *, user_id: str, holder: str, computer_id: str, run: str, agent: str,
           computer: str = "") -> dict:
     """The run ``run`` of the computer ``holder`` (a computer of
@@ -321,12 +331,13 @@ def claim(ws: str, turn_id: str, *, user_id: str, holder: str, computer_id: str,
     agent with that computer: the row and its message ``running``, in one
     step under the write lock → ``{turn: {id, conversation_id, bucket,
     title, text, selections, model, effort, speed, for: {id, username},
-    skill?, thread_id?, comment_id?}, history, about, dir, seen, thread?}``:
+    skills?, skill?, thread_id?, comment_id?}, history, about, dir, seen, thread?}``:
     ``for`` the account the turn is for (``user_id`` itself, or a
     co-author: the route checks it is one the agent serves), the
-    conversation's title, the person's message, the skill it ran with its
-    instructions rendered here from that account's catalog (``{name,
-    instructions}``, ``chats.skill_of``: the computer need not have it), the
+    conversation's title, the person's message, the skills it ran with
+    their instructions rendered here from that account's catalog (``[{name,
+    instructions}]``, ``chats.skills_of``: the computer need not have them;
+    ``skill`` the same for a computer before several, ``_for_older``), the
     conversation's earlier
     messages as the turn's prompt takes them (``[{role: owner | agent,
     text}]``, the last ``EARLIER``), what it is about (``about``: its path
@@ -336,7 +347,7 @@ def claim(ws: str, turn_id: str, *, user_id: str, holder: str, computer_id: str,
     ``threads.entry_of``, with its PDF place, from which the computer finds
     its source line). The same run taking it again (a retry) is answered
     again. A turn whose bucket is gone, or is no longer in the work folder
-    its conversation works in, or whose skill was deleted since it was
+    its conversation works in, or one of whose skills was deleted since it was
     sent, fails. ChatError 404 for no turn of that
     computer's, 409 when another run holds it, it is no longer queued, or it
     is another agent's (left queued)."""
@@ -375,14 +386,15 @@ def claim(ws: str, turn_id: str, *, user_id: str, holder: str, computer_id: str,
         found = chats.about(conn, row["bucket"])
         where = dir_of(Tree.read(conn), conversation)
         person = next((m for m in reversed(messages[:at]) if m.get("role") == "user"), None) or {}
-        skill = chats.skill_of(row["user_id"], person)
+        ran = chats.skills_of(row["user_id"], person)
+        gone = next((one for one in ran if one["instructions"] is None), None)
         if found is None:
             refusal = "What this conversation is about is gone."
         elif where["kind"] == "vault" and found["w"] != where["id"]:
             refusal = ("This page is no longer a file of the synced folder." if found["kind"] == "page"
                        else "This folder is no longer in the synced folder.")
-        elif skill is not None and skill["instructions"] is None:
-            refusal = chats.SKILL_GONE.format(name=skill["name"])
+        elif gone is not None:
+            refusal = chats.SKILL_GONE.format(name=gone["name"])
         else:
             refusal = ""
         if refusal:
@@ -406,7 +418,8 @@ def claim(ws: str, turn_id: str, *, user_id: str, holder: str, computer_id: str,
     turn = {"id": turn_id, "conversation_id": row["conversation_id"], "bucket": row["bucket"],
             "title": conversation["title"], "text": person.get("text") or "", "selections": person.get("selections") or [],
             "model": reply.get("model") or "", "effort": reply.get("effort") or "", "speed": reply.get("speed") or "",
-            "for": {"id": row["user_id"], "username": username}, **({"skill": skill} if skill else {})}
+            "for": {"id": row["user_id"], "username": username},
+            **({"skills": ran, "skill": _for_older(ran)} if ran else {})}
     out = {"turn": turn, "history": earlier, "about": found, "dir": where, "seen": page_now()}
     if conversation["thread_id"]:
         turn.update(thread_id=conversation["thread_id"], comment_id=person.get("comment_id") or "")

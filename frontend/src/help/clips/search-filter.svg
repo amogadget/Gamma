@@ -1,0 +1,156 @@
+<svg viewBox="0 0 320 200" xmlns="http://www.w3.org/2000/svg" focusable="false" data-len="8" data-beats="1.35 2.85 4 5.5" aria-label="Tab turns a folder's name into a filter; a word then finds notes and PDF text in it">
+  <!-- Workspace search (search/SearchPanel.jsx; docs/dev/home_library.md
+       "Listing, sorting, filtering"; search/searchFilters.js). The pointer
+       presses Search in the top bar (data-guide header.search) and steps
+       aside; the popover opens under it, its box focused: the details
+       chevron before the box, turned down (on the home page the details are
+       open: Chevron dir right, .turnChev.right.open), the box with its
+       placeholder, then the Aa and ab toggles; under it, the hint the
+       details show while the box is empty. The start of a folder's name is
+       typed into the empty box: the dropdown offers the folder Thesis with
+       its Tab hint (suggest offers a folder or a label only while the whole
+       box is part of its name; categorySuggestions, searchSuggestHint). Tab
+       takes it (confirmLabel): the folder becomes a chip at the box's start
+       (searchChip, folder glyph, name and x) and the box is emptied, its
+       placeholder now "Search within labeled pages...". The first section,
+       "Filters: Thesis", lists the folder's pages as title rows (the kind
+       glyph and title, then the filing line): here its one paper, a PDF. A word is typed after the
+       chip: the groups answer under Filters, each kept to the folder's pages
+       (pages_in_scope): Notes, Library PDFs (a page tag after the title),
+       both on that paper.
+       Each hit is two lines, the head and the text with the word marked
+       (mark.searchMark). No title holds the word, so there is no Titles
+       group. The fragment's own hits, which a run lists under the dropdown
+       once the server answers, are left out, as is the "Searching..." line;
+       the details' hint goes as the box is typed into (it shows only while
+       the box is empty). The details toggle is on
+       (.searchToggle.on, a neutral tray); the top bar's Search is lit while
+       the popover is open (activeIcon). The pointer enters from the bottom
+       margin at 0.3 s and rests in the library's empty foot.
+       Beats: 1.35 Search, 2.85 the folder's name typed, 4 Tab, 5.5 the word.
+       The accent is the filter: the chip. -->
+
+  <!-- the window: the top bar with Search, the library under it -->
+  <rect class="m-card" x="12" y="12" width="296" height="176" rx="6" />
+  <rect class="m-line-dim" x="24" y="22" width="44" height="4" rx="2" />
+  <!-- Search lit while its popover is open (.topbar .iconBtn.activeIcon,
+       bg-hover) -->
+  <rect class="m-well m-light" style="--m-at: 1.4" x="228" y="16" width="72" height="16" rx="4" />
+  <path class="m-glyph" d="M202 19v10M197 24h10" />
+  <circle class="m-glyph" cx="236" cy="23" r="4" />
+  <path class="m-glyph" d="M239 26l3 3" />
+  <text class="m-label" x="246" y="28">Search</text>
+  <path class="m-rule" d="M12 36H308" />
+  <rect class="m-well" x="16" y="40" width="288" height="144" rx="4" />
+  <rect class="m-card" x="24" y="48" width="60" height="60" rx="4" />
+  <rect class="m-well" x="28" y="52" width="52" height="28" rx="2" />
+  <rect class="m-line" x="30" y="88" width="40" height="4" rx="2" />
+  <rect class="m-line-dim" x="30" y="96" width="28" height="4" rx="2" />
+
+  <!-- the search popover under the button: the details chevron, the box,
+       Aa and ab -->
+  <g transform="translate(92 40)">
+    <g class="m-pop" style="--m-at: 1.4">
+      <rect class="m-shadow" x="0" y="3" width="212" height="144" rx="6" />
+      <rect class="m-card" x="0" y="0" width="212" height="144" rx="6" />
+      <!-- the details toggle on (.searchToggle.on), drawn neutral so the
+           accent stays the filter -->
+      <rect class="m-well" x="4" y="6" width="16" height="16" rx="2" />
+      <path class="m-glyph" d="M8.5 12.5l3.5 3.5 3.5-3.5" />
+      <rect class="m-well" x="22" y="4" width="142" height="20" rx="4" />
+      <path class="m-glyph" d="M170.5 18l2.75-8 2.75 8M171.5 15.5h3.5M181.3 14.2v3.8" />
+      <circle class="m-glyph" cx="179.5" cy="16.2" r="1.8" />
+      <path class="m-glyph" d="M196.3 13.7v3.8M198.5 10v7.5M192.5 20.5h10" />
+      <circle class="m-glyph" cx="194.5" cy="15.7" r="1.8" />
+      <circle class="m-glyph" cx="200.3" cy="15.7" r="1.8" />
+    </g>
+  </g>
+
+  <!-- the empty box's placeholder and the details' hint -->
+  <g class="m-leave" style="--m-at: 2.85">
+    <rect class="m-line-dim m-light" style="--m-at: 1.6" x="120" y="52" width="112" height="4" rx="2" />
+  </g>
+  <g class="m-leave" style="--m-at: 2.85">
+    <rect class="m-line-dim m-light" style="--m-at: 1.6" x="100" y="72" width="140" height="4" rx="2" />
+  </g>
+
+  <!-- the box: the folder's name typed; Tab makes it a chip and empties the
+       box; then the word -->
+  <g class="m-leave" style="--m-at: 4.1">
+    <path class="m-text m-type" style="--m-at: 2.85; --m-dur: 0.4" d="M120 54H140" />
+  </g>
+  <g transform="translate(118 46)">
+    <g class="m-pop" style="--m-at: 4.25">
+      <rect class="m-chip-on" x="0" y="0" width="76" height="16" rx="2" />
+      <path class="m-glyph-on" d="M5 5a1 1 0 0 1 1-1h2.6l1.2 1.2h4a1 1 0 0 1 1 1V11a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1Z" />
+      <text class="m-label-on" x="20" y="12">Thesis</text>
+      <path class="m-glyph-on" d="M64 5l6 6M70 5l-6 6" />
+    </g>
+  </g>
+  <g class="m-leave" style="--m-at: 5.5">
+    <rect class="m-line-dim m-light" style="--m-at: 4.35" x="200" y="52" width="48" height="4" rx="2" />
+  </g>
+  <path class="m-text m-type" style="--m-at: 5.5; --m-dur: 0.5" d="M200 54H228" />
+
+  <!-- Filters: the folder's pages, as title rows: its one paper, a PDF -->
+  <text class="m-label m-appear" style="--m-at: 4.45" x="100" y="80">Filters: Thesis</text>
+  <g class="m-appear" style="--m-at: 4.6">
+    <path class="m-glyph" d="M104 86h4.5l2.5 2.5v5.5h-7ZM106 91h3" />
+    <rect class="m-line" x="116" y="88" width="84" height="4" rx="2" />
+    <rect class="m-line-dim" x="104" y="96" width="28" height="4" rx="2" />
+  </g>
+
+  <!-- the word's hits, kept to the folder: Notes, then Library PDFs, both
+       on that paper; the word marked in each -->
+  <g class="m-appear" style="--m-at: 6.35">
+    <text class="m-label" x="100" y="116">Notes</text>
+    <path class="m-glyph" d="M104 122h4.5l2.5 2.5v5.5h-7ZM106 127h3" />
+    <rect class="m-line" x="116" y="124" width="84" height="4" rx="2" />
+    <rect class="m-line-dim" x="104" y="132" width="20" height="4" rx="2" />
+    <rect class="m-wash-yellow" x="126" y="130" width="32" height="8" rx="2" />
+    <rect class="m-wash-yellow" x="126" y="130" width="32" height="8" rx="2" />
+    <rect class="m-line" x="128" y="132" width="28" height="4" rx="2" />
+    <rect class="m-line-dim" x="160" y="132" width="72" height="4" rx="2" />
+  </g>
+  <g class="m-appear" style="--m-at: 6.5">
+    <text class="m-label" x="100" y="152">Library PDFs</text>
+    <path class="m-glyph" d="M104 158h4.5l2.5 2.5v5.5h-7ZM106 163h3" />
+    <rect class="m-line" x="116" y="160" width="84" height="4" rx="2" />
+    <rect class="m-chip" x="206" y="156" width="20" height="12" rx="2" />
+    <rect class="m-line-dim" x="210" y="160" width="12" height="4" rx="2" />
+    <rect class="m-line-dim" x="104" y="168" width="36" height="4" rx="2" />
+    <rect class="m-wash-yellow" x="142" y="166" width="32" height="8" rx="2" />
+    <rect class="m-wash-yellow" x="142" y="166" width="32" height="8" rx="2" />
+    <rect class="m-line" x="144" y="168" width="28" height="4" rx="2" />
+    <rect class="m-line-dim" x="176" y="168" width="60" height="4" rx="2" />
+  </g>
+
+  <!-- the dropdown under the box: the folder Thesis, and its Tab -->
+  <g class="m-leave" style="--m-at: 4.1">
+    <g transform="translate(114 68)">
+      <g class="m-pop" style="--m-at: 3.3">
+        <rect class="m-shadow" x="0" y="2" width="142" height="24" rx="4" />
+        <rect class="m-card" x="0" y="0" width="142" height="24" rx="4" />
+        <rect class="m-well" x="1" y="1" width="140" height="22" rx="3" />
+        <path class="m-glyph" d="M10 9a1 1 0 0 1 1-1h3l1.5 1.5H20a1 1 0 0 1 1 1V16a1 1 0 0 1-1 1H11a1 1 0 0 1-1-1Z" />
+        <text class="m-label" x="28" y="16">Thesis</text>
+        <g transform="translate(122 12)">
+          <g class="m-pulse" style="--m-at: 4">
+            <rect class="m-key" x="-14" y="-8" width="28" height="16" rx="4" />
+            <text class="m-code" x="-10" y="4">Tab</text>
+          </g>
+        </g>
+      </g>
+    </g>
+  </g>
+
+  <!-- the hand: Search, then aside into the library's empty foot -->
+  <circle class="m-ripple m-press" style="--m-at: 1.35" cx="292" cy="24" r="7" />
+  <g class="m-move" style="--m-at: 1.75; --m-dx: 248; --m-dy: -128">
+    <g class="m-move" style="--m-at: 0.3; --m-dx: 8; --m-dy: 172">
+      <g transform="translate(42.4 150.4) scale(0.8)">
+        <path class="m-pointer" d="M2 2 L2 20 L7 15.5 L10.5 23 L14 21.5 L10.5 14 L17 14 Z" />
+      </g>
+    </g>
+  </g>
+</svg>

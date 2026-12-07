@@ -1,0 +1,11 @@
+<svg viewBox="0 0 36 14" xmlns="http://www.w3.org/2000/svg" focusable="false">
+  <!-- clip-parts/tick-box.svg. Tick boxes: off (m-chip) and on (m-chip-on, the tick in the accent),
+       14 × 14 (rx 3), 8 apart. Place one with a parent g transform; tick it
+       with an m-light on the on box and an m-draw m-quick on its tick
+       (pathLength="1"). -->
+  <g>
+    <rect class="m-chip" x="0" y="0" width="14" height="14" rx="3" />
+    <rect class="m-chip-on" x="22" y="0" width="14" height="14" rx="3" />
+    <path class="m-glyph-on" d="M25.5 7.5l2.5 2.5 4.5-5" />
+  </g>
+</svg>

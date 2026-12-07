@@ -738,15 +738,20 @@ def test_a_skill_message_there_runs_here_with_the_instructions_that_server_rende
     f.turn.once()                                                          # its announce says it runs skills
     made = skills.create(lab.user, skills.clean_fields("rch-tighten", "Tighten a passage.", "",
                                                        "Tighten $ARGUMENTS.\n\n```\nkeep this\n```", True))
+    refs = skills.create(lab.user, skills.clean_fields("rch-refs", "Check the references.", "",
+                                                       "Check every reference.", True))
     try:
-        _say(lab.owner, f.page, "the abstract", skill={"id": made["id"], "name": "rch-tighten", "args": "the abstract"})
+        _say(lab.owner, f.page, "/rch-tighten the abstract, then /rch-refs",
+             skills=[{"id": made["id"], "name": "rch-tighten", "args": "the abstract, then"},
+                     {"id": refs["id"], "name": "rch-refs", "args": ""}])
         f.turn.once()
         assert runner.wait_idle(60)
         assert _reply(lab, f.page)["state"] == "done"
         text, message = _told(nas.log)
-        assert message["message"] == "the abstract"
-        section = text.split("## The skill /rch-tighten\n", 1)[1].split("## The message\n", 1)[0]
-        assert "Tighten the abstract." in section and "``​`\nkeep this" in section
+        assert message["message"] == "/rch-tighten the abstract, then /rch-refs"
+        section = text.split("## The skill /rch-tighten\n", 1)[1].split("## The skill /rch-refs\n", 1)[0]
+        assert "Tighten the abstract, then." in section and "``​`\nkeep this" in section
+        assert "Check every reference." in text.split("## The skill /rch-refs\n", 1)[1].split("## The message\n", 1)[0]
     finally:
         skills.update(lab.user, lambda value: value["skills"].clear())
 

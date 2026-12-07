@@ -1,6 +1,6 @@
 // A step's scene: a short, looping demonstration drawn over the real UI —
 // a ghost pointer that double-clicks a title, drags a window to where it
-// would dock, draws a stroke, types into a field — so a card can say five
+// would dock, types into a field — so a card can say five
 // words and show the rest. A scene is data on the step (`scene: [...]`);
 // it never touches the app: nothing is clicked, typed or moved, it only
 // draws in the overlay's scene layer (docs/dev/onboarding.md, "Scenes").
@@ -40,12 +40,10 @@ export const POINTER_PATH = "M2 2 L2 20 L7 15.5 L10.5 23 L14 21.5 L10.5 14 L17 1
 //   drag   {at?, to: {offset: [dx, dy], size?: [w, h]}}
 //                                        carry it by that many pixels; a drop preview of `size` (the anchor's
 //                                        height, 220 px wide, by default) shows where it lands — a note nested
-//   stroke {at?: [x0, y0, x1, y1]}       a handwriting squiggle inside that fraction of the anchor
 //   type                                 a caret and a growing line of text inside a field
-//   ghost  {size?}                       a dashed outline of what is about to appear under the anchor
 //   wait   ms
 // `at` is a point inside the anchor's box as fractions of it, [0.5, 0.5] by default.
-export const SCENE_KINDS = ["point", "click", "drag", "stroke", "type", "ghost", "wait"];
+export const SCENE_KINDS = ["point", "click", "drag", "type", "wait"];
 const sceneKind = (primitive) => SCENE_KINDS.find((kind) => kind in primitive) || null;
 export const DOCK_ZONES = ["left", "right", "bottom"];
 export const DOCK_WINDOWS = ["chat", "notes"];
@@ -53,7 +51,6 @@ export const SCENE_KEYS = ["Alt", "Mod", "Shift"];
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
-const SVG = "http://www.w3.org/2000/svg";
 
 // An anchor's box, a dock zone's ({zone, window}), or the box a drag by
 // {offset} lands in, measured from `from` (the dragged anchor's box).
@@ -71,20 +68,6 @@ function boxOf(target, services, from = null) {
 }
 const pointIn = (box, at = [0.5, 0.5]) => ({ x: box.left + box.width * at[0], y: box.top + box.height * at[1] });
 const translate = (p) => `translate(${p.x}px, ${p.y}px)`;
-
-// A squiggle that reads as handwriting: a wave whose loops tighten and
-// loosen across the box, as an SVG path in the box's own coordinates.
-function squigglePath(w, h) {
-  const mid = h / 2, amp = h * 0.36, loops = Math.max(2, Math.round(w / 46));
-  let d = `M 0 ${mid}`;
-  for (let i = 0; i < loops; i++) {
-    const x0 = (w * i) / loops, x1 = (w * (i + 1)) / loops, dx = x1 - x0;
-    const a = amp * (0.75 + 0.25 * Math.sin(i * 1.7));
-    d += ` C ${x0 + dx * 0.3} ${mid - a}, ${x0 + dx * 0.7} ${mid - a}, ${x0 + dx * 0.55} ${mid}`;
-    d += ` S ${x1 - dx * 0.1} ${mid + a * 0.8}, ${x1} ${mid}`;
-  }
-  return d;
-}
 
 // Plays `scene` in `layer` (the overlay's scene element) until the
 // returned stop() is called. services.dockZone(window, side) gives a dock
@@ -250,37 +233,6 @@ export function playScene(layer, scene, { services = {}, reduced = false, touch 
       fadeCarried.finished.then(() => carried.remove(), () => {});
       await go(mine, sleep(dur(500)));
     },
-    async stroke(mine, p) {
-      const box = boxOf(p.stroke, services);
-      if (!box) return;
-      const [x0, y0, x1, y1] = p.at || [0.25, 0.4, 0.6, 0.5];
-      const area = { left: box.left + box.width * x0, top: box.top + box.height * y0, width: box.width * (x1 - x0), height: Math.max(14, box.height * (y1 - y0)) };
-      touches({ ...area, right: area.left + area.width, bottom: area.top + area.height });
-      const holder = shape("guideSceneInk", area);
-      const svg = document.createElementNS(SVG, "svg");
-      svg.setAttribute("width", area.width);
-      svg.setAttribute("height", area.height);
-      svg.setAttribute("viewBox", `0 0 ${area.width} ${area.height}`);
-      const path = document.createElementNS(SVG, "path");
-      path.setAttribute("d", squigglePath(area.width, area.height));
-      svg.appendChild(path);
-      holder.appendChild(svg);
-      const length = path.getTotalLength();
-      const along = (f) => { const q = path.getPointAtLength(length * f); return { x: area.left + q.x, y: area.top + q.y }; };
-      await glide(mine, along(0));
-      await press(mine, along(0), { hold: true });
-      const time = clamp(length * 4.5, 900, 1800);
-      path.style.strokeDasharray = `${length}px`;
-      path.style.strokeDashoffset = "0px";
-      animate(path, [{ strokeDashoffset: `${length}px` }, { strokeDashoffset: "0px" }], { duration: time, easing: "linear" });
-      const frames = Array.from({ length: 33 }, (_, i) => ({ transform: translate(along(i / 32)) }));
-      const last = along(1);
-      pointer.style.transform = translate(last);
-      at = last;
-      await go(mine, animate(pointer, frames, { duration: time, easing: "linear" }).finished);
-      await release(mine);
-      await go(mine, sleep(dur(300)));
-    },
     async type(mine, p) {
       const box = touches(boxOf(p.type, services));
       if (!box) return;
@@ -313,16 +265,6 @@ export function playScene(layer, scene, { services = {}, reduced = false, touch 
       animate(line, [{ transform: "scaleX(0)" }, { transform: "none" }], { duration: time, easing: "linear" });
       caret.style.transform = `translateX(${width + 2}px)`;
       await go(mine, animate(caret, [{ transform: "none" }, { transform: `translateX(${width + 2}px)` }], { duration: time, easing: "linear" }).finished);
-      await go(mine, sleep(dur(300)));
-    },
-    async ghost(mine, p) {
-      const box = touches(boxOf(p.ghost, services));
-      if (!box) return;
-      const height = p.size || 40;
-      const top = Math.min(box.bottom + 8, innerHeight - height - 8);
-      if (top < box.top + box.height / 2) return; // no room under it
-      const el = shape("guideSceneGhost", { left: box.left, top, width: box.width, height });
-      await go(mine, animate(el, [{ opacity: 0, transform: "translateY(14px)" }, { opacity: 1, transform: "none" }], { duration: 420 }).finished);
       await go(mine, sleep(dur(300)));
     },
     async wait(mine, p) { await go(mine, sleep(dur(p.wait))); },

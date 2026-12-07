@@ -1,6 +1,6 @@
 """The tool registry and its dispatch. ``TOOLS`` joins the families'
 entries in the order the model and an MCP client list them; each declares
-its wire spec, the Settings permission key (Settings → AI → Tool usage →
+its wire spec, the Settings permission key (Settings → AI → Tools & permissions →
 Tools), the scopes it exists in, whether it mutates, its executor and, for
 a changing tool, the preview of its approval card. Arming a chat is one
 filter (``agent_tools``) and dispatch one lookup (``run_agent_tool``), with
@@ -14,7 +14,9 @@ so saved chats replay; every successful call is streamed to the UI as an
 import json
 import time
 
+from .. import agent_changes, change_tracking
 from ..ai_permissions import permission_state
+from ..page_reading import READING_PREFIX
 from ..ai_context import DEPRECATED_TOOLS, canonical_tool
 from ..db import connect_pages_db
 from ..jobs import error_text
@@ -26,7 +28,11 @@ from .base import READ_CHARS_DEFAULT, _ARG_CAP, _DETAIL_CAP, _read_cap, ensure_t
 # permission key, the action kind its chip carries, the scopes the tool
 # exists in, whether it mutates the library, its executor and, for a tool
 # that changes something, the preview its approval card shows
-# (approval_preview). The order is the one the model and an MCP client list.
+# (approval_preview), whether Gamma draws its change where it lands
+# (``tracked``) and whether it changes a page's content or title, which a
+# page the account set to Reading refuses (``page_write``: the scope's
+# ``writes_page``, base._load_scoped_page). The order is the one the model
+# and an MCP client list.
 TOOLS = [*reading.TOOLS, *annotations.TOOLS, *viewing.TOOLS, *library.TOOLS, *web.TOOLS, *organizing.TOOLS,
          *folders.TOOLS, *notes.TOOLS, *commenting.TOOLS, *drawing.TOOLS, *pages.TOOLS, *skills.TOOLS]
 _BY_NAME = {t["spec"]["name"]: t for t in TOOLS}
@@ -45,6 +51,12 @@ WRITING_TOOLS = frozenset(t["spec"]["name"] for t in TOOLS if t.get("commenting"
 # and over MCP, since the note write that shows the file asks with it in
 # view.
 STORING_TOOLS = frozenset(t["spec"]["name"] for t in TOOLS if t.get("stores"))
+# The tools whose change Gamma draws where it lands, a note's text, a note
+# added, moved or deleted, a highlight or a block on a PDF page or a page of
+# paper: in Reviewing (gamma/agent_changes.py) they ask nobody, in the chat
+# (ApprovalGate) and over MCP, and each change is a suggestion the person
+# accepts or rejects there.
+TRACKED_TOOLS = frozenset(t["spec"]["name"] for t in TOOLS if t.get("tracked"))
 # The tools whose answer is a picture: a model that reads text only gets
 # neither (routers/ai.py, _chat_tools).
 PICTURE_TOOLS = frozenset({"view_pdf_page", "view_ink", "view_image"})
@@ -180,13 +192,15 @@ def tool_action(kind: str, summary: str, name: str, args: dict, result: str,
 
 def settled_action(name: str, args: dict, result: str) -> dict:
     """The chip of a call that ended without an action of its executor's:
-    a failure (``error``), or a change tool's call that had nothing to
-    change (``noop``, so no list counts it as a change)."""
+    a failure (``error``; ``reading`` too when the page is one the account
+    set to Reading), or a change tool's call that had nothing to change
+    (``noop``, so no list counts it as a change)."""
     tool = _BY_NAME.get(canonical_tool(name))
     failed = result.startswith("error")
     return tool_action("error" if failed or not tool else tool["kind"], result.split("\n")[0][:200],
                        canonical_tool(name), args, result, error=failed,
-                       **({"noop": True} if tool and tool["mutating"] and not failed else {}))
+                       **({"noop": True} if tool and tool["mutating"] and not failed else {}),
+                       **({"reading": True} if result.startswith(READING_PREFIX) else {}))
 
 
 def approval_preview(ws: str, scope: dict, name: str, args: dict) -> tuple:
@@ -201,7 +215,7 @@ def approval_preview(ws: str, scope: dict, name: str, args: dict) -> tuple:
         return {}, None
     args = args if isinstance(args, dict) else {}
     # The scope run_agent_tool gives a change: the attached pages in it, a page's inside not.
-    scope = {**scope, "ws": ws}
+    scope = {**scope, "ws": ws, "writes_page": bool(tool.get("page_write"))}
     try:
         with connect_pages_db(ws) as conn:
             return tool["preview"](conn, scope, args)
@@ -226,6 +240,17 @@ def run_agent_tool(ws: str, scope: dict, name: str, args: dict,
     the digest of the approval card the user allowed for this call
     (``ApprovalGate``): a call naming several pages runs only as that card
     showed it.
+
+    A change made where the scope names its ``journal`` (``{source,
+    token}``: the chat's, an MCP connection's) is journaled
+    (gamma/agent_changes.py), and its action carries the ``change_id`` and
+    the ``change_state`` it starts in: a suggestion (``open``) when the
+    scope is ``reviewing`` and the tool is tracked (``TRACKED_TOOLS``), else
+    ``kept``. Such a suggestion the journal cannot keep stands as written,
+    and the model's result says so (``agent_changes.UNTRACKED``). A
+    deletion that stands (kept, or not journaled) closes the suggestions
+    on the blocks it took (``change_tracking.close_deleted``); one made as
+    a suggestion leaves them to whoever decides it.
 
     Returns ``(result_text, action)`` — result_text goes back to the model;
     action is the ``{kind, summary, tool, args, result}`` UI event for EVERY
@@ -265,8 +290,10 @@ def run_agent_tool(ws: str, scope: dict, name: str, args: dict,
     # live in one Tally the copy shares.
     ensure_tally(scope)
     notes_seen(scope)  # made on the caller's scope, so the reads of one turn carry over to its edits
-    # The planners check stored files against the workspace (missing_uploads).
-    scope = {**scope, "ws": ws, "approved": approved, "inside": not tool["mutating"]}
+    # The planners check stored files against the workspace (missing_uploads),
+    # and a page the account set to Reading for a call that changes it.
+    scope = {**scope, "ws": ws, "approved": approved, "inside": not tool["mutating"],
+             "writes_page": bool(tool.get("page_write"))}
     started = time.monotonic()
     try:
         with connect_pages_db(ws) as conn:
@@ -292,4 +319,29 @@ def run_agent_tool(ws: str, scope: dict, name: str, args: dict,
                           if k not in ("kind", "summary", "error")}, **took)
     if images:
         chip["images"] = images
+    journal = scope.get("journal")
+    suggested = False
+    if journal and tool["mutating"] and not chip.get("error") and not chip.get("noop"):
+        kept = not (scope.get("reviewing") and tool.get("tracked"))
+        try:
+            change_id = agent_changes.record(ws, account=scope.get("actor") or "", source=journal["source"],
+                                             token_id=journal.get("token") or "", agent=scope.get("agent"),
+                                             tool=name, action=chip, kept=kept)
+        except Exception as e:  # the change is made: a journal that fails loses only its row
+            log.warning(f"[ai_tools] {name}: the change could not be journaled: {e}")
+            change_id = ""
+        if change_id:
+            chip["change_id"] = change_id
+            chip["change_state"] = agent_changes.KEPT if kept else agent_changes.OPEN
+            suggested = not kept
+            if not kept:
+                result += "\n\n" + agent_changes.SUGGESTED
+        elif not kept:
+            result += "\n\n" + agent_changes.UNTRACKED
+    if name == "delete_block" and not suggested and not chip.get("error") and chip.get("page_id"):
+        rows = (chip.get("revert") or {}).get("blocks") or ()
+        try:
+            change_tracking.close_deleted(ws, chip["page_id"], [r[0] for r in rows] or [chip.get("block_id")])
+        except Exception as e:  # the deletion is made: what fails leaves the suggestions on it open
+            log.warning(f"[ai_tools] {name}: the suggestions on what it deleted stay open: {e}")
     return result, chip

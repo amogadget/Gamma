@@ -1,7 +1,9 @@
-"""Skills in the library chat (docs/dev/skills.md): a message that ran one
-reads its instructions on its turn, on every request, from the requester's
-catalog by id; load_skill lets the agent load one itself, saves a stub, and
-is rendered again on replay; titles and exports read ``/name args``."""
+"""Skills in the library chat (docs/dev/skills.md): a message that ran
+skills reads their instructions on its turn, on every request, from the
+requester's catalog by id; load_skill lets the agent load one itself, saves a
+stub, and is rendered again on replay; titles and exports read the text with
+its mentions, one from before several (``skill``) with its mention put
+back."""
 
 import json
 from types import SimpleNamespace
@@ -68,44 +70,68 @@ def _tool_call(name, args, call_id="t1"):
 def test_the_turn_reads_the_instructions_and_replays_byte_identical(org, provider):
     """The current turn opens with the skill's block, $ARGUMENTS as the
     stored args; on the next request the same turn, replayed from history,
-    is the same bytes, the document context still ahead of it."""
+    is the same bytes, the document context still ahead of it. A message
+    from before several (``skill``, its mention cut off its text), as a
+    history item or an older tab's request, reads the same."""
     c, ids = org
     invocation = {"id": SUMMARIZE, "name": "summarize", "args": "the methods"}
-    first = {"prompt": "the methods", "page_id": ids["note"], "skill": invocation, "stream": True}
+    first = {"prompt": "/summarize the methods", "page_id": ids["note"], "skills": [invocation], "stream": True}
     _streamed(c.post("/api/ai/chat", json=first))
     turn = provider.calls[-1]["messages"][-1]["content"]
     rendered = skills.render(skills.find(skills.builtins(), SUMMARIZE), "the methods")
-    # The message follows the block whole.
-    assert turn.endswith(_block("summarize", rendered) + "\n\nthe methods")
+    # The message follows the block whole, its mention in it.
+    assert turn.endswith(_block("summarize", rendered) + "\n\n/summarize the methods")
     assert turn.index(CONTEXT_INTRO) < turn.index('<skill name="summarize">')  # the document context opens it
 
-    second = {**first, "prompt": "and the results", "skill": None,
-              "history": [{"role": "user", "text": "the methods", "skill": invocation},
+    second = {**first, "prompt": "and the results", "skills": None,
+              "history": [{"role": "user", "text": "/summarize the methods", "skills": [invocation]},
                           {"role": "ai", "text": "A summary."}]}
     _streamed(c.post("/api/ai/chat", json=second))
     replayed = provider.calls[-1]["messages"]
     assert replayed[0]["content"] == turn
     assert "<skill" not in replayed[-1]["content"]
 
+    older = {**second, "history": [{"role": "user", "text": "the methods", "skill": invocation},
+                                   {"role": "ai", "text": "A summary."}]}
+    _streamed(c.post("/api/ai/chat", json=older))
+    assert provider.calls[-1]["messages"][0]["content"] == turn
+    _streamed(c.post("/api/ai/chat", json={**first, "prompt": "the methods", "skills": None, "skill": invocation}))
+    assert provider.calls[-1]["messages"][-1]["content"] == turn
+
+
+def test_a_message_runs_each_skill_it_mentions_in_order(org, provider):
+    c, _ = org
+    explain = skills.BUILTIN_PREFIX + "explain"
+    ran = [{"id": SUMMARIZE, "name": "summarize", "args": "then eq. 3"}, {"id": explain, "name": "explain", "args": "eq. 3"}]
+    _streamed(c.post("/api/ai/chat", json={"prompt": "First /summarize, then /explain eq. 3", "stream": True,
+                                           "skills": ran}))
+    turn = provider.calls[-1]["messages"][-1]["content"]
+    assert turn.startswith("The user ran the skills /summarize and /explain with this message.")
+    assert turn.endswith(_block("summarize", skills.render(skills.find(skills.builtins(), SUMMARIZE), "then eq. 3"))
+                         + "\n\n" + _block("explain", skills.render(skills.find(skills.builtins(), explain), "eq. 3"))
+                         + "\n\nFirst /summarize, then /explain eq. 3")
+
 
 def test_a_skill_with_no_arguments_is_sent(org, provider):
     c, _ = org
-    _streamed(c.post("/api/ai/chat", json={"prompt": "", "stream": True,
-                                           "skill": {"id": SUMMARIZE, "name": "summarize", "args": ""}}))
+    _streamed(c.post("/api/ai/chat", json={"prompt": "/summarize", "stream": True,
+                                           "skills": [{"id": SUMMARIZE, "name": "summarize", "args": ""}]}))
     turn = provider.calls[-1]["messages"][-1]["content"]
-    assert turn.endswith(_block("summarize", skills.render(skills.find(skills.builtins(), SUMMARIZE), "")))
+    assert turn.endswith(_block("summarize", skills.render(skills.find(skills.builtins(), SUMMARIZE), "")) + "\n\n/summarize")
 
 
 def test_an_unknown_skill_reads_a_note_in_history_and_is_refused_as_the_current_turn(org, provider):
     c, _ = org
     gone = {"id": "no-such-id", "name": "gone", "args": "x"}
     _streamed(c.post("/api/ai/chat", json={"prompt": "next", "stream": True, "history": [
-        {"role": "user", "text": "x", "skill": gone}, {"role": "ai", "text": "done"}]}))
-    assert provider.calls[-1]["messages"][0]["content"] == skills.missing_note(gone) + "\n\nx"
+        {"role": "user", "text": "/gone x", "skills": [gone]}, {"role": "ai", "text": "done"}]}))
+    assert provider.calls[-1]["messages"][0]["content"] == skills.missing_note(gone) + "\n\n/gone x"
     calls = len(provider.calls)
     for stream in (True, False):
-        r = c.post("/api/ai/chat", json={"prompt": "x", "stream": stream, "skill": gone})
-        assert r.status_code == 400 and r.json()["kind"] == "skill" and "/gone" in r.json()["detail"]
+        # gone alone, or beside one that stands
+        for ran in ([gone], [{"id": SUMMARIZE, "name": "summarize", "args": ""}, gone]):
+            r = c.post("/api/ai/chat", json={"prompt": "/summarize /gone x", "stream": stream, "skills": ran})
+            assert r.status_code == 400 and r.json()["kind"] == "skill" and "/gone" in r.json()["detail"]
     assert len(provider.calls) == calls  # no provider call for it
 
 
@@ -117,12 +143,12 @@ def test_a_deleted_override_does_not_fall_back_to_the_built_in(org, provider):
     made = _own(ids["user_id"], "summarize", "My own summary rules for $ARGUMENTS.")
     try:
         invocation = {"id": made["id"], "name": "summarize", "args": "it"}
-        _streamed(c.post("/api/ai/chat", json={"prompt": "it", "stream": True, "skill": invocation}))
+        _streamed(c.post("/api/ai/chat", json={"prompt": "/summarize it", "stream": True, "skills": [invocation]}))
         assert "My own summary rules for it." in provider.calls[-1]["messages"][-1]["content"]
     finally:
         skills.remove(ids["user_id"], made["id"], None)
     _streamed(c.post("/api/ai/chat", json={"prompt": "again", "stream": True, "history": [
-        {"role": "user", "text": "it", "skill": invocation}, {"role": "ai", "text": "done"}]}))
+        {"role": "user", "text": "/summarize it", "skills": [invocation]}, {"role": "ai", "text": "done"}]}))
     head = provider.calls[-1]["messages"][0]["content"]
     assert head.startswith(skills.missing_note(invocation)) and "<skill" not in head
 
@@ -134,9 +160,9 @@ def test_a_tokens_context_export_holds_the_built_ins_only(org):
         bearer = fresh_client()
         bearer.headers["Authorization"] = f"Bearer {token_for(c)}"
         body = {"prompt": "go", "history": [
-            {"role": "user", "text": "a", "skill": {"id": made["id"], "name": "private-notes", "args": "a"}},
+            {"role": "user", "text": "/private-notes a", "skills": [{"id": made["id"], "name": "private-notes", "args": "a"}]},
             {"role": "ai", "text": "done"},
-            {"role": "user", "text": "b", "skill": {"id": SUMMARIZE, "name": "summarize", "args": "b"}},
+            {"role": "user", "text": "/summarize b", "skills": [{"id": SUMMARIZE, "name": "summarize", "args": "b"}]},
             {"role": "ai", "text": "done"}]}
         exported = bearer.post("/api/ai/chat/context", json=body)
         assert exported.status_code == 200, exported.text
@@ -144,7 +170,7 @@ def test_a_tokens_context_export_holds_the_built_ins_only(org):
         assert skills.missing_note({"name": "private-notes"}) in exported.text
         assert '<skill name="summarize">' in exported.text
         refused = bearer.post("/api/ai/chat/context", json={
-            "prompt": "a", "skill": {"id": made["id"], "name": "private-notes", "args": "a"}})
+            "prompt": "/private-notes a", "skills": [{"id": made["id"], "name": "private-notes", "args": "a"}]})
         assert refused.status_code == 400 and refused.json()["kind"] == "skill"
         # The account's own session reads its skill.
         own = c.post("/api/ai/chat/context", json=body)
@@ -172,13 +198,14 @@ def test_another_member_continuing_the_conversation_reads_the_note(provider):
     made = _own(first_id, "lab-notes", "PRIVATE-LAB-RULES for $ARGUMENTS.")
     try:
         invocation = {"id": made["id"], "name": "lab-notes", "args": "the run"}
-        _streamed(members[0].post("/api/ai/chat", json={"prompt": "the run", "stream": True, "skill": invocation}))
+        _streamed(members[0].post("/api/ai/chat", json={"prompt": "/lab-notes the run", "stream": True,
+                                                        "skills": [invocation]}))
         assert "PRIVATE-LAB-RULES for the run." in provider.calls[-1]["messages"][-1]["content"]
         _streamed(members[1].post("/api/ai/chat", json={"prompt": "and now?", "stream": True, "history": [
-            {"role": "user", "text": "the run", "skill": invocation}, {"role": "ai", "text": "done"}]}))
+            {"role": "user", "text": "/lab-notes the run", "skills": [invocation]}, {"role": "ai", "text": "done"}]}))
         sent = provider.calls[-1]["messages"]
         assert "PRIVATE-LAB-RULES" not in json.dumps(sent)
-        assert sent[0]["content"] == skills.missing_note(invocation) + "\n\nthe run"
+        assert sent[0]["content"] == skills.missing_note(invocation) + "\n\n/lab-notes the run"
     finally:
         skills.remove(first_id, made["id"], None)
 
@@ -264,11 +291,11 @@ def test_a_built_in_kept_to_a_slash_leaves_the_listing_and_still_runs_from_it(or
         # "/" is untouched: the message still reads the instructions.
         explain = skills.BUILTIN_PREFIX + "explain"
         _streamed(c.post("/api/ai/chat", json={
-            "prompt": "eq. 3", "agent_scope": "folder", "folder": "", "stream": True,
-            "skill": {"id": explain, "name": "explain", "args": "eq. 3"}}))
+            "prompt": "/explain eq. 3", "agent_scope": "folder", "folder": "", "stream": True,
+            "skills": [{"id": explain, "name": "explain", "args": "eq. 3"}]}))
         turn = provider.calls[-1]["messages"][-1]["content"]
         assert turn.endswith(_block("explain", skills.render(skills.find(skills.builtins(), explain), "eq. 3"))
-                             + "\n\neq. 3")
+                             + "\n\n/explain eq. 3")
     finally:
         c.put("/api/ai/skills/builtin:explain/state", json={"model": True}).raise_for_status()
 
@@ -341,6 +368,8 @@ def test_titles_and_exports_read_the_command(org):
     assert derive_title(messages) == "/summarize the methods"
     assert derive_title([{"role": "user", "text": "", "skill": {"id": SUMMARIZE, "name": "summarize",
                                                                 "args": ""}}]) == "/summarize"
+    assert derive_title([{"role": "user", "text": "> a passage\n\nPlease /summarize it",
+                          "skills": [{"id": SUMMARIZE, "name": "summarize", "args": "it"}]}]) == "Please /summarize it"
     with connect_pages_db(ids["ws"]) as conn:
         text, _ = transcript(ids["ws"], conn, messages, "Chat")
         asked, _ = transcript(ids["ws"], conn, messages, "Chat", agent="Codex")

@@ -1,16 +1,22 @@
 // The connect dialog, for the account's list (SettingsAi.jsx AiSettings)
-// and Settings → Server's shared one (SharedAiProviderSettings) alike: the
-// service, the credential (an API key or a sign-in), the models
-// and, for a shared entry, who may use it. Its state lives in
-// useProviderEditor (providerEditor.js); this module only renders it.
+// and the shared one admins keep (Models › Shared with everyone,
+// SharedAiProviderSettings) alike: the service, the credential (an API key
+// or a sign-in), the models and, for a shared entry, who may use it. Its
+// state lives in useProviderEditor (providerEditor.js); this module only
+// renders it. ServiceTiles, its first step, is also the Models pane's first
+// run.
 import React from "react";
 import { MenuSelect } from "../shared/ui/Menus";
 import { composing } from "../shared/lib/hotkeys.js";
 import { billingLabel } from "../chat/tokenUsage";
-import { AccountPicker, Step, Field, CopyField, GlyphChoices, IconChoices, PasswordInput, Segmented } from "./SettingsKit";
+import { FormNotice, PasswordInput, Segmented } from "./SettingsKit";
+import { DialogButtons, Step, Field, CopyField, IconChoices } from "./DialogKit";
+import { AccountPicker } from "./AccountPicker";
+import { Caption, GlyphChoices } from "./SettingsPaneKit";
+import { FilterField } from "./ScrollBox.jsx";
 import { useAccounts } from "./SettingsWorkspace";
 import { modelList, onThisMachine } from "./providerEditor.js";
-import { autoBilling, formService, keyOptional, serviceSections, signInAddress, signInWords, SERVICE_SECTIONS } from "./aiServices.js";
+import { autoBilling, cardHint, cardOf, cardTitle, formService, planWords, keyOptional, serviceSections, signInAddress, signInWords } from "./aiServices.js";
 import { CLAUDE_ACCOUNT } from "./claudeAccount.js";
 import { ModelFacts } from "../ai/ModelMenu.jsx";
 import { ProviderLogo } from "../ai/ProviderLogo.jsx";
@@ -18,6 +24,7 @@ import { matchesWords } from "../ai/modelMenu.js";
 import { CheckIcon, ExternalLinkIcon, GlobeIcon, KeyIcon, MonitorIcon, RefreshIcon, SparklesIcon, UserIcon, UsersIcon, XIcon } from "../shared/ui/Icons";
 import { MorphText } from "../shared/ui/MotionWidgets";
 import { T, t, tn } from "../shared/i18n/i18n.js";
+import "./modelsPane.css";
 
 // Step 2 for a sign-in (ChatGPT, Gemini), in the protocol's own words
 // (aiServices.js SIGN_INS). When this browser shares the server's machine,
@@ -25,8 +32,10 @@ import { T, t, tn } from "../shared/i18n/i18n.js";
 // ChatGPT ends on localhost:1455 (Codex CLI's registered redirect), a page
 // that fails to load, and Google on its own page showing a code: either is
 // pasted here, which connects at once, or ChatGPT's device code is entered
-// at OpenAI instead while the form waits.
-function SignInStep({ form, setForm, busy, start, connect }) {
+// at OpenAI instead while the form waits. `fields` are the protocol's own
+// (the server's `signin_fields`): the Gemini sign-in's Google Cloud project
+// comes first, since what is pasted connects at once.
+function SignInStep({ form, setForm, busy, start, connect, fields = [] }) {
   const words = signInWords(form.protocol);
   const started = !!form.oauthState;
   // Until the start answers, where the page runs predicts what it will say.
@@ -56,6 +65,16 @@ function SignInStep({ form, setForm, busy, start, connect }) {
     </Field>
   );
   return <>
+    {fields.includes("project") ? (
+      <Field label={t("Google Cloud project")}
+        hint={t("Only for Gemini Code Assist Standard or Enterprise: your organization's project ID. Individual accounts can't sign in here.")}>
+        <input
+          className="aiKeyInput" type="text" spellCheck={false} autoComplete="off" placeholder="my-project-123"
+          value={form.oauthProject || ""}
+          onChange={(event) => setForm((f) => ({ ...f, oauthProject: event.target.value }))}
+        />
+      </Field>
+    ) : null}
     <ol className="oauthInstructions">
       <li>{t("Open the sign-in below and log in.")}</li>
       {local ? <li>{t("Gamma connects as soon as you are done. There is nothing to copy.")}</li> : code ? (
@@ -82,7 +101,7 @@ function SignInStep({ form, setForm, busy, start, connect }) {
     {device ? (
       <Field group label={t("Or sign in with a code instead")}
         hint={t("Needs device code sign-in, turned on in ChatGPT's security settings (for a school or work account, by its administrator).")}>
-        <CopyField label={t("One-time code")} value={device.user_code} action={t("Copy one-time code")} rows={1} />
+        <CopyField label={t("One-time code")} value={device.user_code} action={t("Copy one-time code")} />
         <a className="aiKeyLink" href={device.verification_url} target="_blank" rel="noopener noreferrer">
           {t("Enter it at {where}", { where })}<ExternalLinkIcon size={14} />
         </a>
@@ -95,23 +114,70 @@ function SignInStep({ form, setForm, busy, start, connect }) {
   </>;
 }
 
-// The connect dialog's groups of services, each caption with its icon: a
-// subscription's sparkles (as Settings → AI → Usage draws subscriptions),
-// a key, a computer.
+// The groups of services, each caption with its icon: a subscription's
+// sparkles (as Settings → AI → Usage draws subscriptions), a key, a
+// computer.
 const SECTION_ICONS = { signin: SparklesIcon, key: KeyIcon, local: MonitorIcon };
 
-// The connect dialog, for the account's list and Settings → Server's shared
-// one alike: 1 the service, a tile per way to connect with its logo in three
-// groups (serviceSections in aiServices.js), searchable, with a vendor's plans
-// side by side under its tile and, for a custom endpoint, its API format;
-// 2 the API key — the provider's own placeholder and "Get a key at …" link
+// Every way to connect as a tile with its logo, in three groups
+// (serviceSections in aiServices.js), searchable past eight: the connect
+// dialog's first step and, before any connection, the Models pane's
+// Connections. `value` is the card picked (none in the pane), `onPick(card)`
+// hears a tile pressed.
+export function ServiceTiles({ sections, value, onPick }) {
+  const [query, setQuery] = React.useState("");
+  const cards = sections.flatMap((section) => section.cards);
+  const matches = (item) => matchesWords(query, ...[item.label, item.vendor, cardHint(item), billingLabel(item.billing),
+    ...item.plans.map((plan) => plan.label)].filter(Boolean).map((text) => t(text)));
+  const shown = sections.map((section) => ({ ...section, cards: section.cards.filter(matches) })).filter((section) => section.cards.length);
+  return (
+    <div className="aiConnServices">
+      {cards.length > 8 ? (
+        <FilterField className="aiConnServiceSearch" value={query} onChange={setQuery} label={t("Search services")} />
+      ) : null}
+      {shown.map((section) => {
+        const Icon = SECTION_ICONS[section.id];
+        return (
+          <div className="aiServiceGroup" key={section.id}>
+            <span className="aiServiceCaption"><Icon size={14} />{t(section.title)}</span>
+            <GlyphChoices label={t(section.title)} value={value} onChange={(id) => onPick(cards.find((item) => item.id === id))}
+              options={section.cards.map((item) => ({
+                value: item.id, label: item.label, hint: cardHint(item), title: cardTitle(item),
+                glyph: <ProviderLogo service={item.logo || item.plans[0].id} size={20} />,
+              }))} />
+          </div>
+        );
+      })}
+      {!shown.length ? <Caption>{t("No service matches “{query}”.", { query: query.trim() })}</Caption> : null}
+    </div>
+  );
+}
+
+// A step said in a line, its glyph, its words and the button that opens it
+// (an edit's service and credential, which are rarely what it is for).
+function StepSummary({ glyph, children, action, onAction }) {
+  return (
+    <div className="aiConnSummary">
+      {glyph ? <span className="aiConnSummaryGlyph" aria-hidden="true">{glyph}</span> : null}
+      <span className="aiConnSummaryText">{children}</span>
+      {onAction ? <button type="button" className="uiBtn sm" onClick={onAction}>{action}</button> : null}
+    </div>
+  );
+}
+
+// The connect dialog: 1 the service (ServiceTiles), a vendor's plans side
+// by side under its tile and, for a custom endpoint, its API format; 2 the
+// API key — the provider's own placeholder and "Get a key at …" link
 // (key_placeholder / key_url from the adapter or the service preset),
 // checked live by the debounced model fetch; optional for a local preset
 // and a custom endpoint — or a sign-in (ChatGPT, Gemini); 3 the models, a
 // searchable checklist of the live list with what the catalogs know of each,
 // the list's first one picked when nothing is, and any name added by hand
 // (a saved one the list lacks stays listed), with the name, test model and
-// billing under More options.
+// billing under More options. Editing an entry (or one the sign-in just
+// made) opens on its models: the service and the credential are a line
+// each, with Change / Replace key / Sign in again to open them (`open:
+// "credential"` in the form opens the credential at once: a failure's fix).
 export function ProviderForm({ value, onCancel, onClaude = null }) {
   const {
     aiKeysForm,
@@ -141,24 +207,13 @@ export function ProviderForm({ value, onCancel, onClaude = null }) {
   const oauth = isOauthProto(aiKeysForm.protocol);
   const protocol = aiProtocolOf(aiKeysForm.protocol);
   const preset = services.find((item) => item.id === service);
+  const editing = !!aiKeysForm.id;
   // A saved connection can't turn from sign-in into API key or back (the
   // server refuses it): editing offers only services of the same kind.
-  const offered = (protocolId) => !aiKeysForm.id || isOauthProto(protocolId) === oauth;
-  const sections = serviceSections(aiKeysInfo, { only: offered });
-  if (onClaude && !aiKeysForm.id && !aiKeysForm.access) {
-    let signIn = sections.find((section) => section.id === "signin");
-    if (!signIn) {
-      signIn = { id: "signin", title: SERVICE_SECTIONS[0][1], cards: [] };
-      sections.unshift(signIn);
-    }
-    signIn.cards.push({ id: CLAUDE_ACCOUNT, label: t("Claude Code"), vendor: t("Anthropic"),
-      hint: t("Subscription sign-in"), plans: [{ id: CLAUDE_ACCOUNT, label: t("Claude Code") }] });
-  }
-  const card = sections.flatMap((section) => section.cards).find((item) => item.plans.some((plan) => plan.id === service));
-  const [serviceQuery, setServiceQuery] = React.useState("");
-  const matches = (item) => matchesWords(serviceQuery, ...[item.label, item.vendor, item.hint, billingLabel(item.billing), ...item.plans.map((plan) => plan.label)]
-    .filter(Boolean).map((text) => t(text)));
-  const shown = sections.map((section) => ({ ...section, cards: section.cards.filter(matches) })).filter((section) => section.cards.length);
+  const offered = (protocolId) => !editing || isOauthProto(protocolId) === oauth;
+  const sections = serviceSections(aiKeysInfo, { only: offered, claudeAccount: !!onClaude && !editing && !aiKeysForm.access });
+  const card = cardOf(sections, service);
+  const [changing, setChanging] = React.useState(false);
   // A preset's note, else the protocol's own (the Gemini sign-in's terms).
   const note = preset?.note ? t(preset.note) : !preset && service !== "custom" && protocol?.note ? t(protocol.note) : null;
   const choose = (next) => {
@@ -170,9 +225,8 @@ export function ProviderForm({ value, onCancel, onClaude = null }) {
   };
   // A card keeps its plan when it already holds the one picked, else
   // starts on its first.
-  const pickCard = (id) => {
-    if (id === CLAUDE_ACCOUNT) { onClaude?.(); return; }
-    const next = sections.flatMap((section) => section.cards).find((item) => item.id === id);
+  const pickCard = (next) => {
+    if (next?.id === CLAUDE_ACCOUNT) { onClaude?.(); return; }
     if (next && next !== card) choose(next.plans[0].id);
   };
   const keyless = !oauth && keyOptional(aiKeysForm, aiKeysInfo);
@@ -181,8 +235,14 @@ export function ProviderForm({ value, onCancel, onClaude = null }) {
   const keyHelp = preset || (service === "custom" ? null : protocol);
   const keyUrl = keyHelp?.key_url || "";
   const keyWhere = keyUrl.replace(/^https?:\/\//, "").replace(/\/$/, "");
-  const stored = aiKeysForm.id ? aiKeysInfo.providers?.find((item) => item.id === aiKeysForm.id) : null;
+  const stored = editing ? aiKeysInfo.providers?.find((item) => item.id === aiKeysForm.id) : null;
   const typedKey = !!(aiKeysForm.api_key.trim() || stored?.key_hint);
+  // The credential of an entry is said in a line until asked for; a sign-in
+  // not connected (or no longer) is shown open. A reconnect that went
+  // through folds it again.
+  const [credentialOpen, setCredentialOpen] = React.useState(aiKeysForm.open === "credential");
+  React.useEffect(() => { if (aiKeysForm.oauthConnectedAt) setCredentialOpen(false); }, [aiKeysForm.oauthConnectedAt]);
+  const showCredential = !editing || credentialOpen || (oauth && !stored?.oauth_connected);
   // The live model list doubles as the key check: listing needs a key the
   // provider accepts, so a list is "the key works" and a refusal says why.
   // An endpoint that needs no key is checked the same way, without one.
@@ -215,49 +275,54 @@ export function ProviderForm({ value, onCancel, onClaude = null }) {
   // A model's facts are its catalog's, priced only where its tokens are paid for.
   const billing = oauth ? "subscription" : aiKeysForm.billing || billingAuto;
   const [moreOpen, setMoreOpen] = React.useState(() => !!(aiKeysForm.name || aiKeysForm.test_model || aiKeysForm.billing));
+  const plan = card?.plans.length > 1 ? card.plans.find((item) => item.id === service) : null;
+  const words = signInWords(aiKeysForm.protocol);
+  const credentialLine = oauth
+    ? (stored?.oauth_connected ? (stored.account ? t("Signed in as {account}", { account: stored.account }) : t("Signed in")) : t("Not signed in"))
+    : [stored?.key_hint ? t("Key {hint}", { hint: stored.key_hint }) : t("No key"), aiKeysForm.base_url.trim()].filter(Boolean).join(" · ");
 
   return (
-    <div className="settingsForm">
-      <Step n={1} title={t("Choose a service")}>
-        <input className="aiKeyInput" type="search" spellCheck={false} placeholder={t("Search services")} aria-label={t("Search services")}
-          value={serviceQuery} onChange={(event) => setServiceQuery(event.target.value)} />
-        {shown.map((section) => {
-          const Icon = SECTION_ICONS[section.id];
-          return (
-            <div className="aiServiceGroup" key={section.id}>
-              <span className="setFieldLabel aiServiceCaption"><Icon size={14} />{t(section.title)}</span>
-              <GlyphChoices label={t(section.title)} value={card?.id} onChange={pickCard}
-                options={section.cards.map((item) => ({
-                  value: item.id, label: item.label, hint: item.hint || billingLabel(item.billing),
-                  glyph: <ProviderLogo service={item.id === CLAUDE_ACCOUNT ? "anthropic" : item.plans[0].id} size={20} />,
-                }))} />
-            </div>
-          );
-        })}
-        {!shown.length ? <p className="setNotice">{t("No service matches “{query}”.", { query: serviceQuery.trim() })}</p> : null}
-        {card?.plans.length > 1 ? (
-          <Field group label={t("Plan")} hint={note}>
-            <Segmented value={service} onChange={choose} options={card.plans.map((plan) => [plan.id, plan.label])} />
-          </Field>
-        ) : note ? <p className="settingsPaneHint settingsNoMargin">{note}</p> : null}
-        {service === "custom" ? <Field label={t("API format")} hint={t("Use the format supported by your service")}>
-          <MenuSelect block label={t("API protocol")} value={aiKeysForm.protocol}
-            onChange={(next) => setAiKeysForm((form) => ({ ...form, protocol: next }))}
-            options={aiKeysInfo.protocols.filter((item) => !isOauthProto(item.id)).map((item) => [item.id, item.label])} />
-        </Field> : null}
+    <div className="settingsForm aiConnForm">
+      <Step n={1} title={editing ? t("Service") : t("Choose a service")}>
+        {editing && !changing ? (
+          <StepSummary glyph={<ProviderLogo service={service} size={20} />} action={t("Change")}
+            onAction={sections.flatMap((section) => section.cards).length > 1 ? () => setChanging(true) : null}>
+            <span className="aiConnSummaryName">{card ? card.label : protocol?.label || aiKeysForm.protocol}</span>
+            {plan ? <span className="settingDesc">{t(plan.label)}</span> : null}
+          </StepSummary>
+        ) : <>
+          <ServiceTiles sections={sections} value={card?.id} onPick={pickCard} />
+          {card?.plans.length > 1 ? (
+            <Field group label={t("Plan")} hint={note}>
+              <Segmented value={service} onChange={choose}
+                options={card.plans.map((item, i) => [item.id, planWords(card)[i] || item.label, null, item.label])} />
+            </Field>
+          ) : null}
+          {service === "custom" ? <Field label={t("API format")} hint={t("Use the format supported by your service")}>
+            <MenuSelect block label={t("API protocol")} value={aiKeysForm.protocol}
+              onChange={(next) => setAiKeysForm((form) => ({ ...form, protocol: next }))}
+              options={aiKeysInfo.protocols.filter((item) => !isOauthProto(item.id)).map((item) => [item.id, item.label])} />
+          </Field> : null}
+        </>}
+        {note && !(card?.plans.length > 1 && (!editing || changing)) ? <p className="settingsPaneHint settingsNoMargin">{note}</p> : null}
       </Step>
 
       <Step
         n={2}
-        title={oauth ? signInWords(aiKeysForm.protocol).title : keyless ? t("API key, if it needs one") : t("Paste your API key")}
-        hint={oauth ? signInWords(aiKeysForm.protocol).billed : t("Stored on the server, never shown to the browser again.")}
+        title={editing ? (oauth ? t("Sign-in") : t("API key")) : oauth ? words.title : keyless ? t("API key, if it needs one") : t("Paste your API key")}
+        hint={!showCredential ? null : oauth ? words.billed : t("Stored on the server, never shown to the browser again.")}
       >
-        {oauth ? (
+        {!showCredential ? (
+          <StepSummary glyph={oauth ? <UserIcon size={16} /> : <KeyIcon size={16} />} onAction={() => setCredentialOpen(true)}
+            action={oauth ? t("Sign in again") : service === "custom" ? t("Change") : t("Replace key")}>
+            {credentialLine}
+          </StepSummary>
+        ) : oauth ? (
           <SignInStep form={aiKeysForm} setForm={setAiKeysForm} busy={aiKeysBusy}
-            start={startSignIn} connect={connectSignIn} />
+            start={startSignIn} connect={connectSignIn} fields={protocol?.signin_fields || []} />
         ) : (
           <>
-            <Field label={t("API key")} hint={aiKeysForm.id ? t("Leave empty to keep the current one")
+            <Field label={t("API key")} hint={editing ? t("Leave empty to keep the current one")
               : keyless ? t("Optional — leave it empty for a server that asks for none") : null}>
               <PasswordInput
                 autoComplete="new-password" spellCheck={false}
@@ -279,17 +344,17 @@ export function ProviderForm({ value, onCancel, onClaude = null }) {
                 onChange={(event) => setAiKeysForm((form) => ({ ...form, base_url: event.target.value }))}
               />
             </Field> : null}
-            {keyChecked && aiModelCatalog ? (
-              <div className={`aiKeyCheck ${aiModelCatalog.error ? "aiKeysError" : aiModelCatalog.models ? "aiTestOk" : ""}`} role="status">
-                {aiModelCatalog.loading ? <><span className="transferSpin inline" /> {typedKey ? t("Checking the key…") : t("Checking the address…")}</>
-                  : aiModelCatalog.models ? <><CheckIcon size={14} /> {typedKey
-                    ? tn("Key works · {n} model available", "Key works · {n} models available", aiModelCatalog.models.length)
-                    : tn("Reached · {n} model available", "Reached · {n} models available", aiModelCatalog.models.length)}</>
-                  : <><XIcon size={14} /> {aiModelCatalog.error}</>}
-              </div>
-            ) : null}
           </>
         )}
+        {keyChecked && aiModelCatalog ? (
+          <div className={`aiKeyCheck ${aiModelCatalog.error ? "aiKeysError" : aiModelCatalog.models ? "aiTestOk" : ""}`} role="status">
+            {aiModelCatalog.loading ? <><span className="transferSpin inline" /> {typedKey ? t("Checking the key…") : t("Checking the address…")}</>
+              : aiModelCatalog.models ? <><CheckIcon size={14} /> {typedKey
+                ? tn("Key works · {n} model available", "Key works · {n} models available", aiModelCatalog.models.length)
+                : tn("Reached · {n} model available", "Reached · {n} models available", aiModelCatalog.models.length)}</>
+              : <><XIcon size={14} /> {aiModelCatalog.error}</>}
+          </div>
+        ) : null}
       </Step>
 
       <Step
@@ -311,20 +376,15 @@ export function ProviderForm({ value, onCancel, onClaude = null }) {
           </div>
         ) : null}
         <div className="aiProvPwForm">
-          <input className="aiKeyInput" type="search" spellCheck={false} aria-label={t("Search models")}
-            placeholder={aiModelCatalog?.loading ? t("Loading models…") : listing.length ? tn("Search {n} model", "Search {n} models", listing.length) : t("Search models")}
-            value={modelQuery} onChange={(event) => setModelQuery(event.target.value)} />
+          <FilterField className="aiConnModelSearch" value={modelQuery} onChange={setModelQuery} label={t("Search models")}
+            placeholder={aiModelCatalog?.loading ? t("Loading models…") : listing.length ? tn("Search {n} model", "Search {n} models", listing.length) : t("Search models")} />
           <button
-            className="uiBtn sm"
+            type="button" className="uiBtn sm iconSq"
             disabled={!!aiModelCatalog?.loading || formOauthPending}
-            title={formOauthPending ? t("Sign in first") : t("Fetch the models available to this credential")}
+            title={formOauthPending ? t("Sign in first") : t("Refresh the model list")} aria-label={t("Refresh the model list")}
             onClick={loadModelCatalog}
           >
-            {aiModelCatalog?.loading
-              ? <><span className="transferSpin inline" /> {t("fetching…")}</>
-              : aiModelCatalog?.models
-                ? <><RefreshIcon size={14} /> {aiModelCatalog.models.length} {t("usable")}</>
-                : <><RefreshIcon size={14} /> {t("Fetch")}</>}
+            {aiModelCatalog?.loading ? <span className="transferSpin inline" aria-hidden="true" /> : <RefreshIcon size={16} />}
           </button>
         </div>
         {rows.length || modelQuery.trim() ? (
@@ -373,7 +433,7 @@ export function ProviderForm({ value, onCancel, onClaude = null }) {
               onChange={(event) => setAiKeysForm((form) => ({ ...form, name: event.target.value }))}
             />
           </Field>
-          <Field label={t("Test model")} hint={t("Used by the Test button and the login connection check")}>
+          <Field label={t("Test model")} hint={t("Used by Test and by the check when Gamma opens")}>
             <MenuSelect
               label={t("Test model")}
               value={formModels.includes(aiKeysForm.test_model) ? aiKeysForm.test_model : ""}
@@ -389,7 +449,7 @@ export function ProviderForm({ value, onCancel, onClaude = null }) {
               <MenuSelect
                 label={t("Billing")}
                 value={aiKeysForm.billing || ""}
-                onChange={(billing) => setAiKeysForm((form) => ({ ...form, billing }))}
+                onChange={(next) => setAiKeysForm((form) => ({ ...form, billing: next }))}
                 options={[
                   ["", t("Auto: {billing}", { billing: billingLabel(billingAuto) })],
                   ["api", t("Pay per token")],
@@ -406,15 +466,16 @@ export function ProviderForm({ value, onCancel, onClaude = null }) {
         <AccessStep n={4} access={aiKeysForm.access} onChange={(access) => setAiKeysForm((form) => ({ ...form, access }))} />
       ) : null}
 
-      {aiKeysError ? <div className="settingsPaneHint aiKeysError">{aiKeysError}</div> : null}
-      <div className="reportModalBtns">
+      {aiKeysError ? <FormNotice>{aiKeysError}</FormNotice> : null}
+      <DialogButtons>
         <button className="uiBtn" onClick={onCancel}>{t("Cancel")}</button>
         <button className="uiBtn primary" disabled={aiKeysBusy} onClick={submitAiProvider}>
           <MorphText>{aiKeysBusy
             ? t("Saving…")
-            : !aiKeysForm.id || (oauth && (aiKeysForm.oauthCallback || "").trim()) ? t("Connect") : t("Save changes")}</MorphText>
+            : !editing || (oauth && ((aiKeysForm.oauthCallback || "").trim() || aiKeysForm.oauthReady))
+              ? t("Connect") : t("Save changes")}</MorphText>
         </button>
-      </div>
+      </DialogButtons>
     </div>
   );
 }

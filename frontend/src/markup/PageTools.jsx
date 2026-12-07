@@ -5,7 +5,9 @@
 // around the viewer and the notes (docs/dev/handwriting.md).
 import { createContext, useContext } from "react";
 
-// {readOnly, ink: {tool, penTool, penWritesPdf, penOnly, pressure, eraserMode,
+// {readOnly, pageId (the open page, whose PDF the surfaces are), review (the
+// account's agents' suggestions and shown changes are drawn here: not
+// read-only, not a share link; markup/ReviewLayer.jsx), ink: {tool, penTool, penWritesPdf, penOnly, pressure, eraserMode,
 // eraserSize, eraserFilter, drawHold, scribble, fingerUndo, lassoMode,
 // lassoPictures, clip, keys, hoverPreview}, text: {armed, style, zotero},
 // actions}. ink.lassoPictures: the lasso takes pictures with strokes.

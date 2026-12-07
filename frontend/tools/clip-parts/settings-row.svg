@@ -1,0 +1,18 @@
+<svg viewBox="0 0 240 60" xmlns="http://www.w3.org/2000/svg" focusable="false">
+  <!-- clip-parts/settings-row.svg. Settings rows (settings/SettingsKit.jsx Row): a label, its description
+       as a bar under it and the switch at the right, on (the accent track,
+       the knob right) and off; rows 32 apart with a rule between. 240 × 60.
+       Place it with a parent g transform="translate(x y)"; turn a switch with
+       an m-move on its knob (dx −10) and an m-light on the on track. -->
+  <g>
+    <text class="m-label" x="0" y="12">Show tips</text>
+    <rect class="m-line-dim" x="0" y="18" width="120" height="4" rx="2" />
+    <rect class="m-chip-on" x="212" y="6" width="24" height="14" rx="7" />
+    <circle class="m-card" cx="229" cy="13" r="5" />
+    <path class="m-rule" d="M0 30H240" />
+    <text class="m-label" x="0" y="44">Local agents</text>
+    <rect class="m-line-dim" x="0" y="50" width="96" height="4" rx="2" />
+    <rect class="m-chip" x="212" y="38" width="24" height="14" rx="7" />
+    <circle class="m-card" cx="219" cy="45" r="5" />
+  </g>
+</svg>

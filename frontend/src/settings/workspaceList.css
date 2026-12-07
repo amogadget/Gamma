@@ -1,0 +1,20 @@
+/* Settings → Workspaces' one list (WorkspaceList.jsx) in its ScrollBox,
+   whose content is a card's rows (`setRows`, settings.css): kit Rows
+   (`wsRow`; a synced one's look is syncRow.css). A list head's search and
+   sort (`listTools`: this list past eight rows, Users' accounts) share
+   the head's end after its chips, 8 apart, and go under the chips
+   together on a line too narrow for both. */
+.listTools { display: inline-flex; align-items: center; flex-wrap: wrap; gap: var(--space-3) var(--space-4); margin-inline-start: auto; min-width: 0; flex: 1 1 auto; justify-content: flex-end; }
+.listTools > .setFilter { flex: 1 1 calc(180px * var(--ui-scale, 1)); }
+.listTools .uiSelectLabel { display: inline-flex; align-items: center; gap: var(--space-2); }
+/* A delete under way, under its workspace's row: its box from the row's
+   text line (S2) to E1. */
+.setRows > .setSubRows.wsRowJob { padding: 0 var(--set-pad-x) 0 calc(var(--layout-text) - 1px); }
+/* A narrow pane: a workspace's two buttons (Open and ⋯, or Join and
+   Manage) stay beside its name rather than add a line to every row; a
+   synced row's several buttons go under its text as any row's do. */
+@container settings-pane (max-width: 36rem) {
+  .setRow.wsRow:not(.syncRow) { grid-template-columns: var(--set-icon-col, 28px) minmax(0, 1fr) auto; }
+  .settingRow.setRow.wsRow.noIcon { grid-template-columns: minmax(0, 1fr) auto; }
+  .setRow.wsRow:not(.syncRow) > .setRowControls:last-child { grid-column: auto; justify-self: end; }
+}

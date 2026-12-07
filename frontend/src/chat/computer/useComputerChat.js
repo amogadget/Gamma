@@ -10,7 +10,7 @@
 // plain functions under the imports read and change what History lists of
 // the computer's agents.
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { API, apiJson, makeId } from "../../shared/lib/utils";
+import { API, apiJson, jsonInit, makeId } from "../../shared/lib/utils";
 import { IS_DESKTOP } from "../../shared/lib/connector.js";
 import { GammaNavContext } from "../../shared/ui/Widgets";
 import { t } from "../../shared/i18n/i18n.js";
@@ -18,14 +18,14 @@ import { askShellWatching } from "../../vault/useVault.js";
 import { stripFacts } from "../agents.js";
 import { readLocalAgents } from "../useLocalAgents.js";
 import { refreshSkills } from "../useSkills.js";
+import { fastChoice } from "../modelPrefs.js";
+import { keepEach } from "../../shared/lib/keepIfSame.js";
 import { noteDirUsed, usedDirs } from "./usedDirs.js";
 import {
   AWAY_POLL_MS, POLL_MS, SOURCES_MAX, TEXT_MAX, answerBody, askPath, awayFrom, canSend, chatPath, emptyLine, isRemote,
-  lastEnded, liveTurn, modelChoice, modelDisplay, retryOf, shownMessages, sourcesBody, steeringTurn, turnBody, workPlace,
+  lastEnded, liveTurn, modelChoice, retryOf, shownMessages, sourcesBody, steeringTurn, turnBody, workPlace,
 } from "./computerChat.js";
 
-const JSON_HEADERS = { "Content-Type": "application/json" };
-const post = (body) => ({ method: "POST", headers: JSON_HEADERS, body: JSON.stringify(body) });
 // A bucket with the agent picked for it and the conversation it shows in
 // place of its own (`shown`: a comment thread's, a co-author's; null for
 // its own), as one key ("" for no bucket).
@@ -42,7 +42,7 @@ const shownOf = (seat) => {
 // conversation with a computer's agent archived, whichever agent it has;
 // throws the server's refusal (a turn of it still to end).
 export function newComputerChat(bucket) {
-  return apiJson(`${API}/local-agents/chat/new`, post({ bucket }));
+  return apiJson(`${API}/local-agents/chat/new`, jsonInit("POST", { bucket }));
 }
 
 // The bucket's conversations with the computer's agents, as History lists
@@ -56,7 +56,7 @@ export function computerHistory(bucket) {
 // archived; throws the server's refusal (a turn of the active one still to
 // end).
 export function openComputerChat(id) {
-  return apiJson(`${API}/local-agents/chat/history/${encodeURIComponent(id)}/open`, post({}));
+  return apiJson(`${API}/local-agents/chat/history/${encodeURIComponent(id)}/open`, jsonInit("POST", {}));
 }
 
 // An archived conversation deleted, its session, grants and directory of
@@ -81,7 +81,7 @@ export function computerSessions(agent, dir) {
 // open, another chat continues it, a turn still to end, the other computer
 // offline or not answering).
 export function openComputerSession(body) {
-  return apiJson(`${API}/local-agents/sessions/open`, post(body));
+  return apiJson(`${API}/local-agents/sessions/open`, jsonInit("POST", body));
 }
 
 // Where a conversation, active or archived, downloads from.
@@ -113,11 +113,11 @@ export const computerExportPath = (id) => `${API}/local-agents/chat/history/${en
 //   error         why it could not be read, "" once it was; reload()
 //                 reads it again
 //   busy          an action is on its way
-//   send(text, selections, choice, skill) → whether the turn was made,
+//   send(text, selections, choice, skills) → whether the turn was made,
 //   `choice` the conversation's {model, effort} (computerChat.modelChoice)
 //   and, for a conversation that begins, `dir` where it works (computerChat
-//   workPlace), `skill` the one the message runs ({id, name, args}, null
-//   for none; one the server no longer has reads the catalog again,
+//   workPlace), `skills` the ones the message runs ([{id, name, args}];
+//   one the server no longer has reads the catalog again,
 //   chat/useSkills.js); answer(turnId, askId, decision, note) answers what the turn
 //   asks, throwing a refusal for the card to say; steer(turnId, item) hands
 //   a queued message to the running turn, throwing the refusal; stop(turnId) and
@@ -232,10 +232,10 @@ export function useComputerChat(pageId, agent, setStatus, shown = null) {
   }, [load]);
 
   const label = state.computer?.label || known;
-  const send = useCallback((text, selections, choice = null, skill = null) => act(async (page, key) => {
+  const send = useCallback((text, selections, choice = null, skills = []) => act(async (page, key) => {
     if (!turnId.current) turnId.current = makeId();
-    const body = turnBody(turnId.current, page, text, selections, { ...choice, agent: agentOf(key) }, skill);
-    const answer = await apiJson(`${API}/local-agents/chat/turns`, post(body)).catch((err) => {
+    const body = turnBody(turnId.current, page, text, selections, { ...choice, agent: agentOf(key) }, skills);
+    const answer = await apiJson(`${API}/local-agents/chat/turns`, jsonInit("POST", body)).catch((err) => {
       if (err?.data?.kind === "skill") refreshSkills();
       throw err;
     });
@@ -249,7 +249,7 @@ export function useComputerChat(pageId, agent, setStatus, shown = null) {
   // card says itself, and the conversation is read again at once.
   const answer = useCallback(async (id, askId, decision, note = "") => {
     try {
-      await apiJson(`${API}${askPath(id, askId)}`, post(answerBody(decision, note)));
+      await apiJson(`${API}${askPath(id, askId)}`, jsonInit("POST", answerBody(decision, note)));
     } catch (err) {
       load();
       throw err;
@@ -261,10 +261,10 @@ export function useComputerChat(pageId, agent, setStatus, shown = null) {
   // step; throws the server's refusal (409: the turn takes none now, and the
   // queue sends it as the next turn).
   const steer = useCallback((id, item) => apiJson(`${API}/local-agents/chat/turns/${encodeURIComponent(id)}/steer`,
-    post({ id: item.id, text: String(item.text).slice(0, TEXT_MAX), selections: item.parts?.selections || [] })), []);
+    jsonInit("POST", { id: item.id, text: String(item.text).slice(0, TEXT_MAX), selections: item.parts?.selections || [] })), []);
 
   const stop = useCallback((id) => act(async () => {
-    await apiJson(`${API}/local-agents/chat/turns/${encodeURIComponent(id)}/stop`, post({}));
+    await apiJson(`${API}/local-agents/chat/turns/${encodeURIComponent(id)}/stop`, jsonInit("POST", {}));
   }, (message) => t("Couldn't stop {agent}: {message}", { agent: label, message })), [act, label]);
 
   const newChat = useCallback(() => act(async (page, key) => {
@@ -317,19 +317,19 @@ const places = new Map();
 //               server says is queued for it before the conversation shows
 //               it; "" for none, `working` while there is one (New chat and
 //               History's other conversations wait for it)
-//   ready(text, skill?) whether `text` (or the skill alone) can go now;
+//   ready(text) whether `text` can go now (a skill's mention is text);
 //               queues(text) whether it could wait for the turn under way
-//               (the chat's queue); send(text, passages?, skill?) →
+//               (the chat's queue); send(text, passages?, skills?) →
 //               whether the turn was made, with a queued message's
-//               passages or the composer's, and the skill it runs
+//               passages or the composer's, and the skills it runs
 //   retry(row)  Retry for the failed turn the transcript's row draws (its
 //               `turnId`), null when it is not the newest or nothing could
 //               go now
 //   steering    the turn a queued message's Steer goes to: the one whose
 //               agent works now, "" for none (computerChat.js steeringTurn)
-//   chip        the model chip's props (chat/AgentChip.jsx: label, text,
-//               speed, models, model, onModel, sections): the agent's
-//               models, efforts and speeds, the choice the conversation's
+//   chip        the model chip's props (chat/ModelChip.jsx): the agent's
+//               models, its efforts and whether it runs fast, the choice
+//               the conversation's
 //   grants      the Allowed in this chat chip's props (GrantChip), null
 //               while nothing is allowed
 //   place, pickPlace   where the conversation works (workPlace), the
@@ -354,7 +354,11 @@ export function useComputerSide(bucket, agent, { page = false, dirs = [], here =
   const info = chat.computer || stripFacts(agent);
   const label = info?.label || agent?.label || "";
   const conversation = chat.conversation;
-  const messages = useMemo(() => shownMessages(conversation, info), [conversation, info]);
+  // Built again on every read of the conversation (a poll while a turn
+  // runs): each message that reads the same keeps its identity, so the
+  // transcript's memoized rows draw only the turn that changed.
+  const shownRef = useRef(null);
+  const messages = useMemo(() => (shownRef.current = keepEach(shownRef.current, shownMessages(conversation, info))), [conversation, info]);
   const [, redraw] = useState(0); // `picks` and `places` keep the choices
   const key = pickKey(bucket, agent?.id || "", conversation);
   const models = info?.models || [];
@@ -393,15 +397,15 @@ export function useComputerSide(bucket, agent, { page = false, dirs = [], here =
   const stopId = liveTurn(conversation)?.turn_id || chat.computer?.turn?.turn_id || "";
   // Off until the conversation was read: one that failed may hold a turn.
   const landed = chat.read && !chat.error;
-  const ready = (text, skill = null) => landed && !shown && !chat.busy && canSend(info, conversation, text, skill);
+  const ready = (text) => landed && !shown && !chat.busy && canSend(info, conversation, text);
   // Whether a message could wait for the turn under way (the chat's queue).
   const queues = (text) => landed && !shown && !!String(text || "").trim();
 
   // `passages` a queued message's (chat/chatQueue.js), else the
   // composer's, which a sent message takes off it.
-  async function send(text, passages = null, skill = null) {
-    if (!ready(text, skill)) return false;
-    const sent = await chat.send(String(text || "").slice(0, TEXT_MAX), passages || pdfSelections, how(), skill);
+  async function send(text, passages = null, skills = []) {
+    if (!ready(text)) return false;
+    const sent = await chat.send(String(text || "").slice(0, TEXT_MAX), passages || pdfSelections, how(), skills);
     if (sent) {
       if (!passages) setPdfSelections([]);
       // A first turn's picks are its conversation's now: a new chat starts
@@ -416,12 +420,12 @@ export function useComputerSide(bucket, agent, { page = false, dirs = [], here =
   }
 
   // Retry on a failed turn, the newest: the person's message again, with
-  // its passages and the skill it ran, while a message could go.
+  // its passages and the skills it ran, while a message could go.
   const retry = (row) => {
     const again = retryOf(conversation, (conversation?.messages || [])
       .find((m) => m.role === "agent" && m.turn_id === row?.turnId));
-    if (!again || !ready(again.text, again.skill)) return null;
-    return () => chat.send(again.text, again.selections, how(), again.skill);
+    if (!again || !ready(again.text)) return null;
+    return () => chat.send(again.text, again.selections, how(), again.skills);
   };
 
   // A changed file's link opens it (PathLink): its path is the work
@@ -448,30 +452,21 @@ export function useComputerSide(bucket, agent, { page = false, dirs = [], here =
       : shown ? t("This conversation is no longer one you can read.")
         : emptyLine(info, label, where, place, page), again: false } : null;
 
-  // The composer's model chip (chat/AgentChip.jsx): the agent's models, and
-  // the model's efforts and speeds as sections (each Default naming the
-  // agent's own where it says: a Codex set up for priority runs Fast
-  // unless Standard is picked), the choice the conversation's; `speed`
-  // the one chosen, which ChatDock draws as Gamma AI's glyph.
+  // The composer's model chip (chat/ModelChip.jsx): the agent's models, the
+  // effort levels of the one shown (the agent's own where it says) and
+  // whether it runs fast (a Codex set up for priority does unless it is
+  // turned off); the choice is the conversation's.
   const efforts = choice.shown?.efforts || [];
-  const speeds = choice.shown?.speeds || [];
   const pick = (change) => pickModel({ model: choice.model, effort: choice.effort, speed: choice.speed, ...change });
+  const nameOf = (m) => m?.label || m?.id || "";
   const chip = {
-    label: t("{agent}'s model", { agent: label }), text: modelDisplay(choice), speed: choice.speed,
-    models: models.map((m) => [m.id, m.label || m.id]), model: choice.model || choice.shown?.id || "",
+    label: t("{agent}'s model", { agent: label }), name: nameOf(choice.shown),
+    models: models.map((m) => ({ id: m.id, name: nameOf(m) })), model: choice.model || choice.shown?.id || "",
     onModel: (model) => pick({ model }),
-    sections: [
-      ...(efforts.length ? [{
-        label: t("Reasoning effort"), value: choice.effort, onChange: (effort) => pick({ effort }),
-        options: [["", choice.shown.effort ? t("Default ({effort})", { effort: choice.shown.effort }) : t("Default")],
-          ...efforts.map((ef) => [ef, ef])],
-      }] : []),
-      ...(speeds.length ? [{
-        label: t("Speed"), value: choice.speed, onChange: (speed) => pick({ speed }),
-        options: [["", choice.shown.speed ? t("Default ({speed})", { speed: choice.shown.speed }) : t("Default")],
-          ...speeds.map((tier) => [tier, tier])],
-      }] : []),
-    ],
+    effort: efforts.length ? { value: choice.effort, levels: efforts, own: choice.shown.effort || "", onChange: (effort) => pick({ effort }) } : null,
+    fast: fastChoice(choice.speed, choice.shown?.speeds, choice.shown?.speed || ""),
+    onSpeed: (speed) => pick({ speed }),
+    onReset: choice.effort || choice.speed ? () => pick({ effort: "", speed: "" }) : null,
   };
   // The commands allowed in this chat (Gamma AI's GrantChip), null for none.
   const allowed = (chat.computer?.grants || []).map((g) => g.command).join(", ");
@@ -517,7 +512,7 @@ export function usePassageSources(pageId, selections, ended = null) {
     const timer = setTimeout(async () => {
       const asked = missingRef.current;
       try {
-        const answer = await apiJson(`${API}/local-agents/chat/sources`, post(sourcesBody(pageId, asked)));
+        const answer = await apiJson(`${API}/local-agents/chat/sources`, jsonInit("POST", sourcesBody(pageId, asked)));
         if (sourcesKnown.size > SOURCES_KEPT) sourcesKnown.clear();
         const at = Date.now();
         asked.forEach((s, i) => sourcesKnown.set(passageKey(pageId, s, ended), { source: answer.sources?.[i] || null, at }));

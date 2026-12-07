@@ -113,7 +113,10 @@ def _references(conn) -> tuple[set[str], set[str]]:
     conversations and the archived ones alike — the PDF each open
     ``zotero_file`` conflict keeps (its ``base``'s ``doc_id``, ``_kept_pdf``): resolved
     ("keep", or "theirs", which makes it a page's PDF) or gone with its
-    link, it is a file like any other — and the version each open comment
+    link, it is a file like any other — every one a change of the journal
+    names (``agent_changes``' revert records: the file a deleted block, a
+    replaced drawing or picture had, which only that record names until a
+    Reject or an undo writes it back) — and the version each open comment
     thread was opened on (its root's anchor, ``annotations.kept.held_files``).
     The names shown are the same less those only a highlight's position or
     a thread holds, and a work folder's build (``storage.upload_refs`` with
@@ -133,13 +136,13 @@ def _references(conn) -> tuple[set[str], set[str]]:
         found = {n.lower() for n in _kept_pdf(base)}
         names |= found
         shown |= found
-    for table in ("chats", "chat_history"):
+    for table, column in (("chats", "messages"), ("chat_history", "messages"), ("agent_changes", "revert")):
         try:
-            rows = conn.execute(f"SELECT messages FROM {table} WHERE instr(messages, '/api/uploads/') > 0")
+            rows = conn.execute(f"SELECT {column} FROM {table} WHERE instr({column}, '/api/uploads/') > 0")
         except sqlite3.OperationalError:  # a database from before the table existed
             continue
-        for (messages,) in rows:
-            found = {n.lower() for n in UPLOAD_REF_RE.findall(messages or "")}
+        for (text,) in rows:
+            found = {n.lower() for n in UPLOAD_REF_RE.findall(text or "")}
             names |= found
             shown |= found
     from .annotations.kept import held_files  # local: kept reaches comments and blocks_store, which import this module

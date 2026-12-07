@@ -41,6 +41,8 @@ These are the rules the code keeps.
   ([handwriting_ai.md](handwriting_ai.md#convert-to-text)).
 - **Typing.** In the box, Enter is a new line and only the formatting keys
   work ([hotkeys.md](hotkeys.md#widget-keys-the-markup-strip-and-a-text-box)).
+  Selected text has a note's selection toolbar
+  ([ui-design.md](ui-design.md#the-selection-toolbar)).
 - **An empty box** with no notes under it goes when its editor closes. A
   box made and left empty leaves no undo entry and keeps the redo steps.
 - **Selecting.** With the hand armed or the strip closed, a click selects a
@@ -56,6 +58,16 @@ These are the rules the code keeps.
   one box less than a second apart are one step, and so are a picture's.
 - **In the notes** a box is a row whose "T" marker shows it on its page. A
   box's editor and its row's are never open at once.
+- **As a suggestion** ([ai.md](ai.md#reviewing-changes)). In Reviewing, a
+  box made, typed in, moved, resized or restyled is a suggestion of its
+  author, many saves of one box one suggestion. Its green frame is measured
+  from the box as drawn (`.textBox[data-box-id]`, again as it resizes), not
+  from the stored `w` and `h`, so a box the AI grew from one line to three
+  is framed whole. A move or a resize also draws a dashed ghost where its
+  first step found the box. A deleted box is a dashed red frame at its old
+  place, with its buttons. Reject of a frame change writes the frame back
+  key by key (`ops.placed_again`); one whose every part changed since stops
+  with `changed`.
 
 ## Model
 
@@ -169,7 +181,8 @@ it was changed from merges key by key.
   and `blockOps.PLACED` on the client map each key that places an object,
   `text_box` and `picture`, to its normalizer and its merge. Every reader
   of the merge goes through the table: `ops.py`, the mirror's diff
-  (`sync_tree._set_op`) and resend (`sync_engine._placed_again`),
+  (`sync_tree._set_op`) and resend (`ops.placed_again`, which a Reject of
+  a suggested frame change uses too: `ai_revert._plan_props`),
   `diffTrees`, the live session (`ahead`, `storedPlaced`) and the undo
   history (`boxChange`, `rebaseHistory`). A picture's merge differs in one
   way: its frame merges as its size and its centre, not `x` and `y` key by
@@ -217,7 +230,9 @@ ink are in [handwriting.md](handwriting.md#client).
     `swallowClick` eats the click that ends it.
   - The claim leaves alone a press on a box, the ruler, a selected picture
     and its controls (`.pagePicture.selected`, `.pictureHandle`,
-    `.pictureCrop`) and a comment card.
+    `.pictureCrop`) and the page's own controls (`PAGE_CONTROLS`,
+    `ink/InkLayer.jsx`): a comment card (`.commentMargin`), and the buttons
+    of an agent's change (`.reviewTag`, `markup/ReviewLayer.jsx`).
   - A press on a box (`begin`) takes the pointer at once on the band and the
     handle. On the text it waits for a move, so Ctrl+click reaches a link.
   - Another contact marks the press `dead`, a pinch, until its pointer lifts.
@@ -646,7 +661,8 @@ A Zotero box is that textarea's twin.
   macOS Preview, which may draw its own look from `/Contents`, `/DA`, `/C`.
 - A box's child notes, a sticky note's replies among them, are not in the
   annotated PDF: a FreeText's `/Contents` must be the text it shows.
-- With *Keep originals* (not the default), a box imported from the file and
+- With *Keep in file* (Settings → Reading & editing › Opening & replacing
+  PDFs › Annotations inside a PDF; not the default), a box imported from the file and
   deleted here leaves its embedded original in the export: nothing records
   a deleted block. The default strips the original at import, so it goes.
 - Import drops a callout's line and arrow. A foreign text's leading

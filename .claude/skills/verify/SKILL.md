@@ -71,7 +71,8 @@ page), `POST /api/blocks` (`{parent_id, content}`).
 Gotchas:
 - Search popover: Ctrl+F opens it; the input keeps its previous query — Ctrl+A
   before typing a new one. On the paper view it opens as a compact find bar
-  (a `1/1` count, no rows) until "Toggle result details".
+  (a `1/1` count, no rows) until "Toggle result details", which the account
+  then keeps for its next search on a page (`searchDetailsPaper`).
 - PDF render takes a moment after opening a page; wait for
   `[data-page="1"] .textLayer span` before selecting text or screenshotting.
 - Windows GBK console: decode subprocess output as UTF-8 yourself

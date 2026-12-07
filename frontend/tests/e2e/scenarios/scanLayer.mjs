@@ -19,11 +19,12 @@
 //   request does (the server checks a stored file's opening pages itself).
 // The translate endpoints are answered locally ("译:" + each text).
 //
-// Then the server's text recognition (docs/dev/pdf_loading.md, gamma/pdf_ocr.py,
-// pdf/ocrState.js, pdf/ocrText.js), with the real engine: a printed scan
+// Then the server's OCR (docs/dev/pdf_loading.md, gamma/ocr_run.py
+// for the run, gamma/pdf_ocr.py for the store and the view the text readers
+// take, pdf/ocrState.js, pdf/ocrText.js), with the real engine: a printed scan
 // whose invisible layer a poor OCR garbled (backend/tests/ocr_fixtures.py
 // printed_scan_pdf, built through the backend's Python), read through the
-// Document menu's "Recognize text in this PDF":
+// Document menu's "Run OCR on this PDF":
 // - its row is offered for the scan, and the run is a Background tasks row
 //   that ends with its summary in the status line;
 // - the text layer then holds the recognized words, the printed ones, each
@@ -35,12 +36,12 @@
 //   as its quote, the one garbled past that guard keeps its own;
 // - the metadata popover's text cell says the text was recognized and when,
 //   and the Document menu no longer offers to recognize it;
-// - the Document menu's "Forget the recognized text…" asks first, then the
+// - the Document menu's "Forget the OCR text…" asks first, then the
 //   page reads its garbled layer again, the highlight that took the
-//   recognized line quotes the layer again, and Recognize text is offered
-//   again;
-// - a scan with no layer at all: the popover's cell points to Recognize text,
-//   which the Document menu offers.
+//   recognized line quotes the layer again, and Run OCR on this PDF is
+//   offered again;
+// - a scan with no layer at all: the popover's cell offers Run OCR,
+//   as the Document menu does.
 //
 // Then what reaches the other readers and the other servers
 // (docs/dev/pdf_loading.md "Recognized words", gamma/ocr_auto.py,
@@ -50,14 +51,14 @@
 //   layer again once they are forgotten, told by the page's socket (`ocr`),
 //   without a reload;
 // - on a server that leaves the reading to the window (GAMMA_OCR_ENGINE=
-//   window), Recognize text reads the page in Chromium with tesseract.js,
+//   window), Run OCR on this PDF reads the page in Chromium with tesseract.js,
 //   every file from that server, the `ocr-tab` job's row ends done with its
 //   summary, and the text layer and Ctrl+F read what the window recognized;
-// - on a server with automatic recognition on (the server option
+// - on a server with automatic OCR on (the server option
 //   ocr_auto), a scan uploaded whose pages are only pictures is recognized
 //   by itself: the workspace's run, its row in Background tasks and its
-//   summary on the page shown; Settings → Server → Text recognition shows
-//   its rows, and its automatic switch saves.
+//   summary on the page shown; Settings → Maintenance › OCR shows its
+//   rows, and its automatic switch saves.
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -558,8 +559,10 @@ async function recognitionSteps({ server, browser, alice, step, until, assert, a
       return ready(now || "") && now;
     }, { what: "the text cell's check" });
     const text = (await cell.innerText()).trim();
+    // the Document menu's Run OCR row, offered beside the cell too
+    const recognize = await page.locator('.metaPopover [data-ocr="recognize"]').count();
     await page.click("button[aria-label='Paper metadata']");
-    return { title, text };
+    return { title, text, recognize };
   };
 
   try {
@@ -608,22 +611,22 @@ async function recognitionSteps({ server, browser, alice, step, until, assert, a
       assertNoProblems(page);
     });
 
-    await step("scan layer: the Document menu's Recognize text in this PDF runs as a Background tasks row that ends with its summary", async () => {
+    await step("scan layer: the Document menu's Run OCR on this PDF runs as a Background tasks row that ends with its summary", async () => {
       await documentMenu();
       const row = recognizeRow();
       // offered once the viewer met the scan: the server has not read the file yet
       await row.waitFor();
-      assertEq((await row.innerText()).trim(), "Recognize text in this PDF");
+      assertEq((await row.innerText()).trim(), "Run OCR on this PDF");
       assertEq(await row.getAttribute("title"), "Read the words of this PDF's scanned pages from their pictures: selection, search, the AI and translation read them, and each highlight there keeps its place and takes the new text. The PDF file itself is unchanged.");
       assert(await row.isEnabled(), "the row can be chosen");
       await row.click();
       const said = await until(async () => {
         const now = (await page.locator(".statusPill").textContent({ timeout: 500 }).catch(() => "")) || "";
-        return /Text recognized on|Could not start|failed/.test(now) && now.trim();
+        return /OCR read |Could not start|failed/.test(now) && now.trim();
       }, { what: "the run's summary in the status line", timeout: 120000, every: 250 });
-      assertEq(said, `Text recognized on 1 page of “${title}”. 1 highlight took the new text.`, "the summary");
+      assertEq(said, `OCR read 1 page of “${title}”. 1 highlight took the new text.`, "the summary");
       await page.click("button[aria-label='Background tasks']");
-      const task = page.locator(live(".tasksPopover .taskRow"), { hasText: `Recognizing the text of “${title}”` });
+      const task = page.locator(live(".tasksPopover .taskRow"), { hasText: `Running OCR on “${title}”` });
       await task.waitFor();
       assert(await task.evaluate((el) => el.classList.contains("done")), `the row ended done: ${await task.getAttribute("class")}`);
       await page.keyboard.press("Escape");
@@ -708,12 +711,13 @@ async function recognitionSteps({ server, browser, alice, step, until, assert, a
       const state = await alice.api(`/api/ocr/${docId}`);
       assertEq(JSON.stringify([state.recognized, state.scanned, state.pending]), JSON.stringify([[1], 1, false]), `the file's recognition: ${JSON.stringify(state)}`);
       const date = new Intl.DateTimeFormat("en-US", { dateStyle: "medium" }).format(new Date(state.at));
-      const cell = await textCell((title) => title.startsWith("Text recognized"));
-      assertEq(cell.title, `Text recognized from the page pictures on ${date}: the AI and search read it; the PDF file itself is unchanged.`);
-      assertEq(cell.text, "text");
+      const cell = await textCell((title) => title.startsWith("OCR read"));
+      assertEq(cell.title, `OCR read the page pictures on ${date}: the AI and search read it; the PDF file itself is unchanged.`);
+      assertEq(cell.text, "OCR text");
+      assertEq(cell.recognize, 0, "nothing left to recognize: no Run OCR beside the cell");
       await documentMenu();
       await page.locator(".attachPopover .ctxMenuItem", { hasText: "Find highlights in this PDF" }).waitFor();
-      assertEq(await recognizeRow().count(), 0, "every scanned page is recognized: no Recognize text in this PDF");
+      assertEq(await recognizeRow().count(), 0, "every scanned page is recognized: no Run OCR on this PDF");
       await page.keyboard.press("Escape");
       assertNoProblems(page);
       return cell.title;
@@ -724,21 +728,21 @@ async function recognitionSteps({ server, browser, alice, step, until, assert, a
     // its rectangles and takes the layer's spelling again; line 5's already
     // is the layer's.
     let stampBefore = "";
-    await step("scan layer: Forget the recognized text…, a danger row of the Document menu, asks first; its Forget runs as a Background tasks row that ends with its summary", async () => {
+    await step("scan layer: Forget the OCR text…, a danger row of the Document menu, asks first; its Forget runs as a Background tasks row that ends with its summary", async () => {
       stampBefore = (await alice.api(`/api/ocr/${docId}`)).stamp;
       const forgetRow = page.locator('.attachPopover [data-ocr="forget"]');
       await documentMenu();
       await forgetRow.waitFor();
-      assertEq((await forgetRow.innerText()).trim(), "Forget the recognized text…");
-      assertEq(await forgetRow.getAttribute("title"), "Read this PDF's own text again in place of the words recognized from its page pictures, for everyone in this workspace");
+      assertEq((await forgetRow.innerText()).trim(), "Forget the OCR text…");
+      assertEq(await forgetRow.getAttribute("title"), "Read this PDF's own text again in place of the words OCR read from its page pictures, for everyone in this workspace");
       assert(await forgetRow.evaluate((el) => el.classList.contains("danger")), "a danger row");
       assert(await forgetRow.isEnabled(), "the row can be chosen");
       await forgetRow.click();
       const confirm = page.locator(".confirmModal");
       await confirm.waitFor();
-      assertEq((await confirm.locator(".reportModalTitle").innerText()).trim(), "Forget the recognized text?");
+      assertEq((await confirm.locator(".reportModalTitle").innerText()).trim(), "Forget the OCR text?");
       assertEq((await confirm.locator(".confirmMessage").innerText()).trim(),
-        `The words recognized from the page pictures of “${title}” are forgotten for everyone in this workspace: selection, search, the AI and translation read the PDF's own text again, and a page that is only a picture has no text. Highlights there take the PDF's own text as their quote where it reads under them. Recognizing it again takes the time it took.`);
+        `The words OCR read from the page pictures of “${title}” are forgotten for everyone in this workspace: selection, search, the AI and translation read the PDF's own text again, and a page that is only a picture has no text. Highlights there take the PDF's own text as their quote where it reads under them. Running OCR again takes the time it took.`);
       assert(await confirm.locator(".confirmIcon.danger").count(), "a destructive action's chip");
       // Cancel forgets nothing.
       await confirm.locator(".reportModalBtns button", { hasText: "Cancel" }).click();
@@ -751,7 +755,7 @@ async function recognitionSteps({ server, browser, alice, step, until, assert, a
       await confirm.locator(".reportModalBtns button", { hasText: "Forget" }).click();
       const said = await statusSaid(page, until, /reads its own text again|Could not start|failed/, 60000);
       assertEq(said, `“${title}” reads its own text again on 1 page. 1 highlight took the PDF's own text as its quote.`, "the summary");
-      const task = await taskRow(page, `Forgetting the recognized text of “${title}”`);
+      const task = await taskRow(page, `Forgetting the OCR text of “${title}”`);
       assert(await task.evaluate((el) => el.classList.contains("done")), `the row ended done: ${await task.getAttribute("class")}`);
       await page.keyboard.press("Escape");
       const job = (await alice.api("/api/jobs")).jobs.find((j) => j.kind === "ocr-drop" && j.params?.doc_id === docId);
@@ -762,7 +766,7 @@ async function recognitionSteps({ server, browser, alice, step, until, assert, a
       return said;
     });
 
-    await step("scan layer: after the forget, the text layer and Ctrl+F read the garbled layer again, the highlight that took the recognized line quotes the layer again, both in place, and Recognize text is offered again", async () => {
+    await step("scan layer: after the forget, the text layer and Ctrl+F read the garbled layer again, the highlight that took the recognized line quotes the layer again, both in place, and Run OCR on this PDF is offered again", async () => {
       const spans = await spansOf((now) => now.some((s) => s.text.trim() === "rc50m4mcc"), 15000);
       assertEq(JSON.stringify(spans.map((s) => s.text)), JSON.stringify(spanTexts(lines.map((l) => l.garbled.split(" ")))),
         "a span a word of the garbled layer, as before the recognition");
@@ -784,14 +788,14 @@ async function recognitionSteps({ server, browser, alice, step, until, assert, a
       assert(state.stamp && state.stamp !== stampBefore, `a stamp of its own: ${state.stamp} after ${stampBefore}`);
       await documentMenu();
       await recognizeRow().waitFor();
-      assertEq((await recognizeRow().innerText()).trim(), "Recognize text in this PDF");
+      assertEq((await recognizeRow().innerText()).trim(), "Run OCR on this PDF");
       assert(await recognizeRow().isEnabled(), "the row can be chosen");
       assertEq(await page.locator('.attachPopover [data-ocr="forget"]').count(), 0, "nothing left to forget");
       await page.keyboard.press("Escape");
       assertNoProblems(page);
     });
 
-    await step("scan layer: a scan with no layer: the metadata popover's text cell points to Recognize text in this PDF, which the Document menu offers", async () => {
+    await step("scan layer: a scan with no layer: the metadata popover's text cell offers Run OCR, as the Document menu does", async () => {
       const bare = printedScan(server.dir, "none");
       const up = await alice.upload("/api/uploads", bare.bytes, "picture-scan.pdf", "application/pdf");
       const created = await alice.api(`/api/blocks/by-doc/${up.doc_id}`, { method: "POST", body: { default_title: "Picture scan", source_url: up.source_url } });
@@ -804,8 +808,9 @@ async function recognitionSteps({ server, browser, alice, step, until, assert, a
       assert(await recognizeRow().isEnabled(), "the row can be chosen");
       await page.keyboard.press("Escape");
       const cell = await textCell((title) => title.startsWith("No text layer"));
-      assertEq(cell.title, "No text layer — a scan? Choose Recognize text in this PDF in the Document menu so the AI and search can read it.");
+      assertEq(cell.title, "No text layer — a scan? Run OCR so the AI and search can read it.");
       assertEq(cell.text, "no text");
+      assertEq(cell.recognize, 1, "Run OCR beside the cell");
       assertNoProblems(page);
     });
   } finally {
@@ -814,7 +819,7 @@ async function recognitionSteps({ server, browser, alice, step, until, assert, a
 }
 
 // A second account's tab on a shared workspace's scan, while the file's
-// recognized text changes elsewhere (gamma/pdf_ocr.py announce,
+// recognized text changes elsewhere (gamma/ocr_run.py announce,
 // collab.publish_file; collaboration/collabSession.js onOcr): the job is
 // another account's, so the tab hears of it from its page's socket alone.
 async function otherTabSteps({ server, browser, alice, bob, step, until, assert, assertEq, assertNoProblems, openPage }) {
@@ -881,7 +886,7 @@ async function otherTabSteps({ server, browser, alice, bob, step, until, assert,
 
 // A server that reads no text itself and leaves the reading to the window
 // that asks (GAMMA_OCR_ENGINE=window, as the apps' servers): the Document
-// menu's Recognize text reads the page in this Chromium with tesseract.js
+// menu's Run OCR on this PDF reads the page in this Chromium with tesseract.js
 // (pdf/ocrRuns.js, pdf/ocrTab.js, pdf/ocrLoop.js), sends its words, and the
 // server's `ocr-tab` job judges and applies them.
 async function windowSteps({ browser, step, until, assert, assertEq, assertNoProblems, openPage }) {
@@ -913,19 +918,19 @@ async function windowSteps({ browser, step, until, assert, assertEq, assertNoPro
       return `"${title}"`;
     });
 
-    await step("scan layer: in the window: Recognize text in this PDF reads the page in this window, every file from its server, and the job's row in Background tasks ends done with its summary", async () => {
+    await step("scan layer: in the window: Run OCR on this PDF reads the page in this window, every file from its server, and the job's row in Background tasks ends done with its summary", async () => {
       await page.click("button[aria-label='Document']");
       await page.locator(".attachPopover").waitFor();
       const row = page.locator('.attachPopover [data-ocr="recognize"]');
       await row.waitFor();
-      assertEq((await row.innerText()).trim(), "Recognize text in this PDF");
+      assertEq((await row.innerText()).trim(), "Run OCR on this PDF");
       assertEq(await row.getAttribute("title"), "Read the words of this PDF's scanned pages from their pictures: selection, search, the AI and translation read them, and each highlight there keeps its place and takes the new text. The PDF file itself is unchanged. The pages are read in this window: keep it open and in front until it is done.");
       const t0 = Date.now();
       await row.click();
-      const said = await statusSaid(page, until, /Text recognized on|Could not start|failed/);
+      const said = await statusSaid(page, until, /OCR read |Could not start|failed/);
       const seconds = (Date.now() - t0) / 1000;
-      assertEq(said, `Text recognized on 1 page of “${title}”.`, "the summary");
-      const task = await taskRow(page, `Reading the text of “${title}” in a window`);
+      assertEq(said, `OCR read 1 page of “${title}”.`, "the summary");
+      const task = await taskRow(page, `Running OCR on “${title}” in a window`);
       assert(await task.evaluate((el) => el.classList.contains("done")), `the row ended done: ${await task.getAttribute("class")}`);
       await page.keyboard.press("Escape");
       const job = (await reader.api("/api/jobs")).jobs.find((j) => j.kind === "ocr-tab" && j.params?.doc_id === docId);
@@ -1022,10 +1027,10 @@ async function automaticSteps({ browser, step, until, assert, assertEq, assertNo
       // the open tray reads the jobs every 1.5 s; the row may already be done
       // (a loaded machine opens the tab late): the summary below comes either
       // way, from the page socket's `ocr` message (useTasks expectEnd)
-      const task = await taskRow(page, `Recognizing the text of “${title}” automatically`);
+      const task = await taskRow(page, `Running OCR on “${title}” automatically`);
       await page.keyboard.press("Escape");
-      const said = await statusSaid(page, until, /Text recognized automatically|failed/);
-      assertEq(said, `Text recognized automatically on ${AUTO_PAGES} pages of “${title}”.`, "the summary");
+      const said = await statusSaid(page, until, /Automatic OCR read|failed/);
+      assertEq(said, `Automatic OCR read ${AUTO_PAGES} pages of “${title}”.`, "the summary");
       const ended = await jobEnd(owner, until, job.id, 10000);
       assertEq(JSON.stringify([ended.state, ended.result?.recognized, ended.result?.scanned]), JSON.stringify(["done", AUTO_PAGES, AUTO_PAGES]),
         `the run: ${JSON.stringify(ended)}`);
@@ -1039,18 +1044,27 @@ async function automaticSteps({ browser, step, until, assert, assertEq, assertNo
       return said;
     });
 
-    await step("scan layer: automatically: Settings → Server → Text recognition shows its rows, and the automatic switch saves", async () => {
+    await step("scan layer: automatically: Settings → Maintenance › OCR shows its rows, and the automatic switch saves", async () => {
       const options = async () => (await owner.api("/api/admin/settings")).options;
       await page.locator('[data-guide="header.account"]').click();
       await page.getByRole("menuitem", { name: "Settings…", exact: true }).click();
       await page.getByRole("dialog", { name: "Settings", exact: true }).waitFor();
-      await settingsPane(page, "Server");
-      const recognition = page.getByRole("checkbox", { name: "Recognize text in scanned PDFs", exact: true });
-      const automatic = page.getByRole("checkbox", { name: "Recognize scans automatically", exact: true });
+      await settingsPane(page, "Maintenance");
+      // the admin's OCR section of Maintenance (settings/SettingsOcr.jsx)
+      await page.locator('.settingsPane .setSection[data-setting="OCR"]').waitFor();
+      const recognition = page.getByRole("checkbox", { name: "OCR for scanned PDFs", exact: true });
+      const automatic = page.getByRole("checkbox", { name: "Automatic OCR", exact: true });
       await automatic.waitFor();
-      assert(await recognition.isChecked() && !(await recognition.isDisabled()), "recognition on, and the admin's to turn off");
+      assert(await recognition.isChecked() && !(await recognition.isDisabled()), "OCR on, and the admin's to turn off");
       assert(await automatic.isChecked(), "the automatic switch on");
-      assertEq(await page.getByRole("spinbutton", { name: "Files recognized at once", exact: true }).inputValue(), "1", "one file at a time");
+      // the server's rows nested under the switch they depend on; how many files at once, a stepper
+      const workers = page.locator(".settingsPane .setSubRows").getByRole("group", { name: "OCR jobs at once", exact: true });
+      assertEq(await workers.locator(".stepperValue").innerText(), "1", "one file at a time");
+      assertEq(await workers.getByRole("button", { name: "Smaller", exact: true }).isDisabled(), true, "one is the least");
+      await workers.getByRole("button", { name: "Larger", exact: true }).click();
+      await until(async () => (await options()).ocr_workers === 2, { what: "a step up saved" });
+      await workers.getByRole("button", { name: "Smaller", exact: true }).click();
+      await until(async () => (await options()).ocr_workers === 1, { what: "and back" });
       await automatic.click();
       await until(async () => (await options()).ocr_auto === false, { what: "the automatic switch saved off" });
       assert((await owner.api("/api/server-config")).ocr?.auto === false, "the server no longer recognizes scans by itself");

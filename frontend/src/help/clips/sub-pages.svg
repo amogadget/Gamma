@@ -1,0 +1,113 @@
+<svg viewBox="0 0 320 200" xmlns="http://www.w3.org/2000/svg" focusable="false" data-len="9.15" data-beats="1.25 3.8 5.5" aria-label="Typing /page in a note makes a page inside this one, listed under its notes">
+  <!-- A page inside a page (docs/user_guide "Pages inside pages";
+       docs/dev/home_library.md "Sub-pages"). The page Project: a click on
+       the empty foot under its notes starts a note at their left (App.jsx
+       notesTail), and /page is typed. "/" opens the command menu at the
+       caret (editor/SlashMenu.jsx SlashMenuPopup, useSlashMenu.js): with
+       "page" typed its first row, selected, is New page (FilePlusIcon,
+       /page), then Handwritten note (NotebookPenIcon) and Link to note
+       (LinkIcon), which match the word too, and the key hint at its foot.
+       Enter runs the selected row (slashCommands.js "page": the [[link]]
+       where it was typed, then the page made inside this one and opened in
+       the same tab, App.jsx createLinkedPage). The new page slides in over
+       Project, its crumbs over its title (editor/PageCrumbs.jsx: the page
+       it is in, then the separator) and its title ready to type: Minutes.
+       A click below the crumb Project goes back up. Project now shows the
+       link where /page was typed, a chip with the new page's title (app.css
+       .blockRefChip), and under its notes the list of its pages inside
+       (editor/SubPagesPanel.jsx: "1 page inside", open, the row with its
+       glyph and title, then the New page inside row, drawn as a bar). The
+       pointer rests on Project's empty right, away from the chip and list.
+       Beats: 1.25 the click, 3.8 the page opened, 5.5 the crumb.
+       The accent is the link to the new page: its chip. -->
+
+  <!-- Project: its title and notes; the new note under them -->
+  <rect class="m-card" x="12" y="12" width="296" height="176" rx="6" />
+  <text class="m-title" x="24" y="34">Project</text>
+  <rect class="m-line-dim" x="24" y="46" width="200" height="4" rx="2" />
+  <rect class="m-line-dim" x="24" y="54" width="148" height="4" rx="2" />
+  <rect class="m-line-dim" x="24" y="66" width="216" height="4" rx="2" />
+  <rect class="m-line-dim" x="32" y="74" width="120" height="4" rx="2" />
+  <g class="m-leave" style="--m-at: 2.6">
+    <text class="m-code m-type" style="--m-at: 1.4; --m-dur: 0.5" x="24" y="98">/page</text>
+  </g>
+  <!-- back on Project: the link where /page was, and the pages inside -->
+  <g transform="translate(24 86)">
+    <g class="m-pop" style="--m-at: 6.35">
+      <rect class="m-chip-on" x="0" y="0" width="74" height="16" rx="3" />
+      <text class="m-label-on" x="6" y="12">Minutes</text>
+    </g>
+  </g>
+  <g class="m-appear" style="--m-at: 6.5">
+    <path class="m-glyph" d="M24 118l3 3 3-3" />
+    <text class="m-label" x="36" y="124">1 page inside</text>
+  </g>
+  <g transform="translate(24 132)">
+    <g class="m-grow-y" style="--m-at: 6.65">
+      <path class="m-glyph" d="M1 1h5l3 3v7h-8Z" />
+      <text class="m-label" x="16" y="11">Minutes</text>
+      <path class="m-glyph" d="M1 24h8M5 20v8" />
+      <rect class="m-line-dim" x="16" y="22" width="64" height="4" rx="2" />
+    </g>
+  </g>
+
+  <!-- the command menu at the caret: New page selected, two more rows -->
+  <g class="m-leave" style="--m-at: 2.25">
+    <g transform="translate(24 108)">
+      <g class="m-pop" style="--m-at: 1.45">
+        <rect class="m-shadow" x="0" y="3" width="128" height="76" rx="6" />
+        <rect class="m-card" x="0" y="0" width="128" height="76" rx="6" />
+        <rect class="m-well" x="4" y="4" width="120" height="18" rx="4" />
+        <path class="m-glyph" d="M9 8h5l3 3v7h-8ZM13 12v4M11 14h4" />
+        <rect class="m-line-dim" x="24" y="11" width="40" height="4" rx="2" />
+        <text class="m-code" x="82" y="17">/page</text>
+        <path class="m-glyph" d="M10 26h7v10h-7ZM8.5 28.5h3M8.5 33.5h3M14.5 33.5l3.5-3.5" />
+        <rect class="m-line-dim" x="24" y="29" width="48" height="4" rx="2" />
+        <rect class="m-line-dim" x="82" y="29" width="24" height="4" rx="2" />
+        <path class="m-glyph" d="M11.5 49.5l4-4M10 47l-1 1a2 2 0 0 0 3 3l1-1M17 48l1-1a2 2 0 0 0-3-3l-1 1" />
+        <rect class="m-line-dim" x="24" y="47" width="44" height="4" rx="2" />
+        <rect class="m-line-dim" x="82" y="47" width="24" height="4" rx="2" />
+        <path class="m-rule" d="M0 62H128" />
+        <rect class="m-line-dim" x="8" y="67" width="80" height="4" rx="2" />
+      </g>
+    </g>
+  </g>
+
+  <!-- Enter, which runs the selected row -->
+  <g class="m-leave" style="--m-at: 2.6">
+    <g transform="translate(64 84)">
+      <g class="m-pop" style="--m-at: 2.1">
+        <rect class="m-key" x="0" y="0" width="46" height="20" rx="4" />
+        <text class="m-code" x="6" y="14">Enter</text>
+      </g>
+    </g>
+  </g>
+
+  <!-- the new page, slid in over Project: its crumbs, then its title typed -->
+  <!-- going back up, its words leave first, then the empty card, so no
+       frame draws its words over Project's -->
+  <g class="m-leave" style="--m-at: 5.9">
+    <g class="m-move" style="--m-at: 2.7; --m-dx: 310; --m-dy: 0">
+      <rect class="m-shadow" x="20" y="23" width="288" height="165" rx="6" />
+      <rect class="m-card" x="20" y="20" width="288" height="168" rx="6" />
+      <g class="m-leave" style="--m-at: 5.6">
+        <text class="m-label" x="36" y="42">Project</text>
+        <path class="m-glyph" d="M88 32l-4 12" />
+        <text class="m-title m-type" style="--m-at: 3.8; --m-dur: 0.5" x="36" y="78">Minutes</text>
+      </g>
+    </g>
+  </g>
+
+  <!-- the hand: the empty foot under the notes, the crumb, then aside -->
+  <circle class="m-ripple m-press" style="--m-at: 1.25" cx="196" cy="96" r="7" />
+  <circle class="m-ripple m-press" style="--m-at: 5.5" cx="60" cy="46" r="7" />
+  <g class="m-move" style="--m-at: 7.45; --m-dx: -120; --m-dy: -104">
+    <g class="m-move" style="--m-at: 4.55; --m-dx: 136; --m-dy: 50">
+      <g class="m-move" style="--m-at: 0.3; --m-dx: 96; --m-dy: 96">
+        <g transform="translate(178.4 148.4) scale(0.8)">
+          <path class="m-pointer" d="M2 2 L2 20 L7 15.5 L10.5 23 L14 21.5 L10.5 14 L17 14 Z" />
+        </g>
+      </g>
+    </g>
+  </g>
+</svg>

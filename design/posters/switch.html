@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en" data-landscape>
+<head>
+<meta charset="utf-8">
+<title>Gamma PDF poster: Switch</title>
+<link rel="stylesheet" href="poster.css">
+<style>
+  /* Switch: the apps a paper is spread across, a little askew, then Gamma.
+     One grid: in portrait a column, the five tiles filling five tracks and
+     the logo exactly four of them; in landscape the question and the answer
+     side by side, their lines on shared rows. */
+  .s {
+    --gap: calc(var(--u) * 3);
+    --tile: calc((100% - 4 * var(--gap)) / 5);
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto minmax(0, 1fr) auto auto auto;
+    grid-template-areas: "q" "apps" "." "head" "gamma" "sign";
+  }
+  .s-q { grid-area: q; font-size: calc(var(--u) * 7); font-weight: 700; letter-spacing: -0.035em; line-height: 1.05; }
+  .s-apps {
+    grid-area: apps;
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    column-gap: var(--gap);
+    margin: calc(var(--u) * 6) 0 0;
+    padding: 0;
+    list-style: none;
+  }
+  .s-apps li {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: calc(var(--u) * 2);
+    font-size: calc(var(--u) * 2.4);
+    line-height: 1;
+    color: var(--ink-2);
+  }
+  .s-tile { width: 100%; }
+  .s-apps li:nth-child(1) .s-tile { transform: rotate(-5deg) translateY(calc(var(--u) * 0.6)); }
+  .s-apps li:nth-child(2) .s-tile { transform: rotate(3deg) translateY(calc(var(--u) * -0.5)); }
+  .s-apps li:nth-child(3) .s-tile { transform: rotate(-2deg) translateY(calc(var(--u) * 0.8)); }
+  .s-apps li:nth-child(4) .s-tile { transform: rotate(5deg) translateY(calc(var(--u) * -0.3)); }
+  .s-apps li:nth-child(5) .s-tile { transform: rotate(-3deg) translateY(calc(var(--u) * 0.4)); }
+
+  .s-head { grid-area: head; font-size: calc(var(--u) * 17); }
+  .s-gamma { grid-area: gamma; margin: calc(var(--u) * 6) 0 calc(var(--u) * 9); }
+  .s-gamma .logo { width: calc(var(--tile) * 4 + var(--gap) * 3); }
+  .s-line { margin-top: calc(var(--u) * 4); font-size: calc(var(--u) * 3.6); line-height: 1.3; color: var(--ink-2); text-wrap: balance; }
+  .s .sign { grid-area: sign; }
+
+  /* Landscape. Rows: the question and "Try this." on one baseline; the tiles
+     and the logo, centred on the tiles; under them the names and the line. */
+  [data-orientation="landscape"] .s {
+    --gap: calc(var(--u) * 2.6);
+    --tile: calc((67.2 * var(--u) - 4 * var(--gap)) / 5);
+    grid-template-columns: minmax(0, 67fr) minmax(0, 49fr);
+    grid-template-rows: minmax(0, 1fr) auto auto minmax(0, 1fr) auto;
+    grid-template-areas: ". ." "q head" "apps gamma" ". ." "sign sign";
+    column-gap: calc(var(--u) * 10);
+  }
+  [data-orientation="landscape"] .s-q { align-self: last baseline; font-size: calc(var(--u) * 6.2); }
+  [data-orientation="landscape"] .s-head { align-self: last baseline; font-size: calc(var(--u) * 13); }
+  [data-orientation="landscape"] .s-gamma {
+    align-self: start;
+    /* the logo is 112/680 of its width tall; its middle on the tiles' middle */
+    margin: calc(var(--u) * 6 + (var(--tile) - 49.2 * var(--u) * 112 / 680) / 2) 0 0;
+  }
+  [data-orientation="landscape"] .s-gamma .logo { width: 100%; }
+  [data-orientation="landscape"] .s-line { margin-top: calc(var(--u) * 3); font-size: calc(var(--u) * 3.2); }
+</style>
+</head>
+<body>
+<main class="poster s">
+  <p class="s-q">Still juggling these?</p>
+  <ul class="s-apps">
+    <li><span class="tile s-tile"><img src="media/apps/zotero.svg" width="24" height="24" alt=""></span>Zotero</li>
+    <li><span class="tile s-tile"><img src="media/apps/acrobat.svg" width="24" height="24" alt=""></span>Acrobat</li>
+    <li><span class="tile s-tile"><img src="media/apps/notion.svg" width="24" height="24" alt=""></span>Notion</li>
+    <li><span class="tile s-tile"><img src="media/apps/obsidian.svg" width="24" height="24" alt=""></span>Obsidian</li>
+    <li><span class="tile s-tile s-notability"><img src="media/apps/notability-icon.png" width="512" height="512" alt=""></span>Notability</li>
+  </ul>
+  <h1 class="head s-head">Try this.</h1>
+  <div class="s-gamma">
+    <svg class="logo" viewBox="-8 -8 680 112" role="img" aria-label="Gamma PDF"><image href="../brand/marks/favicon.svg" width="96" height="96"/><text x="122" y="83" font-size="100" font-weight="700" letter-spacing="-2.7">Gamma<tspan font-weight="400" dx="23">PDF</tspan></text></svg>
+    <p class="s-line">Papers, notes and citations in one app.</p>
+  </div>
+  <footer class="sign">
+    <p class="sign__line">AI-native knowledge base<br>Free and open source</p>
+    <p class="sign__url">gammapdf.com</p>
+    <div class="qr"><img src="qr-gammapdf.svg" width="25" height="25" alt="QR code for gammapdf.com"></div>
+  </footer>
+</main>
+</body>
+</html>

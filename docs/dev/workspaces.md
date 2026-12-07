@@ -4,10 +4,12 @@ An account identifies a person. A workspace holds a library: pages, uploaded
 files, chats and search indexes. Each browser tab opens one workspace.
 
 Use the account menu to switch libraries. **Settings → Workspaces** lists the
-libraries you can open and provides their export, import and management
-actions. **Settings → Backups** manages saved workspace snapshots.
-Administrators manage shared workspaces under **Settings → Server** and
-each account's personal workspaces on its row under **Settings → Users**.
+libraries you can open, in one list with chips by kind (personal, shared,
+synced), and provides their export, import and management actions.
+**Settings → Backups** manages saved workspace snapshots. Administrators see
+every shared workspace in the same list, make one from its **New** menu,
+and manage each account's personal workspaces on its row under
+**Settings → Users**.
 
 ## Personal and shared libraries
 
@@ -249,7 +251,11 @@ in its browser tab). AI keys, provider choice and the preference profile
 belong to the account. Open tabs, recents, reading positions and saved
 layouts belong to an **account and workspace**; the server keeps the
 first three in the workspace's pages.db (`workspace_prefs`), and an
-account's go when it leaves the workspace or is deleted. Inbox items are
+account's go when it leaves the workspace or is deleted. So do the pages
+it set to Reading (`page_reading`, [ai.md](ai.md#reading-a-page)), a lock
+for that account alone. A page's suggestions are its editors': every owner
+and editor sees and decides them, whoever made them, and a viewer sees none
+([ai.md](ai.md#reviewing-changes)). Inbox items are
 the account's too, in users.db: an account's go when it leaves the
 workspace or is deleted, and a workspace's go with it
 (`workspaces._delete_rows`). So does a workspace's Zotero link
@@ -376,13 +382,15 @@ Workspace exports, saved workspace snapshots and Gamma page exports use
 `gamma-backup-1` ZIP files (`backend/gamma/ws_backup.py`). They contain a
 manifest, database snapshots and uploads unless databases-only was selected.
 
-- **Export / Import:** Settings → Workspaces. Any member exports; editors
+- **Export / Import:** Settings → Workspaces, a row's ⋯ menu under Data. Any member exports; editors
   may merge an import; owners may replace the workspace. Export all bundles
   the account's personal workspaces. API: `/export`, `/export-all`,
   `/import-data` (`routers/ws_backups.py`); the web app runs each as a
   background job — `workspace-export`, `restore` — that shows in Background
   tasks ([tasks.md](tasks.md)).
-- **Saved workspace snapshots:** Settings → Backups. Owners create or delete
+- **Saved workspace snapshots:** Settings → Backups, one workspace's
+  history at a time on a timeline, a task's snapshots named for it
+  ([settings.md](settings.md)). Owners create or delete
   them, members list and download them, editors merge them, and owners restore
   them in place. Each ZIP is independent. Up to 20 manual ones are kept per
   workspace (`MAX_PER_WORKSPACE`); they do not count against upload quotas.
@@ -403,7 +411,11 @@ Exports transfer library content. Passwords, sessions and private AI
 credentials stay with the account, and so do each account's open tabs,
 recents and reading positions: a zip's pages.db has `workspace_prefs`
 empty, none of its bytes left (`ws_backup.PRIVATE_TABLES`), and a restore
-keeps the live rows.
+keeps the live rows. The same holds for the other private tables: the
+comment follows (`page_follows`), the computer chats, the journal of
+changes (`agent_changes`) and the Reading locks (`page_reading`). A replace
+restore closes the journal's open suggestions as kept, since the notes no
+longer read as they recorded (`agent_changes.keep_open`).
 
 A snapshot copies the databases first (the SQLite backup API) and lists the
 uploads only after that, so every file the copied pages name is on disk when
@@ -553,8 +565,8 @@ Reads, exports, the delete's own Stop and a person's preferences go on.
 The session's listing marks the workspace `deleting`. The web app's fetch
 wrapper and `xhrUpload` turn the header into a `gamma-workspace-deleting`
 event, on which the tab that has the workspace open acts as a viewer of it
-(`workspaceRoles.actingRole`: the notes, the library and the chats read
-only) and says on a pill that stays that changes are no longer saved, with
+(`workspaceRoles.actingRole`, App's `viewOnly`: the notes, the library and
+the chats read only) and says on a pill that stays that changes are no longer saved, with
 a Reload (`app/useWorkspaceDeleting.js`). A tab that opens it meanwhile
 starts that way, from the listing. A share view does the same: the
 refusal marks its share as read-only (`workspaceRoles.shareDeleting`), so
@@ -618,7 +630,7 @@ stay where they were (`gamma/workspace_copy.py`):
   edit. Anyone who may read the pages may copy them out, as anyone may
   export them.
 - **Duplicate…**, in a workspace's Manage page in Settings → Workspaces
-  (a clone's or a Zotero link's **More**), copies every page into a new
+  (a clone's or a Zotero link's too, from its row's "more" menu), copies every page into a new
   personal workspace of the account. Recently deleted and *Opened files*
   stay behind.
 
@@ -662,8 +674,8 @@ server — a *clone* of its *origin* in the UI's git vocabulary: it holds a
 copy, edits made in it are pushed to the origin when it is reachable, and
 edits made there are pulled. The desktop app makes one from the switcher
 (the *clone* chip on a remote workspace's row); any Gamma makes one from
-Settings → Workspaces → Clones and Zotero links with the server's address and a write-scope
-integration token made there. `GET /workspaces/mine` marks such a workspace
+Settings → Workspaces (the list's New → *Clone a remote workspace…*) with
+the server's address and a write-scope integration token made there. `GET /workspaces/mine` marks such a workspace
 with `mirror_of`; a workspace that publishes pages to Gamma Cloud (a
 filtered mirror of the share host) is not a clone and is marked
 `publishing` instead, and a detached clone is marked `mirror_detached`
@@ -675,13 +687,13 @@ edit-beats-delete, the conflict list — is [mirror.md](mirror.md).
 A personal workspace can instead be kept in step with a Zotero library
 (My Library or a group) through Zotero's Web API: its papers, notes,
 annotations, folders and labels become Zotero's items, notes, annotations,
-collections and tags, and back. Settings → Workspaces → Clones and Zotero
-links → *Link a Zotero library…* makes one, into a new workspace or an existing personal
-one of the account's, with the account's Zotero connection (Settings →
-Account & sync → Zotero). `GET /workspaces/mine` (and `/session`) marks
+collections and tags, and back. Settings → Workspaces → Zotero → *Link a
+Zotero library…* makes one, into a new workspace or an existing personal
+one of the account's, with the account's Zotero connection (the Zotero
+account row that heads the same section). `GET /workspaces/mine` (and `/session`) marks
 such a workspace with `zotero_of`, the library's name, empty while the link
 is detached, and a detached one with `zotero_detached`; Settings lists it
-after the clones and leaves it out of the Personal list. A workspace is a
+with the clones under the list's Synced chip, not under Personal. A workspace is a
 clone, a publication or a Zotero link, never two of these, and its kind
 does not change while a link keeps it (above). The link's row goes with
 its workspace and its owner's account (above), and a backup restore brings

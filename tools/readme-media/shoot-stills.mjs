@@ -25,7 +25,6 @@ await ctx.addCookies([{ name: 'session', value: SESSION, url: BASE }]);
 await ctx.addInitScript(() => {
   try {
     localStorage.setItem('gamma-search-details', '1');
-    localStorage.setItem('gamma-search-details-home', '1');
   } catch (e) {}
 });
 const page = await ctx.newPage();

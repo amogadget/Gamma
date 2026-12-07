@@ -1,20 +1,21 @@
 // The field a comment is written in (a new thread, a reply, an edit): the
 // note editor (editor/BlockCmEditor.jsx) with a note's typing aids — chips
 // for [[links]], @people and dates, inline marks and math drawn in place,
-// the "[[" link picker (editor/useRefPicker.js), the "@" menu without
-// reminders or "Invite…" but with the agents a comment can be sent to
-// (editor/useMentionMenu.js), the "/" menu of the
-// commands that write text (editor/useSlashMenu.js: no page, sheet, upload
-// or embed), and inside $…$ the live preview and \command completion
-// (editor/useMathUi.js). Return sends, as in the chat; Shift+Return breaks
-// the line as in a note, continuing a list or quote (chat/enterKey.js
-// sendsOnEnter: on an on-screen keyboard Return breaks the line and the
-// button sends). An open picker, menu or completion takes
-// ↑ ↓ Enter Tab and Escape first; Escape without one is the caller's
-// (`onCancel` for an edit, else `onEscape`: the popover closes). The field
-// keeps its own undo history. Unsent text is kept by `draftKey` for as long
-// as the tab lives, so closing the popover (a press outside it, Escape,
-// another block's comments) loses none of it. A new comment's and a
+// the selection toolbar and the formatting keys (its `formatting`: Ctrl+B,
+// I, K…), the "[[" link picker (editor/useRefPicker.js), the "@" menu
+// without reminders or "Invite…" but with the agents a comment can be sent
+// to (editor/useMentionMenu.js), the "/" menu of the commands that write
+// text (editor/useSlashMenu.js: no page, sheet, upload or embed), and
+// inside $…$ the live preview and \command completion (editor/useMathUi.js).
+// Return sends, as in the chat; Shift+Return breaks the line as in a note,
+// continuing a list or quote (chat/enterKey.js sendsOnEnter: on an
+// on-screen keyboard Return breaks the line and the button sends). Escape
+// puts a shown selection toolbar away; an open picker, menu or completion
+// takes ↑ ↓ Enter Tab and Escape next; Escape without either is the
+// caller's (`onCancel` for an edit, else `onEscape`: the popover closes).
+// The field keeps its own undo history. Unsent text is kept by `draftKey`
+// for as long as the tab lives, so closing the popover (a press outside
+// it, Escape, another block's comments) loses none of it. A new comment's and a
 // reply's field has the *Send to {agent}* tick under it while an agent can
 // be sent the comment (comments/sendTo.js): ticked, the comment is also
 // the instruction of a turn of that agent, which the send button's name
@@ -72,7 +73,8 @@ const fieldKey = (e) => e.key === "F2"
 // field's unsent text is kept. `blockId`: the block the thread is on, left
 // out of the link picker's blocks; `thread`: the thread a reply goes in
 // (null for a new one). `links`: App's {pages, rootId (the open page),
-// lookupBlock, refCache, onCacheRef, agents, sendTo} for the pickers,
+// near (its recents and tabs), lookupBlock, refCache, onCacheRef, agents,
+// sendTo} for the pickers,
 // `agents` the agents a comment on the page can be sent to (chat/agents.js
 // commentAgents): the @ menu lists them, the field chips them and ticks
 // for them; `sendTo` {ticked, remember(ticked)}: how the person left the
@@ -90,7 +92,7 @@ export function CommentComposer({ initial = "", placeholder, submitLabel, autoFo
   }, [draftKey, text, initial]);
   const cancel = onCancel ? () => { if (draftKey) drafts.delete(draftKey); onCancel(); } : null;
   const ref = useRef(null);
-  const { pages, rootId, lookupBlock, refCache, onCacheRef, agents = NO_AGENTS, sendTo = null } = links;
+  const { pages, rootId, near, lookupBlock, refCache, onCacheRef, agents = NO_AGENTS, sendTo = null } = links;
   // Whom the field's chips name: the page's people, and the agents.
   const named = useContext(MentionContext);
   const mentions = useMemo(() => (agents.length ? { ...named, agents } : named), [named, agents]);
@@ -111,7 +113,7 @@ export function CommentComposer({ initial = "", placeholder, submitLabel, autoFo
   };
   const { mathUi, setMathUi, mathAcIdx, updateMathUi, acceptCompletion, acKey, tabJumpKey } = useMathUi();
   const refPicker = useRefPicker({
-    editorRef: ref, excludeId: blockId, pages, rootId, lookupBlock, refCache, onCacheRef,
+    editorRef: ref, excludeId: blockId, pages, rootId, near, lookupBlock, refCache, onCacheRef,
     write: (edit) => {
       ref.current?.view?.dispatch({
         changes: { from: edit.from, to: edit.to, insert: edit.insert },
@@ -121,7 +123,7 @@ export function CommentComposer({ initial = "", placeholder, submitLabel, autoFo
       ref.current?.focus();
     },
   });
-  const atPicker = useMentionMenu({ editorRef: ref, people, me, pages, rootId, reminders: false, agents, onCacheRef });
+  const atPicker = useMentionMenu({ editorRef: ref, people, me, pages, rootId, near, reminders: false, agents, onCacheRef });
   // A command's text replaces the field's in one edit, which the field's
   // undo takes back; "Link to note" opens this field's [[ picker.
   const slash = useSlashMenu({
@@ -224,6 +226,7 @@ export function CommentComposer({ initial = "", placeholder, submitLabel, autoFo
         <BlockCmEditor
           ref={ref}
           ownHistory
+          formatting
           className="blockEditorCm commentField"
           value={text}
           placeholder={fieldLabel}

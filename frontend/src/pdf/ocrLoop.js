@@ -73,7 +73,7 @@ const stopped = () => new End("stopped");
 const restart = () => new End("restart");
 const finished = () => new End("done");
 const failed = (message, own = false) => new End("failed", message, own);
-const unanswered = () => failed(t("The server stopped answering; recognizing again goes on from the pages read."));
+const unanswered = () => failed(t("The server stopped answering; running OCR again goes on from the pages read."));
 
 const isActive = (job) => job?.state === "queued" || job?.state === "running";
 const pageList = (list) => (Array.isArray(list) ? list.filter((n) => Number.isInteger(n) && n > 0) : []);
@@ -270,7 +270,7 @@ export async function runWindow(run, { api, engine, env = browserEnv(), timeouts
       } catch (err) {
         dropWorker();
         if (err instanceof End) throw err;
-        throw failed(t("The text recognition engine did not start in this window."), true);
+        throw failed(t("The OCR engine did not start in this window."), true);
       }
     }
     return win.worker;
@@ -373,8 +373,8 @@ export async function runWindow(run, { api, engine, env = browserEnv(), timeouts
   }
 
   try {
-    if (!capability?.models) return { state: "failed", error: t("This server sends no recognition models.") };
-    if (!engine.supported()) return { state: "failed", error: t("This browser cannot recognize text: it lacks WebAssembly SIMD.") };
+    if (!capability?.models) return { state: "failed", error: t("This server sends no OCR models.") };
+    if (!engine.supported()) return { state: "failed", error: t("This browser cannot run OCR: it lacks WebAssembly SIMD.") };
     for (let restarts = 0; ; restarts++) {
       try {
         await session();

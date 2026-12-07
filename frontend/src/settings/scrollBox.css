@@ -1,0 +1,119 @@
+/* ScrollBox (settings/ScrollBox.jsx): a list that can grow, in a card of a
+   bounded height. The head (a filter, a toolbar) and the foot (a count, a
+   legend) stand outside the scroller, so they never scroll away; the
+   scroller's top edge fades where there is more above, its bottom edge
+   casts a shadow where more waits below (useScrollEdges sets data-more).
+   The wheel goes on to the pane at its ends (no overscroll containment:
+   Chromium would hold a wheel over a list with nothing left to scroll,
+   a short list's too); a gesture already scrolling the list stays on it
+   until it pauses, the browser's own. It never shrinks: the pane is a
+   scrolling flex column, which would squash a box that may. Its fill is a
+   section card's (--scroll-fill, which what sticks inside it paints). */
+.scrollBox {
+  --scroll-fill: var(--bg-block);
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  min-width: 0;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  background: var(--scroll-fill);
+  overflow: hidden;
+}
+/* Straight in a section's card it is the card's own list: no frame of its
+   own, a hairline from what comes before and after. */
+.setGroup > .scrollBox { border: 0; border-radius: 0; background: none; }
+.setGroup > * + .scrollBox { border-top: 1px solid var(--border-subtle); }
+.setGroup > .scrollBox:not(:last-child) { border-bottom: 1px solid var(--border-subtle); }
+/* The head and the foot start on S1 and end on E1 (the box's 1 px edge,
+   or the card's, inside the inset), in a card or framed on their own; the
+   head's controls 8 apart. */
+.scrollBoxHead {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-3) var(--space-4);
+  padding: var(--space-4) calc(var(--layout-inset) - 1px);
+  border-bottom: 1px solid var(--border-subtle);
+}
+/* A Segmented in the head gives way before it would push the box wider
+   (a phone): on one line, it scrolls sideways (settings.css .segGroup). */
+.scrollBoxHead > .segGroup { flex-shrink: 1; min-width: 0; }
+/* --scroll-extra: room a list adds to its bound for something unfolded in
+   it (a timeline's detail under its line), so the lines in view stay. */
+.scrollBoxBody {
+  --fade-start: 0px;
+  position: relative;
+  max-height: calc(var(--scroll-max, min(calc(420px * var(--ui-scale, 1)), 55dvh)) + var(--scroll-extra, 0px));
+  overflow-y: auto;
+  scrollbar-width: thin;
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 var(--fade-start));
+  mask-image: linear-gradient(to bottom, transparent, #000 var(--fade-start));
+}
+.scrollBox.fixed > .scrollBoxBody { height: var(--scroll-h); max-height: none; }
+/* A short list (`boundAt` lines or fewer) is as tall as it is: never a
+   scroller of its own inside the pane's. */
+.scrollBox.unbounded > .scrollBoxBody { max-height: none; }
+.scrollBoxBody[data-more~="start"][data-fade="both"] { --fade-start: var(--space-6); }
+/* The bottom edge while more waits below (a fade there would be too
+   quiet to see): .scrollBoxEdge, the body's next sibling, lays a shade
+   over the body's last lines (--scroll-shade, deeper in a dark theme,
+   where a light one's would not show) and a firmer hairline at the cut,
+   over the foot's own rule; the box's full width whatever the body's
+   padding. */
+.scrollBoxEdge { position: relative; z-index: 1; height: 0; pointer-events: none; }
+.scrollBoxEdge::before {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  bottom: -1px;
+  height: var(--space-5);
+  border-bottom: 1px solid var(--border-hover);
+  background: linear-gradient(to top, var(--scroll-shade), transparent);
+  opacity: 0;
+  transition: opacity var(--dur-fast);
+}
+.scrollBoxBody[data-more~="end"]:is([data-fade="both"], [data-fade="end"]) + .scrollBoxEdge::before { opacity: 1; }
+/* What a list's ListMotion leaves behind is placed against its holder. */
+.scrollBoxContent { position: relative; display: flex; flex-direction: column; min-width: 0; }
+/* Its rows (a managed list: Citations › Your styles, the glossary) are a
+   section card's: the content is `setRows` (settings.css). */
+.scrollBoxBody:focus-visible { outline-offset: -2px; }
+.scrollBoxFoot {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-5);
+  padding: var(--space-4) calc(var(--layout-inset) - 1px);
+  border-top: 1px solid var(--border-subtle);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-caption);
+  color: var(--text-hint);
+  font-variant-numeric: tabular-nums;
+}
+.scrollBoxCount:empty { display: none; }
+.scrollBoxFootEnd { display: inline-flex; align-items: center; flex-wrap: wrap; gap: var(--space-2) var(--space-5); margin-inline-start: auto; min-width: 0; }
+.scrollBoxFootEnd:first-child { margin-inline-start: 0; }
+
+/* FilterField: the magnifier and the × over an aiKeyInput, whose look and
+   focus ring it keeps. In a head it shares the line with the controls
+   before it and wraps under them when the box is narrow; in a row's
+   control slot it is a field's width. The browser's own × gives way. */
+.setFilter {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex: 1 1 calc(180px * var(--ui-scale, 1));
+  min-width: 0;
+  max-width: calc(260px * var(--ui-scale, 1));
+}
+.scrollBoxHead > .setFilter:last-child:not(:first-child) { margin-inline-start: auto; }
+.scrollBoxHead > .setFilter:only-child { max-width: none; }
+.setFilter > .aiKeyInput {
+  width: 100%;
+  margin: 0;
+  padding-inline: calc(var(--space-8) - var(--space-2)) calc(var(--ctl-close-sm) + var(--space-3)); /* 8, the 14 px glyph, 6 */
+}
+.setFilterIcon { position: absolute; inset-inline-start: var(--space-4); color: var(--text-dim); pointer-events: none; }
+.setFilterClear { position: absolute; inset-inline-end: var(--space-2); }
+.setFilter > input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; display: none; }

@@ -114,7 +114,7 @@ export async function blockPropertiesScenarios({ server, browser, makePdf, step,
       await onPaperA(page);
       const items = (await handleMenu(page, hl.id)).map((item) => item.text);
       const at = items.indexOf("Properties");
-      assert(at > 0 && items[at - 1] === "Copy as markdown", `Properties right after Copy as markdown: ${items.join(" | ")}`);
+      assert(at > 0 && items[at - 1] === "Copy", `Properties right after Copy: ${items.join(" | ")}`);
       await assertOpensInPlace(page, ".propsPopover", () => page.getByRole("menuitem", { name: "Properties", exact: true }).click(), { what: "the properties popover" });
       await arrived(pop(page));
       assertEq(await page.getByRole("dialog", { name: "Block properties", exact: true }).count(), 1, "a dialog named Block properties");

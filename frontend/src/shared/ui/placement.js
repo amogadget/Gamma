@@ -86,7 +86,9 @@ const MENU_GAP = 4;
 
 // Where a menu that opens from a button goes, as ContextMenu's anchor, from
 // the button's rect `r`: its left edge on the button's, and with `side`
-// "below" 4 px under the button, with "above" its bottom edge 4 px over it.
+// "below" 4 px under the button, with "above" its bottom edge 4 px over it;
+// with "end" beside it, its left edge 8 px past the button's right and its
+// top a little over the button's (a button of the viewer's side strip).
 // The other side is its `flipY`, taken when its own has no room and that
 // one has, so a menu from a button near the window's edge opens on the
 // button's far side rather than be pushed back over the button, where a
@@ -94,6 +96,7 @@ const MENU_GAP = 4;
 // result on the ContextMenu, which keeps the menu inside the window
 // (placeFloating).
 export function menuAnchor(r, { side = "below" } = {}) {
+  if (side === "end") return { x: r.right + 2 * MENU_GAP, y: r.top - MENU_GAP };
   const above = side === "above";
   return {
     x: r.left,

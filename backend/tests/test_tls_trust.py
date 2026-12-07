@@ -25,6 +25,7 @@ from cryptography.x509.oid import NameOID
 from gamma import gamma_sync, net_guard, net_proxy, tls_trust
 
 NOW = datetime.datetime.now(datetime.timezone.utc)
+EXPIRES = NOW + datetime.timedelta(days=30)  # every test certificate's not-after
 
 
 def _name(cn):
@@ -41,7 +42,7 @@ def _cert(cn, *, issuer=None, ca=False, aki=True, critical=True):
     builder = (x509.CertificateBuilder().subject_name(_name(cn))
                .issuer_name(signer_cert.subject if signer_cert else _name(cn))
                .public_key(key.public_key()).serial_number(x509.random_serial_number())
-               .not_valid_before(NOW - datetime.timedelta(days=1)).not_valid_after(NOW + datetime.timedelta(days=30))
+               .not_valid_before(NOW - datetime.timedelta(days=1)).not_valid_after(EXPIRES)
                .add_extension(x509.BasicConstraints(ca=ca, path_length=None), critical=critical)
                .add_extension(x509.SubjectKeyIdentifier.from_public_key(key.public_key()), critical=False))
     if aki:
@@ -207,7 +208,7 @@ def test_an_unpinned_certificate_is_refused_and_described(tls, certs, verifying,
     with pytest.raises(gamma_sync.CertificateRefused) as e:
         _whoami(server.url)
     assert not e.value.changed and e.value.seen["sha256"] == _digest(certs["leaf"][0])
-    assert e.value.seen["subject"] == "CN=leaf" and e.value.seen["not_after"].startswith(str(NOW.year))
+    assert e.value.seen["subject"] == "CN=leaf" and e.value.seen["not_after"].startswith(EXPIRES.date().isoformat())
     assert gamma_sync.status_fields(e.value)["error_kind"] == "certificate"
     assert server.seen == []
 

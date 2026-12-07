@@ -1,7 +1,7 @@
 // Where a page's paper metadata came from and what tied it to the document,
 // worded once for every surface that shows it: the metadata popover's Source
-// row, the share popover's citation header, the Settings → Library
-// maintenance table (`short`). `warn` = cite with care. Labels come
+// row, the share popover's citation header, the Settings → Maintenance ›
+// Papers table (`short`). `warn` = cite with care. Labels come
 // translated or marked (T) and hints marked: the surfaces render both
 // through t().
 
@@ -10,7 +10,7 @@ import { isCheckableType, itemTypeLabel, itemTypeOf } from "./itemTypes.js";
 
 // Metadata that nothing tied to THIS document — the UI flags it (red "!" on
 // the metadata button and beside the slide citation, red cell in the
-// Settings → Library maintenance table) so nobody cites it unchecked. The
+// Settings → Maintenance › Papers table) so nobody cites it unchecked. The
 // server stores `meta.unverified` (backend/gamma/routers/metadata.py,
 // `_unconfirmed`); records from before the flag existed fall back to the
 // old rule: AI-extracted and of a type a registry could confirm (a thesis,

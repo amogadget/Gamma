@@ -21,7 +21,7 @@ words, so the viewer and the server agree on which pages are scans and how
 their words make lines. Change a threshold in both.
 
 A third rule picks the pages text recognition reads with no layer to
-compare against (gamma/pdf_ocr.py): ``is_picture_page(page)``, a scan
+compare against (gamma/ocr_run.py): ``is_picture_page(page)``, a scan
 nobody ran OCR on. Only the server applies it; the viewer notes a page
 without text instead.
 
@@ -96,7 +96,7 @@ def is_picture_page(page, blocks=None) -> bool:
     layer: no invisible glyph, at most ``PICTURE_STAMP_CHARS`` shown
     non-space characters (annotations do not count, as for
     ``is_scan_page``), and images covering most of the page
-    (``IMAGE_COVERAGE``). Text recognition reads such a page from its
+    (``IMAGE_COVERAGE``). OCR reads such a page from its
     picture alone; a cover, a plate or a photo is one too, and the
     recognition finds no text there.
 

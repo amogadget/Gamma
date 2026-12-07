@@ -73,9 +73,9 @@ test("one run at a time: a later start waits its turn, and each reports how far 
   await tick();
   assert.equal(chunk.runs.length, 2);
   assert.equal(ocrRuns.status("b").phase, "starting", "its turn came");
-  chunk.runs[1].end({ state: "failed", error: "This PDF's text is being recognized in another window now." });
+  chunk.runs[1].end({ state: "failed", error: "OCR is running on this PDF in another window now." });
   assert.deepEqual(await b, { docId: "b", title: "Paper B", phase: "failed", page: 0, done: 0, total: 0, jobId: null,
-    error: "This PDF's text is being recognized in another window now." });
+    error: "OCR is running on this PDF in another window now." });
   assert.equal(ocrRuns.running(), false);
   assert.equal(chunk.loads(), 2);
   assert.ok(heard.includes("recognizing") && heard.includes("done"));
@@ -150,8 +150,8 @@ test("a run waiting its turn has a row of its own, whose Stop calls it off; at i
   const b = ocrRuns.start({ docId: "b", pageId: "pb", title: "Paper B", tasks, capability: CAP }, { load: chunk.load });
   const c = ocrRuns.start({ docId: "c", pageId: "pc", tasks, capability: CAP }, { load: chunk.load });
   assert.deepEqual([...tasks.rows.values()].map(({ kind, name, info, state }) => ({ kind, name, info, state })), [
-    { kind: "ocr-tab", name: "Reading the text of “Paper B” in a window", info: "Waiting for its turn…", state: "running" },
-    { kind: "ocr-tab", name: "Reading the text of “Untitled” in a window", info: "Waiting for its turn…", state: "running" },
+    { kind: "ocr-tab", name: "Running OCR on “Paper B” in a window", info: "Waiting for its turn…", state: "running" },
+    { kind: "ocr-tab", name: "Running OCR on “Untitled” in a window", info: "Waiting for its turn…", state: "running" },
   ]);
   // c's row stopped in Background tasks: it never runs, and its row says so
   tasks.stopRow("row2");
@@ -183,15 +183,15 @@ test("a run that fails on this window's side stops the job it leaves waiting; on
   const a = ocrRuns.start({ docId: "a", pageId: "pa", tasks, capability: CAP }, { load: chunk.load });
   await tick();
   chunk.runs[0].opts.report({ jobId: "j1", phase: "recognizing" });
-  chunk.runs[0].end({ state: "failed", error: "The text recognition engine did not start in this window.", local: true });
+  chunk.runs[0].end({ state: "failed", error: "The OCR engine did not start in this window.", local: true });
   const end = await a;
-  assert.deepEqual([end.phase, end.jobId, end.error], ["failed", "j1", "The text recognition engine did not start in this window."]);
+  assert.deepEqual([end.phase, end.jobId, end.error], ["failed", "j1", "The OCR engine did not start in this window."]);
   await tick();
   assert.deepEqual(tasks.cancelled, [{ id: "j1", kind: "ocr-tab", local: false }]);
   const b = ocrRuns.start({ docId: "b", pageId: "pb", tasks, capability: CAP }, { load: chunk.load });
   await tick();
   chunk.runs[1].opts.report({ jobId: "j2" });
-  chunk.runs[1].end({ state: "failed", error: "This PDF's text is being recognized in another window now." });
+  chunk.runs[1].end({ state: "failed", error: "OCR is running on this PDF in another window now." });
   await b;
   await tick();
   assert.equal(tasks.cancelled.length, 1, "the job is the other window's now");
@@ -290,7 +290,7 @@ test("the screen is kept on from a run's start until the last run ends, however 
     // a failed engine chunk, and the session's end, let it go too
     const failed = ocrRuns.start({ docId: "c", pageId: "pc", capability: CAP }, { load: async () => { throw new Error("Failed to fetch dynamically imported module"); } });
     assert.deepEqual(await failed, { docId: "c", title: "", phase: "failed", page: 0, done: 0, total: 0, jobId: null,
-      error: "The text recognition engine could not be loaded: reload the page." });
+      error: "The OCR engine could not be loaded: reload the page." });
     await tick();
     assert.equal(lock.held, 0);
     ocrRuns.start({ docId: "d", pageId: "pd", capability: CAP }, { load: chunk.load });

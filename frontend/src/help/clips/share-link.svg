@@ -1,0 +1,163 @@
+<svg viewBox="0 0 320 200" xmlns="http://www.w3.org/2000/svg" focusable="false" data-len="7.1" data-beats="1.3 2.55 3.75 4.35" aria-label="Share makes a link to the page; copied and sent, it opens the page for someone else">
+  <!-- Share a page by link (sharing/SharePopover.jsx; App.jsx's top bar
+       share item, LinkIcon, the guide anchor header.share). On the left,
+       your Gamma: the page open, its top bar with the Share button. The
+       Share button is pressed and the Share popover opens under it: its
+       title, then the Link section, which before a share holds the row
+       Share link with the hint Not shared yet and the primary Share button
+       (StartSharing, ShareIcon). Share is pressed (share.created): the link
+       is made with NEW_SHARE (signed in users, View), the row's link glyph
+       lights, the button gives way to Copy link (ShareLinkRow, primary), and
+       Who has access (the invite field, you as Owner) and General access
+       (its View and Edit toggle, the three tiles Anyone, Signed in, Invited
+       only, Signed in chosen) open under it. Copy link is pressed and reads
+       Copied with a tick (CopyLinkButton's MorphText and IconSwap). The link
+       goes out: it draws across to Maya's window and a packet runs along it;
+       the same page opens there. Each window's presence stack then shows the
+       other person (collaboration/Presence.jsx PresenceBar, the avatar of
+       someone else on the page). The pointer steps aside into the gap.
+       Beats: 1.3 the Share button, 2.55 Share in the popover, 3.75 Copy link,
+       4.35 the link goes out. The accent is the link: the primary buttons,
+       the lit link glyph, the link between the windows and its packet. -->
+
+  <!-- your Gamma: the top bar with the page's title and Share, then the page -->
+  <rect class="m-card" x="12" y="12" width="176" height="176" rx="6" />
+  <rect class="m-line-dim" x="24" y="20" width="36" height="4" rx="2" />
+  <rect class="m-well m-light" style="--m-at: 1.3" x="161" y="14" width="18" height="16" rx="4" />
+  <g transform="translate(170 22)">
+    <path class="m-glyph" d="M-1.5 1.5l3-3M-0.5-3l1-1a2.5 2.5 0 0 1 3.5 3.5l-1 1M0.5 3l-1 1a2.5 2.5 0 0 1-3.5-3.5l1-1" />
+  </g>
+  <path class="m-rule" d="M12 32H188" />
+  <rect class="m-well" x="16" y="36" width="168" height="148" rx="4" />
+  <rect class="m-card" x="20" y="44" width="96" height="136" rx="2" />
+  <rect class="m-line" x="28" y="54" width="52" height="6" rx="3" />
+  <rect class="m-line-dim" x="28" y="66" width="80" height="4" rx="2" />
+  <rect class="m-line-dim" x="28" y="74" width="76" height="4" rx="2" />
+  <rect class="m-line-dim" x="28" y="82" width="80" height="4" rx="2" />
+  <rect class="m-line-dim" x="28" y="90" width="48" height="4" rx="2" />
+  <rect class="m-well" x="28" y="102" width="40" height="28" rx="2" />
+  <path class="m-glyph" d="M32 124L39 116L45 119L52 110L62 114" />
+  <rect class="m-line-dim" x="28" y="140" width="80" height="4" rx="2" />
+  <rect class="m-line-dim" x="28" y="148" width="72" height="4" rx="2" />
+  <rect class="m-line-dim" x="28" y="156" width="80" height="4" rx="2" />
+  <rect class="m-line-dim" x="28" y="164" width="56" height="4" rx="2" />
+  <!-- Maya on the page: her avatar in your presence stack, at the end -->
+  <g transform="translate(150 22)">
+    <g class="m-pop" style="--m-at: 5.4">
+      <circle class="m-avatar-2" cx="0" cy="0" r="6" />
+    </g>
+  </g>
+
+  <!-- Maya's Gamma: her window, where the page opens -->
+  <rect class="m-card" x="228" y="12" width="80" height="176" rx="6" />
+  <text class="m-label" x="240" y="26">Maya</text>
+  <path class="m-rule" d="M228 32H308" />
+  <rect class="m-well" x="232" y="36" width="72" height="148" rx="4" />
+  <g class="m-appear" style="--m-at: 5">
+    <rect class="m-card" x="238" y="44" width="60" height="132" rx="2" />
+    <rect class="m-line" x="244" y="52" width="32" height="5" rx="2.5" />
+    <rect class="m-line-dim" x="244" y="62" width="48" height="4" rx="2" />
+    <rect class="m-line-dim" x="244" y="70" width="46" height="4" rx="2" />
+    <rect class="m-line-dim" x="244" y="78" width="48" height="4" rx="2" />
+    <rect class="m-line-dim" x="244" y="86" width="30" height="4" rx="2" />
+    <rect class="m-well" x="244" y="96" width="26" height="18" rx="2" />
+    <path class="m-glyph" d="M247 111L251 106L255 108L259 102L266 105" />
+    <rect class="m-line-dim" x="244" y="122" width="48" height="4" rx="2" />
+    <rect class="m-line-dim" x="244" y="130" width="44" height="4" rx="2" />
+    <rect class="m-line-dim" x="244" y="138" width="48" height="4" rx="2" />
+    <rect class="m-line-dim" x="244" y="146" width="34" height="4" rx="2" />
+  </g>
+  <!-- you on the page, in her presence stack -->
+  <g transform="translate(294 22)">
+    <g class="m-pop" style="--m-at: 5.25">
+      <circle class="m-avatar-1" cx="0" cy="0" r="6" />
+    </g>
+  </g>
+
+  <!-- the link going out, and its packet -->
+  <path class="m-link m-draw m-quick" pathLength="1" style="--m-at: 4.35" d="M182 78H227" />
+  <g class="m-blink" style="--m-at: 4.6">
+    <g class="m-move" style="--m-at: 4.65; --m-dx: -30; --m-dy: 0">
+      <circle class="m-chip-on" cx="218" cy="78" r="4.5" />
+    </g>
+  </g>
+
+  <!-- the Share popover under the button: the Link section, then, once
+       shared, Who has access and General access -->
+  <g class="m-pop" style="--m-at: 1.4">
+    <rect class="m-shadow" x="64" y="39" width="120" height="60" rx="6" />
+    <rect class="m-card" x="64" y="36" width="120" height="62" rx="6" />
+    <rect class="m-line" x="74" y="44" width="56" height="5" rx="2.5" />
+    <path class="m-glyph" d="M171.5 44l5 5M176.5 44l-5 5" />
+    <rect class="m-line-dim" x="74" y="58" width="18" height="4" rx="2" />
+    <g transform="translate(78 78)">
+      <path class="m-glyph" d="M-1.5 1.5l3-3M-0.5-3l1-1a2.5 2.5 0 0 1 3.5 3.5l-1 1M0.5 3l-1 1a2.5 2.5 0 0 1-3.5-3.5l1-1" />
+      <path class="m-glyph-on m-light" style="--m-at: 2.65" d="M-1.5 1.5l3-3M-0.5-3l1-1a2.5 2.5 0 0 1 3.5 3.5l-1 1M0.5 3l-1 1a2.5 2.5 0 0 1-3.5-3.5l1-1" />
+    </g>
+    <!-- before the share: Share link, Not shared yet, and Share -->
+    <g class="m-leave" style="--m-at: 2.6">
+      <rect class="m-line" x="88" y="72" width="24" height="4" rx="2" />
+      <rect class="m-line-dim" x="88" y="80" width="20" height="4" rx="2" />
+      <rect class="m-chip-on" x="116" y="66" width="64" height="24" rx="6" />
+      <g transform="translate(126 78)">
+        <circle class="m-glyph-on" cx="2.75" cy="-3.5" r="1.6" />
+        <circle class="m-glyph-on" cx="-2.75" cy="0" r="1.6" />
+        <circle class="m-glyph-on" cx="2.75" cy="3.5" r="1.6" />
+        <path class="m-glyph-on" d="M-1.2-0.9l2.6-1.6M-1.2 0.9l2.6 1.6" />
+      </g>
+      <text class="m-label-on" x="136" y="82">Share</text>
+    </g>
+    <!-- shared: Copy link, then Copied -->
+    <g class="m-appear" style="--m-at: 2.65">
+      <rect class="m-chip-on" x="86" y="66" width="96" height="24" rx="6" />
+      <g class="m-leave" style="--m-at: 3.85">
+        <g transform="translate(97 78)">
+          <path class="m-glyph-on" d="M-1.5 1.5l3-3M-0.5-3l1-1a2.5 2.5 0 0 1 3.5 3.5l-1 1M0.5 3l-1 1a2.5 2.5 0 0 1-3.5-3.5l1-1" />
+        </g>
+        <text class="m-label-on" x="108" y="82">Copy link</text>
+      </g>
+    </g>
+    <g class="m-light" style="--m-at: 3.85">
+      <path class="m-glyph-on" d="M94 78l2 2 4-4" />
+      <text class="m-label-on" x="108" y="82">Copied</text>
+    </g>
+  </g>
+  <g transform="translate(64 92)">
+    <g class="m-grow-y" style="--m-at: 2.8">
+      <path class="m-shadow" d="M0 0V83A6 6 0 0 0 6 89H114A6 6 0 0 0 120 83V0Z" />
+      <path class="m-card" d="M0 0V80A6 6 0 0 0 6 86H114A6 6 0 0 0 120 80V0" />
+    </g>
+  </g>
+  <g class="m-appear" style="--m-at: 3.2">
+    <path class="m-rule" d="M64 98H184" />
+    <rect class="m-line-dim" x="74" y="104" width="40" height="4" rx="2" />
+    <rect class="m-well" x="74" y="112" width="74" height="14" rx="4" />
+    <rect class="m-chip" x="152" y="112" width="28" height="14" rx="4" />
+    <circle class="m-avatar-1" cx="79" cy="137" r="5" />
+    <rect class="m-line" x="90" y="132" width="32" height="4" rx="2" />
+    <rect class="m-line-dim" x="90" y="139" width="18" height="4" rx="2" />
+    <rect class="m-line-dim" x="74" y="152" width="40" height="4" rx="2" />
+    <rect class="m-well" x="148" y="149" width="32" height="10" rx="3" />
+    <rect class="m-card" x="149" y="150" width="15" height="8" rx="2" />
+    <rect class="m-chip" x="74" y="162" width="32" height="12" rx="3" />
+    <rect class="m-well" x="110" y="162" width="32" height="12" rx="3" />
+    <rect class="m-chip" x="146" y="162" width="32" height="12" rx="3" />
+    <circle class="m-glyph" cx="90" cy="168" r="2.5" />
+    <circle class="m-glyph" cx="126" cy="168" r="2.5" />
+    <circle class="m-glyph" cx="162" cy="168" r="2.5" />
+  </g>
+
+  <!-- the hand: Share in the top bar, Share in the popover, Copy link, aside -->
+  <circle class="m-ripple m-press" style="--m-at: 1.3" cx="174" cy="27" r="7" />
+  <circle class="m-ripple m-press" style="--m-at: 2.55" cx="170" cy="82" r="7" />
+  <circle class="m-ripple m-press" style="--m-at: 3.75" cx="170" cy="82" r="7" />
+  <g class="m-move" style="--m-at: 5.6; --m-dx: -30; --m-dy: -68">
+    <g class="m-move" style="--m-at: 1.9; --m-dx: 4; --m-dy: -55">
+      <g class="m-move" style="--m-at: 0.3; --m-dx: -54; --m-dy: 155">
+        <g transform="translate(198.4 148.4) scale(0.8)">
+          <path class="m-pointer" d="M2 2 L2 20 L7 15.5 L10.5 23 L14 21.5 L10.5 14 L17 14 Z" />
+        </g>
+      </g>
+    </g>
+  </g>
+</svg>

@@ -8,7 +8,8 @@ changing what a page paints? The mechanics that came out of it, the lazy
 boundaries and the preload rule, are in
 [frontend-refactor.md](../dev/frontend-refactor.md#lazy-boundaries). How
 startup grew in the month after, and the budget that now holds it:
-[A month later](#a-month-later-november-2026).
+[A month later](#a-month-later-november-2026); what a trim took off it
+when the budget failed: [Trimmed in late November](#trimmed-in-late-november-2026).
 
 ## How it was measured
 
@@ -90,9 +91,12 @@ goes out with the startup requests.
 folder 139, `parse5` 127, shared UI and helpers 92, the PDF viewer
 component 58, the guide's engine and tour data 50, collaboration 48, ink 39.
 
-- Note rendering (react-markdown, `rehype-raw` and its parse5, KaTeX,
-  `highlight.js`) paints every page's notes at first render. Loading any of
-  it late shows raw `$…$`, raw HTML or uncoloured code for a moment.
+- Note rendering (react-markdown, `rehype-raw` and its parse5, KaTeX)
+  paints every page's notes at first render. Loading any of it late shows
+  raw `$…$` or raw HTML for a moment. `highlight.js` was later moved out
+  (November 2026): uncoloured code for a moment is plain text, not wrong
+  text, and it costs no layout; App preloads it once the library is idle
+  ([frontend-refactor.md](../dev/frontend-refactor.md#lazy-boundaries)).
 - CodeMirror: an empty page opens with its seed block in the editor, and
   the editor's ref is used right after a block opens (caret, focus).
 - `App.jsx` holds the library and the page markup alike; it splits only
@@ -106,6 +110,11 @@ component 58, the guide's engine and tour data 50, collaboration 48, ink 39.
   notebook view (7 KB, a notebook page's first screen), the ink and markup
   layers (painted on pages that carry ink), the login page (the first screen
   when signed out).
+- In November the parts of these that a first screen does not show moved
+  out ([Trimmed in late November](#trimmed-in-late-november-2026)): the
+  markup tool strip (not a layer: it shows once handwriting opens), the
+  SVG diagrams' DOMPurify, the Markdown writers no note needs, the chat's
+  wording the top bar's avatars pulled in.
 
 The rest of the way to 1.5 MB is the page surface: the block editor with
 CodeMirror, note rendering, the PDF viewer, ink and the notebook are about
@@ -173,3 +182,35 @@ and the chunks' static imports. The budget's reading of those imports
 matched Rollup's own `chunk.imports`, dumped by a temporary config outside
 the repository, on all 87 chunks of the November build and all 80 of
 October's.
+
+## Trimmed in late November (2026)
+
+The budget failed at 926,572 Brotli bytes of startup JS against its
+926,000 ceiling (3,414,995 raw). Eleven moves took code no first screen
+shows off the startup graph, each a lazy boundary or a split of a module
+along what the startup bundle reads. Measured one after another, each over
+the one before (`npm run budget`; raw and Brotli are the startup JS):
+
+| Move | Raw saved | Brotli saved |
+|---|---|---|
+| The SVG sanitizer and DOMPurify behind one literal `import()` in `DiagramFigure.jsx` | 32,124 | 9,474 |
+| Parse-only GFM and math plugins (`shared/lib/markdown.js`): `mdast-util-to-markdown`, `markdown-table` and the writer halves out | 18,607 | 4,109 |
+| The agent icons (`chat/agentIcons.js`) and what its calls changed (`chat/agentActions.js`) apart from the chat's wording, so `computerChat.js`, `AgentPicker.jsx` and `agentSteps.js` left with it | 29,064 | 7,141 |
+| The markup tool strip a lazy surface (`inkToolName` to `InkLayer.jsx`) | 22,110 | 5,372 |
+| `transferFormats.js` split: the dialogs' text and resolvers into `transferDialog.js` | 18,147 | 4,582 |
+| The highlight review card lazy inside PdfViewer (its state hook `useHighlightReview.js` stays) | 11,586 | 2,818 |
+| The MCP consent and standby pages lazy, behind the splash | 16,712 | 3,850 |
+| The background tasks panel lazy (`TasksPanel.jsx`) | 3,187 | 752 |
+| `SettingsKit.jsx` split: the editor dialogs and forms into `DialogKit.jsx` | 7,448 | 1,802 |
+| The tasks tray names a store from `storeNames.js`, not `backupStores.js` | 3,214 | 914 |
+| The Paper metadata popover a lazy surface that owns its drafts (App: 8 hooks fewer) | 9,536 | 1,975 |
+| Together | 171,735 | 42,789 |
+
+Startup JS went to 3,243,260 raw and 883,783 Brotli. Every new chunk
+preloads before it is wanted: on the hover or focus of its button, once
+the library is idle (the strip, which a Pencil, a key or a tour opens with
+no button, and the sanitizer), once a PDF page shows a highlight to review
+(the card), or behind the splash (the two pages). Left in for later, as
+the survey judged them: KaTeX behind one math front door, the sync pill and
+merge card, the search popover, the guide's content, the AI connect
+editor, the PDF viewer component and the markup layers.

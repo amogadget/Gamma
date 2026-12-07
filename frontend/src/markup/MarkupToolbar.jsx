@@ -4,25 +4,22 @@
 // the layers read the armed tool through PageToolsContext
 // (markup/PageTools.jsx).
 import { useEffect, useRef } from "react";
-import { createPortal } from "react-dom";
 import {
   CheckIcon, ChevronLeftIcon, ChevronRightIcon, DuplicateIcon, ErasePartialIcon, EraserIcon, EraseStrokeIcon, EyeIcon, EyeOffIcon, HandIcon,
-  HighlightIcon, HistoryIcon, ImageIcon, LassoIcon, MinusIcon, MoreIcon, PaintBucketIcon, PenIcon, PlusIcon, RectSelectIcon, RedoIcon, RulerIcon,
+  HighlightIcon, HistoryIcon, ImageIcon, LassoIcon, MoreIcon, PaintBucketIcon, PenIcon, RectSelectIcon, RedoIcon, RulerIcon,
   SettingsIcon, ShapeArrowIcon, ShapeEllipseIcon, ShapeLineIcon, ShapeRectIcon, ShapesIcon, StampLineIcon, TrashIcon, TypeIcon, UndoIcon,
   XIcon, ZoomWindowIcon,
 } from "../shared/ui/Icons";
 import { ContextMenu, MenuDivider, MenuItem, SubMenuItem, useMenuTrigger } from "../shared/ui/Menus";
 import { CommandMenuItem } from "../app/CommandMenuItem.jsx";
+import { MAX_TOOLS, visibleTools } from "../ink/ink";
+import { ERASER_SIZES, InkTooltips, inkColorName, inkToolName } from "../ink/InkLayer";
+import { InkStyleMenu, brushValue } from "../ink/InkStylePicker.jsx";
+import { PresetGhost, PresetMark, PresetOptionRows, inkSeg, movedStatus, presetLabel } from "../ink/PresetOptions.jsx";
 import {
-  DEFAULT_NIB, DEFAULT_TOOLS, MAX_TOOLS, NIB_MAX, NIB_MIN, NIB_STEP, defaultOpacity, presetSmoothing, sizesFor, toolId, visibleTools,
-} from "../ink/ink";
-import { ColorChoices, ERASER_SIZES, InkTooltips, inkColorName } from "../ink/InkLayer";
-import { InkLineChoices, InkStyleMenu, InkStylePicker, NibPreview, brushValue } from "../ink/InkStylePicker.jsx";
-import { nativeHost } from "../shared/lib/host.js";
+  canLeave, duplicatePreset, editPreset, hidePreset, movePreset, neighbourOf, removePreset, resetPreset, showPreset, stepPreset,
+} from "../ink/presetList.js";
 import { useDragOrder } from "../shared/ui/useDragOrder.js";
-import { moveVisible } from "../shared/model/barLayout.js";
-import { pickerColors } from "../shared/model/palette.js";
-import { usePalette } from "../shared/ui/paletteContext.js";
 import { TextStyleChoices } from "./TextBoxLayer";
 import { t, T } from "../shared/i18n/i18n.js";
 
@@ -37,7 +34,8 @@ const SIZE_LABELS = [t("Small"), t("Medium"), t("Large")];
 // Pencil, Calligraphy, ink/InkStylePicker.jsx — or a highlighter's Straight trio, then
 // the Line trio and the Smoothing ladder), Color (palette + custom) and Width
 // (eight dots, duplicate, remove and the Tool menu: move, hide, hidden
-// tools, reset); whole / partial + size for the eraser; freeform / box and
+// tools, reset), the rows Settings › Handwriting › Your pens shows too
+// (ink/PresetOptions.jsx, the edits ink/presetList.js's); whole / partial + size for the eraser; freeform / box and
 // the Pictures toggle for the lasso (`lassoPictures`, onLassoPictures(on):
 // whether it takes pictures with the strokes); size, colour and background
 // of new text boxes for the Text tool.
@@ -78,12 +76,6 @@ const SHAPE_CHOICES = [
   ["rect", T("Rectangle"), ShapeRectIcon, T("Rectangle: drag from corner to corner; Shift makes a square")],
   ["ellipse", T("Ellipse"), ShapeEllipseIcon, T("Ellipse: drag across its box; Shift makes a circle")],
 ];
-const SMOOTHING = [0, 1, 2, 3, 4];
-const STRAIGHT = [
-  ["hold", T("Hold"), T("Straight highlighter — Hold: keep the pen still at the end of a stroke to straighten it")],
-  ["always", T("Always"), T("Straight highlighter — Always: every nearly straight highlight becomes a straight line on lift")],
-  ["off", T("Off"), T("Straight highlighter — Off: highlights stay as drawn")],
-];
 const ERASES = [
   ["all", T("All"), null, T("Erases everything the eraser touches")],
   ["pen", T("Pens"), PenIcon, T("Erases pen strokes only; highlights stay")],
@@ -92,63 +84,6 @@ const ERASES = [
 // A press on a menu row or a tool button leaves an open editor (a box's, a
 // note's) focused.
 const keepFocus = (e) => e.preventDefault();
-
-// A preset's name in words, the colour and the kind: "Blue pen", "Red
-// ballpoint pen", "Green brush pen", "Black pencil", "Pink highlighter" —
-// what its button, the Hidden tools menu and the strip's pills call it (the
-// line is not named). The stored brush is still `monoline`, a word that
-// never shows.
-export function inkToolName(preset) {
-  const color = inkColorName(preset.color);
-  if (preset.kind === "highlighter") return t("{color} highlighter", { color });
-  const brush = brushValue(preset.brush);
-  if (brush === "monoline") return t("{color} ballpoint pen", { color });
-  if (brush === "brush") return t("{color} brush pen", { color });
-  if (brush === "pencil") return t("{color} pencil", { color });
-  if (brush === "calligraphy") return t("{color} calligraphy pen", { color });
-  return t("{color} pen", { color });
-}
-// A calligraphy pen's Style row adds its Nib angle (NIB_MIN … NIB_MAX in
-// NIB_STEP steps: − and + around a readout, for a mouse and a finger alike,
-// then the nib drawn at the angle) and, under a host whose Pencil reports
-// its barrel roll (`pencilRoll`, an Apple Pencil Pro), Lock angle. A
-// calligraphy pen whose Smoothing was never set smooths at 2 (ink.js
-// CALLIGRAPHY_SMOOTHING, presetSmoothing): a default, not part of the
-// edit, so the pen keeps the smoothing it had when it leaves Calligraphy.
-function NibAngle({ preset, edit, seg }) {
-  const nib = Number.isFinite(preset.nib) ? preset.nib : DEFAULT_NIB;
-  const step = (by) => edit({ nib: Math.max(NIB_MIN, Math.min(NIB_MAX, nib + by)) });
-  return <>
-    <span className="inkNib" role="group" aria-label={t("Nib angle")} title={t("Nib angle: the slant of the flat nib, −60° to 60°")}>
-      <button type="button" className="ctlBtn" aria-label={t("Nib angle −15°")} title={t("Nib angle −15°")} disabled={nib <= NIB_MIN}
-        onClick={() => step(-NIB_STEP)}><MinusIcon size={16} aria-hidden="true" /></button>
-      <span className="inkNibReadout">{`${nib}°`}</span>
-      <button type="button" className="ctlBtn" aria-label={t("Nib angle +15°")} title={t("Nib angle +15°")} disabled={nib >= NIB_MAX}
-        onClick={() => step(NIB_STEP)}><PlusIcon size={16} aria-hidden="true" /></button>
-      <NibPreview nib={nib} />
-    </span>
-    {nativeHost()?.pencilRoll ? seg(!!preset.nibLock, t("Lock angle"), null, () => edit({ nibLock: !preset.nibLock }),
-      t("Lock angle: rolling Apple Pencil Pro does not turn the nib")) : null}
-  </>;
-}
-// "Blue pen · 2 pt".
-const toolLabel = (preset) => t("{name} · {size} pt", { name: inkToolName(preset), size: preset.size });
-
-// `tools` with the preset `id` moved to the visible slot `to` (0 … the
-// visible count: before the visible preset at that index, or last) — the
-// drop of a drag, and Move left / right. Hidden presets keep their places
-// between the visible ones; ids never change. The same list when the slot
-// is where it already stands.
-export function moveTool(tools, id, to) {
-  return moveVisible(tools, tools.find((x) => x.id === id), to, (x) => !x.hidden);
-}
-// The pill after a move: "Blue pen is now key 3.", or "Blue pen moved."
-// past the digit keys.
-function movedStatus(tools, id) {
-  const name = inkToolName(tools.find((x) => x.id === id));
-  const n = visibleTools(tools).findIndex((x) => x.id === id) + 1;
-  return n <= 9 ? t("{name} is now key {n}.", { name, n }) : t("{name} moved.", { name });
-}
 
 export function MarkupToolbar({ tools, active, options, eraserMode, eraserSize, eraserReturn = false, eraserFilter = "all", lassoMode,
   lassoPictures = true, onLassoPictures,
@@ -181,7 +116,7 @@ export function MarkupToolbar({ tools, active, options, eraserMode, eraserSize, 
     containerRef: rowRef, onStatus,
     bounds: () => rowRef.current?.closest(".pdfInkBar")?.getBoundingClientRect(),
     onMove: (id, to) => {
-      const moved = moveTool(tools, id, to);
+      const moved = movePreset(tools, id, to);
       if (moved === tools) return;
       onChangeTools(moved);
       onStatus?.(movedStatus(moved, id));
@@ -195,60 +130,39 @@ export function MarkupToolbar({ tools, active, options, eraserMode, eraserSize, 
       onMouseDown={id === "text" ? keepFocus : undefined}
       onClick={() => tap(id)} title={label} aria-label={label} aria-pressed={active === id} {...more}>{icon}{extra}</button>
   );
-  const edit = (patch) => onChangeTools(tools.map((x) => (x.id === active ? { ...x, ...patch } : x)));
+  const edit = (patch) => onChangeTools(editPreset(tools, active, patch));
   const duplicate = () => {
-    const i = tools.findIndex((x) => x.id === active);
-    const copy = { ...tools[i], id: toolId() };
-    onChangeTools([...tools.slice(0, i + 1), copy, ...tools.slice(i + 1)]);
-    onPick(copy.id, { keepOptions: true, kind: copy.kind });   // not in the list the picker closed over yet
+    const copy = duplicatePreset(tools, active);
+    if (!copy.id) return;
+    onChangeTools(copy.tools);
+    onPick(copy.id, { keepOptions: true, kind: preset.kind });   // not in the list the picker closed over yet
   };
   // The visible neighbour takes over when the armed preset leaves the row
   // (the hand when none is left). Remove and Hide are both greyed at the
   // last visible preset, hidden ones or not: the row never empties.
-  const neighbour = () => {
-    const i = visible.findIndex((x) => x.id === active);
-    const rest = visible.filter((x) => x.id !== active);
-    return rest.length ? rest[Math.min(i, rest.length - 1)].id : null;
-  };
+  const leaves = canLeave(tools, active);
   const remove = () => {
-    const next = neighbour();
-    onChangeTools(tools.filter((x) => x.id !== active));
+    const next = neighbourOf(tools, active);
+    onChangeTools(removePreset(tools, active));
     onPick(next);
   };
   // Back on the row where it was; an updater, since the pill's Show runs later.
-  const show = (id) => onChangeTools((list) => list.map((x) => {
-    if (x.id !== id) return x;
-    const { hidden: _hidden, ...shown } = x;
-    return shown;
-  }));
+  const show = (id) => onChangeTools((list) => showPreset(list, id));
   const hide = () => {
-    const id = active, name = inkToolName(preset), next = neighbour();
-    onChangeTools(tools.map((x) => (x.id === id ? { ...x, hidden: true } : x)));
+    const id = active, name = inkToolName(preset), next = neighbourOf(tools, active);
+    onChangeTools(hidePreset(tools, id));
     onPick(next);
     onStatus?.(t("{name} hidden.", { name }), { label: t("Show"), run: () => show(id) });
   };
   const move = (dir) => {
-    const from = visible.findIndex((x) => x.id === active);
-    const moved = moveTool(tools, active, dir < 0 ? from - 1 : from + 2);
+    const moved = stepPreset(tools, active, dir);
     if (moved === tools) return;
     onChangeTools(moved);
     onStatus?.(movedStatus(moved, active));
   };
   // Colour, width and style back to the default pen or highlighter of its kind.
-  const reset = () => {
-    const d = DEFAULT_TOOLS.find((x) => x.kind === preset.kind);
-    onChangeTools(tools.map((x) => (x.id === active ? { id: x.id, kind: x.kind, color: d.color, size: d.size } : x)));
-  };
-  const seg = (on, label, icon, click, title) => (
-    <button type="button" className={"ctlBtn inkSegBtn" + (on ? " modeActive" : "")} onClick={click}
-      title={title} aria-label={label} aria-pressed={on}>{icon}<span>{label}</span></button>
-  );
-  const colors = usePalette();
-  const palette = preset ? pickerColors(colors, preset.kind === "highlighter" ? "highlighter" : "pen") : null;
-  const presetOpacity = preset ? preset.opacity ?? defaultOpacity(preset.kind) : 1;
-  const row = (caption, className, children) => (
-    <div className={"inkOptRow " + className}><span className="inkOptCaption" aria-hidden="true">{caption}</span>{children}</div>
-  );
+  const reset = () => onChangeTools(resetPreset(tools, active));
+  const seg = inkSeg;
   const visibleIndex = preset ? visible.findIndex((x) => x.id === active) : -1;
   const menuRow = (id, extra) => (
     <CommandMenuItem key={id} id={id} ctx={cmdCtx} bindings={bindings} onRun={closeMenu} onMouseDown={keepFocus} {...extra} />
@@ -263,15 +177,11 @@ export function MarkupToolbar({ tools, active, options, eraserMode, eraserSize, 
     <InkTooltips className="pdfInkBar" role="toolbar" aria-label={t("Markup tools")} data-guide="ink.toolbar">
       <div className="pdfInkRow" ref={rowRef}>
         {visible.map((tt, i) => {
-          const hl = tt.kind === "highlighter";
-          const sizes = sizesFor(tt.kind), k = Math.max(0, sizes.indexOf(tt.size));
           // "Pink highlighter · 14 pt · key 7": the digit keys 1–9 arm presets.
-          const label = toolLabel(tt)
+          const label = presetLabel(tt)
             + (i < 9 ? t(" · key {key}", { key: i + 1 }) : "")
             + (active === tt.id ? t(" — tap again for options") : "");
-          return btn(tt.id, label, hl ? <HighlightIcon size={16} /> : <PenIcon size={16} />,
-            <span className="inkToolInk" style={{ background: tt.color, height: hl ? 3 + Math.round(k / 2) : 2 + Math.round(k / 3),
-              opacity: hl ? 0.85 : 1 }} />, { "data-order-id": tt.id, ...dragProps(tt.id) });
+          return btn(tt.id, label, <PresetMark preset={tt} />, null, { "data-order-id": tt.id, ...dragProps(tt.id) });
         })}
         <span className="pdfInkSep" />
         {btn("eraser", t("Eraser (E) — the pen's eraser end and barrel button erase too"), <EraserIcon size={16} />)}
@@ -315,56 +225,16 @@ export function MarkupToolbar({ tools, active, options, eraserMode, eraserSize, 
       </div>
       {options === true && preset ? (
         <div className="pdfInkSub inkPresetOptions" data-ink-options="tool" data-guide="ink.options">
-          {row(t("Style"), "inkOptStyle", <>
-            {preset.kind === "pen" ? (
-              // the Style picker: its menu opens on the press, after the InkTooltips host (`menus`)
-              <>
-                <InkStylePicker brush={preset.brush} trigger={menus.trigger("style")} />
-                {brushValue(preset.brush) === "calligraphy" ? <><span className="pdfInkSep" /><NibAngle preset={preset} edit={edit} seg={seg} /></> : null}
-              </>
-            ) : (
-              <span className="inkStraight" role="group" aria-label={t("Straight highlighter")}>
-                {STRAIGHT.map(([value, label, title]) => seg((preset.straight || "hold") === value, t(label), null,
-                  () => edit({ straight: value }), t(title)))}
-              </span>
-            )}
-            <span className="pdfInkSep" />
-            {/* the line, pens and highlighters alike: the dash pattern follows the width */}
-            <InkLineChoices value={preset.dash ?? null} onLine={(dash) => edit({ dash })} />
-            <span className="pdfInkSep" />
-            {/* Smoothing: five hollow dots, Off and the four string lengths (ink/stabilizer.js). */}
-            <span className="inkSmoothing" role="group" aria-label={t("Smoothing")}>
-              {SMOOTHING.map((level) => {
-                const on = presetSmoothing(preset) === level;
-                const label = level ? t("Smoothing {level} of 4", { level }) : t("Smoothing off");
-                return <button key={level} type="button" className={"ctlBtn inkSizeBtn" + (on ? " modeActive" : "")}
-                  onClick={() => edit({ stabilize: level })} aria-pressed={on} aria-label={label}
-                  title={level ? t("Smoothing {level} of 4: the pen pulls the line behind it, so a shaky hand draws a calm line", { level })
-                    : t("Smoothing off: the line follows the pen exactly")}>
-                  <span className="inkSizeDot inkSmoothDot" style={{ width: 4 + level * 2, height: 4 + level * 2 }} />
-                </button>;
-              })}
-            </span>
-          </>)}
-          {row(t("Color"), "inkOptColor",
-            <ColorChoices colors={palette} color={preset.color} alpha={presetOpacity}
-              onColor={(color, alpha) => edit({ color, opacity: alpha })} />)}
-          {row(t("Width"), "inkOptWidth", <>
-            {sizesFor(preset.kind).map((sz, i) => (
-              <button key={sz} type="button" className={"ctlBtn inkSizeBtn" + (preset.size === sz ? " modeActive" : "")}
-                onClick={() => edit({ size: sz })} title={t("Width {sz} pt · [ ]", { sz })} aria-label={t("Width {sz} pt", { sz })}>
-                <span className="inkSizeDot" style={{ width: 4 + i * 2, height: 4 + i * 2, background: preset.color,
-                  opacity: Math.min(1, presetOpacity + (preset.kind === "highlighter" ? 0.2 : 0)) }} />
-              </button>
-            ))}
+          {/* the Style picker: its menu opens on the press, after the InkTooltips host (`menus`) */}
+          <PresetOptionRows preset={preset} edit={edit} styleTrigger={menus.trigger("style")} widthTail={<>
             <span className="pdfInkSep" />
             <button type="button" className="ctlBtn" onClick={duplicate} disabled={tools.length >= MAX_TOOLS}
               title={t("Duplicate: a second copy of this tool to give its own colour and width")} aria-label={t("Duplicate tool")}><DuplicateIcon size={16} /></button>
-            <button type="button" className="ctlBtn" onClick={remove} disabled={visible.length <= 1}
+            <button type="button" className="ctlBtn" onClick={remove} disabled={!leaves}
               title={t("Remove this tool from the strip")} aria-label={t("Remove tool")}><TrashIcon size={16} /></button>
             <button type="button" className="ctlBtn" {...menus.trigger("tool")} title={t("Move, hide, reset or remove this tool")}
               aria-label={t("Tool menu")}><MoreIcon size={16} /></button>
-          </>)}
+          </>} />
         </div>
       ) : null}
       {options === true && active === "eraser" ? (
@@ -475,28 +345,20 @@ export function MarkupToolbar({ tools, active, options, eraserMode, eraserSize, 
         <MenuItem icon={ChevronRightIcon} disabled={visibleIndex < 0 || visibleIndex >= visible.length - 1} onMouseDown={keepFocus}
           onClick={() => { closeMenu(); move(1); }}>{t("Move right")}</MenuItem>
         <MenuItem icon={DuplicateIcon} disabled={tools.length >= MAX_TOOLS} onMouseDown={keepFocus} onClick={() => { closeMenu(); duplicate(); }}>{t("Duplicate")}</MenuItem>
-        <MenuItem icon={EyeOffIcon} disabled={visible.length <= 1} onMouseDown={keepFocus} onClick={() => { closeMenu(); hide(); }}>{t("Hide")}</MenuItem>
+        <MenuItem icon={EyeOffIcon} disabled={!leaves} onMouseDown={keepFocus} onClick={() => { closeMenu(); hide(); }}>{t("Hide")}</MenuItem>
         <SubMenuItem id="hidden" icon={EyeIcon} label={t("Hidden tools")} disabled={!hidden.length} title={hidden.length ? undefined : t("No hidden tools")}
           onMouseDown={keepFocus}>
           {hidden.map((h) => (
             <MenuItem key={h.id} icon={h.kind === "highlighter" ? HighlightIcon : PenIcon} onMouseDown={keepFocus}
-              onClick={() => { closeMenu(); show(h.id); }}>{toolLabel(h)}</MenuItem>
+              onClick={() => { closeMenu(); show(h.id); }}>{presetLabel(h)}</MenuItem>
           ))}
         </SubMenuItem>
-        <MenuItem icon={TrashIcon} danger disabled={visible.length <= 1} onMouseDown={keepFocus} onClick={() => { closeMenu(); remove(); }}>{t("Remove")}</MenuItem>
+        <MenuItem icon={TrashIcon} danger disabled={!leaves} onMouseDown={keepFocus} onClick={() => { closeMenu(); remove(); }}>{t("Remove")}</MenuItem>
         <MenuDivider />
         <MenuItem icon={HistoryIcon} onMouseDown={keepFocus} onClick={() => { closeMenu(); reset(); }}>{t("Reset this tool")}</MenuItem>
       </ContextMenu>
     ) : null}
     {/* The dragged preset's ghost rides with the pointer; on the body, out of the strip's transform. */}
-    {drag ? createPortal(
-      <div className="dragGhost inkPresetGhost" style={{ left: drag.x, top: drag.y }} aria-hidden="true">
-        {(() => {
-          const tt = tools.find((x) => x.id === drag.id);
-          if (!tt) return null;
-          const hl = tt.kind === "highlighter";
-          return <>{hl ? <HighlightIcon size={16} /> : <PenIcon size={16} />}<span className="inkToolInk" style={{ background: tt.color, height: 3, opacity: hl ? 0.85 : 1 }} /></>;
-        })()}
-      </div>, document.body) : null}
+    <PresetGhost drag={drag} tools={tools} />
   </>;
 }

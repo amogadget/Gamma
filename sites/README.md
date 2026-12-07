@@ -1,12 +1,17 @@
 # gammapdf.com
 
 The product website: the front page, the pricing page, and the
-repository's documents rendered as pages (the user guide, the privacy policy,
+repository's documents rendered as pages (the user guide and Help, the privacy policy,
 the Gamma Cloud terms, the design pages), served by a Cloudflare Worker with static assets.
 Nothing here is part of the app. The front page and `/pricing` are written by
 hand; the front page tells three stories, shows six tiles and carries the
 download and self-hosting sections, and the README and the user guide keep the
-full feature list. The artwork, badges and
+full feature list. The hero's headline writes its word the ways a note takes
+it (`site.js`): *papers* typed, *books* typed as `$\text{books}$` and
+rendered as LaTeX, *documents* typed as `` `documents` `` and rendered as
+code, *notes* handwritten, each deleted before the next, the line gliding to
+stay centred. It stays on *papers* without script or under
+`prefers-reduced-motion`. The artwork, badges and
 demos are the README's, the font is the app's, and every other page is a
 Markdown file of the repository rendered at build time. The pricing page's
 numbers follow the account server's plans
@@ -45,8 +50,18 @@ sites/
    the native-agentic
    demo (`docs/assets/demos/`), the hero
    still (`docs/assets/screenshots/hero-app.webp`, shot by
-   `tools/readme-media/shoot-hero.mjs`), and the app's Latin subset of Inter
-   with its licence, `inter-OFL.txt` (`desktop/ui/fonts/`). The site keeps no
+   `tools/readme-media/shoot-hero.mjs`), the app's Latin subset of Inter
+   with its licence, `inter-OFL.txt` (`desktop/ui/fonts/`), KaTeX's main
+   face with its licence, for the headline's rendered LaTeX, from the site's
+   own `katex` dev dependency (`sites/node_modules/katex/`), and every clip's
+   docs copy, `docs/user_guide/clips/<id>.svg`, at `/media/clips/<id>.svg`.
+   A clip is a self-contained SVG that animates inside an `<img>` under the
+   site's CSP, follows the visitor's colour scheme by itself, stops after
+   three loops and stays still under `prefers-reduced-motion`; the copies are
+   generated from the app's clips (`frontend/tools/helpClips.mjs`,
+   [docs/dev/help.md](../docs/dev/help.md)), so the site still reads nothing
+   under `frontend/`. A hand-written page and a document showing a clip both
+   use that one URL. The site keeps no
    copies of these, so regenerating brand assets or re-recording that demo
    updates the site on its next deploy. The one exception is `site/media/`:
    the shorter cuts of ink-import and notes, which start at the marks and the
@@ -66,13 +81,14 @@ sites/
    | `TERMS.md` | `/terms/` |
    | `DELETE_ACCOUNT.md` | `/delete-account/` (how to delete a Gamma Cloud account; the Play listing's Data safety form links it) |
    | `docs/user_guide/user_guide.md` | `/docs/` |
+   | `docs/user_guide/help.md` | `/docs/help/` (the app's Help topics on one page, each with its clip, steps and a link to its user guide section; generated from `frontend/src/help/topics.js` by `npm run help-clips` in `frontend/`, so it is never edited by hand) |
    | `docs/design/README.md` and the other pages of `docs/design/` | `/docs/design/`, `/docs/design/<name>/` |
 
    Everything about a page comes from its Markdown: the title is the first
    heading, the description the first paragraph, heading ids follow GitHub's
    rules so an anchor written for the repository works on the site too. The
    sidebar lists the documentation's sections (the user guide, the design
-   pages), each with its pages, and the open page's headings; on a narrow screen `site/docnav.js`,
+   pages; Help is the user guide's second page), each with its pages, and the open page's headings; on a narrow screen `site/docnav.js`,
    which runs right after it in the page and is not deferred, folds it before
    the first paint. From 1280px the open page's headings move to an
    *On this page* column on the right, where `site.js` marks the section
@@ -98,6 +114,10 @@ sites/
    CSP allows no inline script) are copied as they are under `/docs/demos/`,
    where the guide's links to them land. The design pages' pictures
    (`docs/design/assets/`) reach `/media/` like any picture a document shows.
+   A document's pictures, Markdown or `<img>`, get `loading="lazy"
+   decoding="async"`, since the user guide and Help show dozens of clips;
+   they never get `data-clip`, which is `site.js`'s swap of a front-page
+   still for its animation.
    The developer guide and the research
    notes are written for contributors and are not published: they stay on
    GitHub, where a link from the user guide to one of them lands. A relative
@@ -119,7 +139,8 @@ request. On the front page `site.js` asks the GitHub API for the release list
 to fill in the
 version, the per-OS installer links, the extension zip and the Android APK (a
 visitor on Android gets the APK once a release carries one), and for the star
-count, which the hero's Star on GitHub button shows whenever the API answers;
+count, which the hero's GitHub button shows as GitHub does, a solid yellow
+star in a counter, whenever the API answers;
 when it does not, its place in the button goes. It names the primary
 download buttons after the visitor's system and marks the visitor's card in
 the download section. On the pricing page it also
@@ -152,7 +173,7 @@ throwaway guest workspace ([docs/dev/guests.md](../docs/dev/guests.md)).
 `_redirects` gives the short links (`/download/windows`,
 `/connector` for the Chrome Web Store listing, `/ipad` for the iPad app's
 TestFlight invitation, `/android` for the release that carries the APK,
-`/guide`, `/github`, …); its sources must be relative paths, so the
+`/guide`, `/help` for the Help page, `/github`, …); its sources must be relative paths, so the
 redirect from `www.` and plain `http://` to `https://gammapdf.com` is the
 Worker script's job. It is one 301 hop, so search engines index only the
 https apex. The pages themselves link to the targets, not to the short

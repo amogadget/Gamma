@@ -12,8 +12,10 @@ import { t } from "../shared/i18n/i18n.js";
 
 // The chat composer, with the pickers it opens over it (ComposerPicker):
 // "@" anywhere, quick open's page list (rankLibraryPages' rows drawn by
-// PageOption) for the text after the "@", and "/" as the message's first
-// character, the skills (chat/skills.js) for the word after it.
+// PageOption) for the text after the "@", and "/" at the start of a word,
+// the skills (chat/skills.js) for the word after it: at the message's
+// start always, saying when none matches; further on only while one does,
+// so a path in the text ("see /etc/hosts") opens nothing.
 // `tree`, `recentViews` and `openTabs` are what the page ranking reads;
 // `selected` the attached page ids, checked in the list. `mentions` false
 // (a computer's agent, which takes no attached pages) opens no page
@@ -46,7 +48,8 @@ export default function ChatComposerInput({
   // No skills left (the catalog read again) closes "/"'s.
   useEffect(() => { if (!offersSkills) setOpen((was) => (was?.kind === "skill" ? null : was)); }, [offersSkills]);
   const scan = (el) => {
-    const skill = offersSkills ? skillAt(el.value, el.selectionStart, el.selectionEnd) : null;
+    const at = offersSkills ? skillAt(el.value, el.selectionStart, el.selectionEnd) : null;
+    const skill = at && (at.first || rankSkills(skills, at.query).length) ? at : null;
     const page = !skill && mentions ? mentionAt(el.value, el.selectionStart, el.selectionEnd) : null;
     const next = skill ? { kind: "skill", ...skill } : page ? { kind: "page", ...page } : null;
     if (next && `${next.kind}:${next.start}` === dismissed.current) { setOpen(null); return; }

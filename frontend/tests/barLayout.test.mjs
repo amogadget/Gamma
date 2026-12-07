@@ -8,7 +8,8 @@ import { BAR_MODES, BAR_PLACES, barShows, defineBar, moveVisible } from "../src/
 const BAR = defineBar([
   { id: "a", popover: "pa", modes: ["always", "hidden"] },
   { id: "b", popover: "pb", modes: ["always", "auto", "hidden"], labels: { auto: "When busy" }, tips: { auto: "While busy" } },
-  { id: "c", modes: ["auto", "always", "hidden"], phone: false, labels: { always: "Everywhere" }, tips: { hidden: "Its own place" } },
+  // its modes listed out of the bar's order, its default named
+  { id: "c", modes: ["auto", "always", "hidden"], mode: "auto", phone: false, labels: { always: "Everywhere" }, tips: { hidden: "Its own place" } },
   { id: "d", modes: ["always", "hidden"] },
 ], { tips: { hidden: "In the menu" } });
 
@@ -48,8 +49,9 @@ test("moveVisible: the visible slots, the others keeping their places, the same 
   assert.equal(moved[0], tools[2]);
 });
 
-test("the default is the registry's order and each item's first mode", () => {
+test("the default is the registry's order and each item's own mode, else its first in the bar's order", () => {
   assert.deepEqual(BAR.DEFAULT, { order: ORDER, modes: MODES, places: {} });
+  assert.equal(defineBar([{ id: "x", modes: ["hidden", "always"] }]).DEFAULT.modes.x, "always", "no mode named: the bar's order decides");
   assert.ok(Object.isFrozen(BAR.DEFAULT) && Object.isFrozen(BAR.DEFAULT.order) && Object.isFrozen(BAR.DEFAULT.modes));
   assert.equal(BAR.items.length, 4);
   assert.equal(BAR.item("c").phone, false);
@@ -167,12 +169,12 @@ test("modeLabel and modeTip: the item's own word first, then the bar's", () => {
 test("places: offered by some items, read back and set like the modes, the panes taking the shown ones while split", () => {
   assert.deepEqual(BAR_PLACES, ["top", "pane"]);
   const PANED = defineBar([
-    { id: "p", popover: "pp", modes: ["always", "hidden"], places: ["pane", "top"] },
-    { id: "q", modes: ["always", "auto", "hidden"], places: ["top", "pane"] },
+    { id: "p", popover: "pp", modes: ["always", "hidden"], places: ["pane", "top"], place: "pane" },
+    { id: "q", modes: ["always", "auto", "hidden"], places: ["pane", "top"] },
     { id: "r", modes: ["always", "hidden"] },
   ]);
   const at = (list) => Object.fromEntries(list.map((x) => [x.id, x.at]));
-  assert.deepEqual(PANED.DEFAULT.places, { p: "pane", q: "top" }, "the first place offered; r offers none");
+  assert.deepEqual(PANED.DEFAULT.places, { p: "pane", q: "top" }, "p's own place, q's first in the bar's order; r offers none");
   assert.ok(Object.isFrozen(PANED.DEFAULT.places));
   assert.deepEqual(PANED.normalize({ places: { p: "top", q: "bogus", r: "pane", ghost: "pane" } }).places, { p: "top", q: "top" },
     "an unoffered place takes the default, an item offering none has none");
@@ -197,6 +199,19 @@ test("places: offered by some items, read back and set like the modes, the panes
   assert.equal(at(PANED.place(undefined, { split: true, guide: true })).p, "pane", "a guide shows it where it stands");
 });
 
+test("modesOf and placesOf: an item's choices in the bar's one order, whatever its default and however it lists them", () => {
+  assert.deepEqual(BAR.modesOf(BAR.item("c")), ["always", "auto", "hidden"], "c defaults to auto, offered second");
+  assert.deepEqual(BAR.modesOf(BAR.item("a")), ["always", "hidden"]);
+  const PANED = defineBar([
+    { id: "p", modes: ["hidden", "always"], places: ["pane", "top"], place: "pane" },
+    { id: "q", modes: ["always", "hidden"], places: ["top", "pane"] },
+    { id: "r", modes: ["always", "hidden"] },
+  ]);
+  for (const id of ["p", "q"]) assert.deepEqual(PANED.placesOf(PANED.item(id)), ["top", "pane"], `${id}: Top bar, then Each pane`);
+  assert.equal(PANED.placesOf(PANED.item("r")), null, "r offers no place");
+  assert.equal(PANED.DEFAULT.places.p, "pane", "the default stays p's own");
+});
+
 test("placeLabel and placeTip: the bar's word for a place, else the place itself", () => {
   const PANED = defineBar([{ id: "p", modes: ["always", "hidden"], places: ["top", "pane"] }],
     { placeLabels: { top: "Up there" }, placeTips: { pane: "In each pane" } });
@@ -204,4 +219,102 @@ test("placeLabel and placeTip: the bar's word for a place, else the place itself
   assert.equal(PANED.placeLabel("pane"), "pane");
   assert.equal(PANED.placeTip("pane"), "In each pane");
   assert.equal(PANED.placeTip("top"), "");
+});
+
+// Settings' tiles (settings/BarConfigurator.jsx): a bar with places
+// and an item the phone's bar has no room for, as the top bar is.
+const MINI = defineBar([
+  { id: "add", modes: ["always", "hidden"], places: ["top", "pane"] },
+  { id: "tasks", modes: ["always", "auto", "hidden"], phone: false, places: ["top", "pane"] },
+  { id: "search", modes: ["always", "hidden"], places: ["top", "pane"], place: "pane" },
+  { id: "sync", modes: ["always", "auto", "hidden"], mode: "auto" },
+  { id: "view", modes: ["always", "hidden"], phone: false, places: ["top", "pane"], place: "pane" },
+]);
+const zones = (value, where) => Object.fromEntries(MINI.items.map((x) => [x.id, MINI.zoneOf(value, x.id, where)]));
+
+test("zoneOf: the menu while hidden, More's own on a phone without room, the panes side by side for their items, else the bar", () => {
+  assert.deepEqual(zones(undefined), { add: "bar", tasks: "bar", search: "bar", sync: "bar", view: "bar" }, "one pane: an auto item is on its bar");
+  assert.deepEqual(zones(undefined, { split: true }), { add: "bar", tasks: "bar", search: "pane", sync: "bar", view: "pane" });
+  assert.deepEqual(zones(undefined, { phone: true }), { add: "bar", tasks: "more", search: "bar", sync: "bar", view: "more" });
+  assert.deepEqual(zones(undefined, { phone: true, split: true }).search, "bar", "a phone never splits");
+  assert.equal(MINI.zoneOf({ modes: { search: "hidden" } }, "search", { split: true }), "menu", "hidden wins over the place");
+  assert.equal(MINI.zoneOf({ modes: { tasks: "hidden" } }, "tasks", { phone: true }), "menu", "hidden wins over the phone's room");
+  assert.equal(MINI.zoneOf(undefined, "ghost"), null);
+});
+
+test("accepts: the panes take only an item offering them, side by side; a phone's bar not one it has no room for, which its More keeps", () => {
+  assert.ok(MINI.accepts("search", "pane", { split: true }));
+  assert.ok(!MINI.accepts("search", "pane"), "no panes in one pane");
+  assert.ok(!MINI.accepts("sync", "pane", { split: true }), "the sync pill offers no pane place");
+  assert.ok(!MINI.accepts("tasks", "bar", { phone: true }));
+  assert.ok(MINI.accepts("tasks", "bar"));
+  assert.ok(MINI.accepts("tasks", "menu", { phone: true }));
+  assert.ok(MINI.accepts("tasks", "more", { phone: true }));
+  assert.ok(!MINI.accepts("add", "more", { phone: true }), "only what the phone's bar has no room for");
+  assert.ok(!MINI.accepts("tasks", "more"), "More keeps nothing apart off a phone");
+  assert.ok(!MINI.accepts("ghost", "bar"));
+  assert.ok(!MINI.accepts("add", "side"));
+});
+
+test("drop: along a zone is a move; into the menu hides at the slot among the hidden ones", () => {
+  assert.deepEqual(MINI.drop(undefined, "sync", "bar", 0).order, ["sync", "add", "tasks", "search", "view"]);
+  assert.deepEqual(MINI.drop(undefined, "add", "bar", 1), MINI.read(undefined), "where it stands");
+  const quiet = { modes: { tasks: "hidden", view: "hidden" } };
+  // the menu draws tasks, view; search goes between them
+  const hid = MINI.drop(quiet, "search", "menu", 1);
+  assert.equal(hid.modes.search, "hidden");
+  assert.deepEqual(hid.order.filter((id) => hid.modes[id] === "hidden"), ["tasks", "search", "view"]);
+  assert.deepEqual(MINI.drop(quiet, "add", "menu", 0).order, ["add", "tasks", "search", "sync", "view"], "first of the menu, already before tasks");
+  assert.deepEqual(MINI.drop(quiet, "add", "menu", 2).order, ["tasks", "search", "sync", "view", "add"], "last of the menu");
+  assert.deepEqual(quiet, { modes: { tasks: "hidden", view: "hidden" } }, "the value given is not changed");
+});
+
+test("drop: out of the menu an item shows in its default mode, else its first that shows, at the slot among the bar's", () => {
+  const hidden = { modes: { sync: "hidden", tasks: "hidden" } };
+  // the bar draws add, search, view; sync goes before search
+  const back = MINI.drop(hidden, "sync", "bar", 1);
+  assert.equal(back.modes.sync, "auto", "the sync pill comes back on the synced pages");
+  assert.deepEqual(back.order, ["add", "tasks", "sync", "search", "view"], "before search; the hidden tasks keep their place");
+  assert.equal(MINI.drop(hidden, "tasks", "bar", 3).modes.tasks, "always");
+  assert.deepEqual(MINI.drop(hidden, "tasks", "bar", 3).order, ["add", "search", "sync", "view", "tasks"], "a slot past the bar's items is last");
+  const quiet = defineBar([{ id: "x", modes: ["always", "auto", "hidden"], mode: "hidden" }, { id: "y", modes: ["always", "hidden"] }]);
+  assert.equal(quiet.drop(undefined, "x", "bar", 0).modes.x, "always", "hidden by default: its first mode that shows");
+});
+
+test("drop: side by side, the bar and the panes set the place; a zone that does not take the item changes nothing", () => {
+  const split = { split: true };
+  // the panes draw search, view; add goes between them
+  const paned = MINI.drop(undefined, "add", "pane", 1, split);
+  assert.equal(paned.places.add, "pane");
+  assert.deepEqual(paned.order, ["tasks", "search", "sync", "add", "view"], "before view; the sync pill, on the bar, keeps its place");
+  const up = MINI.drop(undefined, "view", "bar", 0, split);
+  assert.equal(up.places.view, "top");
+  assert.equal(up.order[0], "view");
+  assert.deepEqual(MINI.drop({ modes: { search: "hidden" } }, "search", "pane", 0, split).modes.search, "always", "shown again, in the panes");
+  assert.deepEqual(MINI.drop(undefined, "sync", "pane", 0, split), MINI.read(undefined), "the sync pill stays on the bar");
+  assert.deepEqual(MINI.drop(undefined, "add", "pane", 0), MINI.read(undefined), "no panes in one pane");
+  assert.equal(MINI.drop(undefined, "add", "bar", 2).places.add, "top", "one pane leaves the places alone");
+  assert.equal(MINI.drop({ places: { add: "pane" } }, "add", "bar", 3).places.add, "pane");
+});
+
+test("drop: a phone's bar refuses what it has no room for; what More keeps reorders without hiding, and the menu hides", () => {
+  const phone = { phone: true };
+  assert.deepEqual(MINI.drop(undefined, "tasks", "bar", 0, phone), MINI.read(undefined));
+  // More keeps tasks, view (both shown elsewhere): view first
+  const moved = MINI.drop(undefined, "view", "more", 0, phone);
+  assert.equal(moved.modes.view, "always", "still shown on a desktop");
+  assert.deepEqual(moved.order, ["add", "view", "tasks", "search", "sync"]);
+  assert.equal(MINI.drop(undefined, "view", "menu", 0, phone).modes.view, "hidden", "into the hidden ones it is hidden");
+  assert.equal(MINI.drop(undefined, "add", "menu", 0, phone).modes.add, "hidden", "from the phone's bar into More hides it");
+  assert.deepEqual(MINI.drop(undefined, "add", "more", 0, phone), MINI.read(undefined), "the phone's bar has room for Add");
+  const back = MINI.drop({ modes: { tasks: "hidden" } }, "tasks", "more", 1, phone);
+  assert.equal(back.modes.tasks, "always", "out of the hidden ones it shows again");
+  assert.deepEqual(back.order, ["add", "search", "sync", "view", "tasks"], "after view, the one More kept");
+});
+
+test("drop: an item Settings leaves out keeps its place", () => {
+  const noTasks = (item) => item.id !== "tasks";
+  assert.deepEqual(MINI.drop(undefined, "search", "bar", 0, { isVisible: noTasks }).order, ["search", "add", "tasks", "sync", "view"]);
+  assert.deepEqual(MINI.drop(undefined, "add", "bar", 2, { isVisible: noTasks }).order, ["tasks", "search", "add", "sync", "view"],
+    "tasks stays first while add moves round it");
 });

@@ -141,7 +141,7 @@ A stored doc holds to these rules, and `document` refuses anything else:
 ### The listed state
 
 A work folder's file past the keep limit (`server_options.vault_keep_bytes`,
-Settings → Server → Work folders, 64 MB unless an admin changed it) is listed without its
+Settings → Server → Files & scans, 64 MB unless an admin changed it) is listed without its
 bytes: the vault's file class hashes nothing and serves nothing, and the
 page's document is
 
@@ -551,21 +551,22 @@ page-text cache lives in memory, so a restart reads the new text. Tests:
 ### Recognized text
 
 A layer that misreads its words ("Rksum4") and a scan with no layer at all
-need the words read from the picture. The Document menu's **Recognize text
-in this PDF** starts a run ([tasks.md](tasks.md#the-kinds)). The `ocr` job
+need the words read from the picture. The Document menu's **Run OCR on
+this PDF** starts a run (the app calls the feature OCR wherever people read it) ([tasks.md](tasks.md#the-kinds)). The `ocr` job
 reads the words of a stored PDF's scanned pages with Tesseract on the
 server. Where the server has no engine of its own, the `ocr-tab` job takes
 them from the window that asked, which reads the pages with tesseract.js.
 Either keeps them in the workspace's data.db. From then on every reader of
 the file reads those words on the pages they apply to. The PDF file does
 not change. A scan uploaded with no text at all is recognized by itself,
-and **Forget the recognized text…** goes back to the file's own text. The
+and **Forget the OCR text…** goes back to the file's own text. The
 engine and the thresholds were measured in
 [research/ocr.md](../research/ocr.md#stage-2-what-real-ocr-adds).
 
 Code: `gamma/ocr_engine.py` (the engine, where a run goes),
-`gamma/pdf_ocr.py` (the store, the view the readers take, both runs, the
-forget), `gamma/ocr_auto.py` (the automatic runs), `routers/ocr.py` (the
+`gamma/pdf_ocr.py` (the store, the view the readers take),
+`gamma/ocr_run.py` (both runs, the page rules, the plan, the forget),
+`gamma/ocr_auto.py` (the automatic runs), `routers/ocr.py` (the
 jobs' starts, the window's routes and the reads,
 [api.md](api.md#text-recognition-routersocrpy-gammapdf_ocrpy)), `pdf_text`
 (the readers) and `pdf_scan.is_picture_page`. The viewer's side, the window's
@@ -619,7 +620,7 @@ count) and is at least 70% covered by images. Known miss: an OCR layer
 drawn visibly under its picture counts as shown text, so that page is
 neither kind and keeps its text.
 
-**The page rules** (`pdf_ocr._page_rule`). A page is drawn grey, without
+**The page rules** (`ocr_run._page_rule`). A page is drawn grey, without
 its annotations, at 300 dpi, or less past an A4 page's pixels or a side of
 10,000 pixels (`ocr_engine.render_zoom`).
 
@@ -627,7 +628,7 @@ its annotations, at 300 dpi, or less past an A4 page's pixels or a side of
   of the layer's words (`KEEP_SHARED`) and the recognition read at least
   half as many words (`MIN_WORDS_READ`). Otherwise the page keeps its
   layer. Words are compared as the study scored them
-  (`pdf_ocr.shared_words`): NFKC, quotes and dashes folded, punctuation at
+  (`ocr_run.shared_words`): NFKC, quotes and dashes folded, punctuation at
   a word's ends dropped, case kept, each word counted as often as it
   comes.
 - A picture page, or a scan page whose layer has no word, takes its
@@ -639,7 +640,7 @@ its annotations, at 300 dpi, or less past an A4 page's pixels or a side of
   text.
 - A page with no result stores nothing, and the next run reads it again.
 
-**The run** (`pdf_ocr.run`, the job's body):
+**The run** (`ocr_run.run`, the job's body):
 
 1. A file that an earlier run left `pending` (cut short, or failed in its
    finishing steps) is finished first.
@@ -682,7 +683,7 @@ step 1 fails the run before it reads anything, the earlier run's text
 staying live and pending. The result's counts are in
 [tasks.md](tasks.md#the-kinds).
 
-**The run in a window** (`pdf_ocr.window_run`, the `ocr-tab` job's body).
+**The run in a window** (`ocr_run.window_run`, the `ocr-tab` job's body).
 Where the capability is `window`, the window that asks reads the pages
 and the server only judges and keeps their words, so the page rules, the
 store and the finishing steps are the server run's. The window's side is
@@ -715,7 +716,7 @@ Only that idle end sets `progress.idle`. A stop by the job's owner (`POST
 /api/jobs/{id}/cancel`: a person's Stop, or the window's own when it
 fails on its side) ends the job at its next report, within 2 s, cancelled
 without `idle`, its staged pages kept; the window's pages after it get 409
-"This PDF's recognition stopped.".
+"This PDF's OCR stopped.".
 
 A reload of the window gives it a new id. A start from it while the same
 account's run goes moves the run there (`window_take`), even before the
@@ -735,7 +736,7 @@ server and finished in a window reads both.
 **Automatic runs** (`gamma/ocr_auto.py`). A PDF uploaded whose pages are
 all pictures, with no text to select or search, is recognized by itself,
 on a server whose capability is `server` and whose switch is on
-(the server option `ocr_auto`, Settings → Server → Text recognition, on
+(the server option `ocr_auto`, Settings → Maintenance › OCR, on
 by default). The routes that make a library page of a
 person's upload call `consider`: `POST /api/blocks/by-doc` when it made
 the page, `/api/clip` for a new page, `POST /api/pages/by-file` for a new
@@ -771,14 +772,15 @@ its workspace stopped (the hook is told `refused`): the marker stays
 queued. The delete still holds the workspace while the hook runs, so
 `next()` passes the file over. A delete that goes ahead takes the marker
 with data.db, and one that is called off leaves the file to the next
-sweep. The jobs' sweep, at startup and every 10 minutes, starts the files
-a restart left queued (`resume`); an admin turning the switch on does
+sweep. The round of the jobs' sweep (`app.sweep_jobs`), at startup and
+every 10 minutes, starts the files a restart left queued (`resume`); an
+admin turning the switch on does
 too. An automatic run's writes go under the uploader, else the
 workspace's personal owner, and one that recognized pages clears the
 page's failed metadata lookup (`meta_error`), so the next open looks the
 paper up with its new text.
 
-**Forgetting it** (`pdf_ocr.forget_recognized`, the `ocr-drop` job). It
+**Forgetting it** (`ocr_run.forget_recognized`, the `ocr-drop` job). It
 needs no engine, so the apps and an older Mac forget too. Under the
 file's turn:
 
@@ -794,7 +796,7 @@ file's turn:
 
 Then the open tabs are told. A new run reads every scanned page afresh.
 
-**Telling open tabs** (`pdf_ocr.announce`). Every apply that found pages
+**Telling open tabs** (`ocr_run.announce`). Every apply that found pages
 staged, from either run, and every forget sends `{t: "ocr", doc_id,
 stamp}` once its steps are through, failed or not
 ([collab.md](collab.md)). It goes to the rooms of the pages showing the
@@ -852,7 +854,7 @@ words are read 32 pages at a time.
   reads both files that way for a highlight measured on a file whose text
   was not recognized.
 
-**Settings** (Server → Text recognition, [settings.md](settings.md);
+**Settings** (Maintenance › OCR, [settings.md](settings.md);
 [debugging.md](debugging.md#text-recognition)). Three server options
 (`gamma/server_options.py`): `ocr` turns recognition on or off
 (`server_options.ocr_enabled`: `GAMMA_OCR` overrides it, and unset that,

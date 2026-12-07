@@ -61,11 +61,9 @@ from .logbuf import log
 
 COOKIE = "gamma_standby"  # a sign-in here; the app's own ``session`` cookie is left as it is
 LABEL = "newer-library"   # the label in a saved copy's manifest
-# The app's baseline headers (auth._apply_security_headers), which its
-# middleware adds and the standby has none of.
-HEADERS = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
-           "X-Frame-Options": "SAMEORIGIN", "Referrer-Policy": "no-referrer",
-           "Content-Security-Policy": "frame-ancestors 'self'"}
+# The app's baseline headers, which its middleware adds and the standby has
+# none of, and no caching.
+HEADERS = {"Cache-Control": "no-store", **auth.SECURITY_HEADERS}
 
 
 # --- reading the newer files ----------------------------------------------------------
@@ -152,9 +150,24 @@ def workspaces_of(account: dict) -> list[dict]:
         if ws in on_disk and (root / "pages.db").is_file():
             found.append({"id": ws, "name": name or "Workspace", "personal": kind == "personal",
                           "owner": owners.get(ws, ""),
-                          "size": sum(f.stat().st_size for f in root.rglob("*") if f.is_file())})
+                          "size": _size(root)})
     shared = sorted((w for w in found if not w["personal"]), key=lambda w: w["name"].lower())
     return [w for w in found if w["personal"]] + shared
+
+
+def _size(root: Path) -> int:
+    """The bytes under a workspace's directory. A copy being made opens and
+    closes its pages.db meanwhile, and SQLite deletes pages.db-wal on the
+    close, which may be after the listing named it: a file gone by its
+    turn counts as nothing."""
+    total = 0
+    for f in root.rglob("*"):
+        try:
+            if f.is_file():
+                total += f.stat().st_size
+        except FileNotFoundError:
+            continue
+    return total
 
 
 # --- an admin's copy -----------------------------------------------------------------------

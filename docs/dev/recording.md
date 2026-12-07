@@ -67,8 +67,10 @@ tests `backend/tests/test_recordings.py`, `frontend/tests/replay.test.mjs`,
   background job that writes the spoken words under the recording, one
   note per stretch of speech, each stamped with its moment: a transcript
   is searchable, exportable, shaded and tappable during playback, and
-  readable by the AI like any note. It uses the OpenAI-protocol connection
-  dictation uses, and asks for `whisper-1`'s timestamps.
+  readable by the AI like any note. It uses the Speech to text connection
+  (Settings → AI → Models › What each task uses, an OpenAI-protocol key,
+  the one the chat's dictation uses; the switch's line leads there, and
+  says so while none transcribes), and asks for `whisper-1`'s timestamps.
 - Constraints: the microphone needs a secure context (HTTPS, localhost,
   or the desktop app), so a server reached over plain HTTP on a LAN cannot
   record and the status pill says so; iPad Safari suspends capture when
@@ -221,6 +223,15 @@ What a user sees of the group and sheet replays is unchanged.
   else a second per chunk).
   `configure` takes App's `setStatus`, `insertBlock`, the lead-in and
   `onDone` (the automatic transcription).
+  - The block's `recording` property is never a suggestion
+    (`ops.UNTRACKED_PROPS`, [ai.md](ai.md#reviewing-changes)), and a set of
+    it alone passes on a page set to Reading, so a recording under way
+    keeps saving when Reading is set from another tab. The block itself is
+    a suggestion in Reviewing, kept current with its segments.
+  - On a page set to Reading, App's `insertRecordingBlock` inserts nothing
+    (a new recording or a bookmark), and setting a page to Reading while a
+    recording runs on it is refused: "A recording is running on this page:
+    stop it first, then set the page to Reading." ([ai.md](ai.md#reading-a-page)).
 - `RecordingPill.jsx`, `RecordingCard.jsx` (the row's card; reads the
   store for the live state, `useOwnReplay` for the playing one, and
   `RecordingContext` for `play` and `transcribe`), `PlayerBar.jsx` (the

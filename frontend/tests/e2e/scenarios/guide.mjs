@@ -1,29 +1,52 @@
-// The first-run guide (docs/dev/onboarding.md): the account menu starts a tour, every
-// registered anchor for the home view is in the DOM, the demo step adds a
-// paper by itself (click Add, type the link, Enter — against an uploaded PDF
-// so no network is needed), the user's highlight checks the next step off,
-// finishing records "done", the account menu restarts it, and Esc leaves a
-// replay with its temporary selection cleared.
+// The first-run guide (docs/dev/onboarding.md): Help starts the tour (its
+// Start here, from the account menu or F1), every registered anchor for the
+// home view is in the DOM, the demo step adds a paper by itself (click Add,
+// type the link, Enter — against an uploaded PDF so no network is needed),
+// the user's highlight checks the next step off, finishing records "done"
+// and its card leads to Help, Help restarts it, and Esc leaves a replay with
+// its temporary selection cleared.
 import { ANCHORS, anchorsForView } from "../../../src/guide/anchors.js";
 import { TOURS } from "../../../src/guide/tours/index.js";
 import { selectPdfText, waitForPdf } from "./pdf.mjs";
 import { ABSTRACT_PASSAGE } from "../../../src/guide/previewHighlight.js";
 import { readFileSync } from "node:fs";
-import { Account, keyLabel, live } from "../harness.mjs";
+import { Account, fakeAiModels, keyLabel } from "../harness.mjs";
 
 // The welcome deck's slides (tours/firstRun.js).
 const SLIDES = TOURS["first-run"].steps[0].slides.length;
 
+// The tour's paper: an abstract to highlight and a formula to box.
+const attentionPdf = (makePdf) => makePdf([[
+  "Attention is all you need, said the transformer.",
+  "We propose a new simple network architecture,",
+  "the Transformer, based solely on attention",
+  "mechanisms, dispensing with recurrence",
+  "and convolutions entirely.",
+], ["Scaled dot-product attention", "Attention(Q, K, V) = softmax(QK / d) V"]]);
+
+// The first tour from Help: the account menu's
+// Help, or F1; Start here while the tour is not done, the foot's "Your
+// first paper" once it is; then the topic's Take the tour, which closes Help.
+async function startFromHelp(page, { menu = false } = {}) {
+  const help = page.getByRole("dialog", { name: "Help", exact: true });
+  if (!(await help.count())) {
+    if (menu) {
+      await page.click('[data-guide="header.account"]');
+      await page.getByRole("menuitem", { name: /^Help\b/ }).click();
+    } else await page.keyboard.press("F1");
+  }
+  await help.waitFor();
+  const start = help.locator(".helpStart .helpRow");
+  if (await start.count()) await start.first().click();
+  else await help.locator(".helpFootLink", { hasText: "Your first paper" }).click();
+  await help.locator('.helpTopic[data-topic="getting-started"] button.uiBtn.primary', { hasText: "Take the tour" }).click();
+  await help.waitFor({ state: "detached" });
+}
+
 export async function guideScenarios(env) {
   const { server, browser, alice, step, until, assert, assertEq, assertNoProblems, openPage, makePdf, flags } = env;
-  await step("guide: first-run tour — demo adds a paper, the user highlights, menu restarts", async () => {
-    const pdf = process.env.GAMMA_GUIDE_PDF ? readFileSync(process.env.GAMMA_GUIDE_PDF) : makePdf([[
-      "Attention is all you need, said the transformer.",
-      "We propose a new simple network architecture,",
-      "the Transformer, based solely on attention",
-      "mechanisms, dispensing with recurrence",
-      "and convolutions entirely.",
-    ], ["Scaled dot-product attention", "Attention(Q, K, V) = softmax(QK / d) V"]]);
+  await step("guide: first-run tour from Help — demo adds a paper, the user highlights, the finish card opens Help, Help restarts it", async () => {
+    const pdf = process.env.GAMMA_GUIDE_PDF ? readFileSync(process.env.GAMMA_GUIDE_PDF) : attentionPdf(makePdf);
     const up = await alice.upload("/api/uploads", pdf, "attention.pdf", "application/pdf");
     const ctx = await alice.context(browser);
     await ctx.addInitScript((url) => localStorage.setItem("gamma-guide-vars", JSON.stringify({ demoUrl: url })), `/api/uploads/${up.doc_id}.pdf`);
@@ -35,9 +58,7 @@ export async function guideScenarios(env) {
       }
       // Started by name, a run opens on its first step: the welcome deck is
       // the tour's offer, never a step of the run.
-      await page.click('[data-guide="header.account"]');
-      await page.click('[data-guide="account.tour"]');
-      await page.click('[data-tour="first-run"]');
+      await startFromHelp(page, { menu: true });
       // The demo: Add opens, the link is typed, Enter opens the paper.
       await page.waitForSelector('[data-guide-overlay="add-demo"][data-guide-busy]');
       assertEq(await page.locator(".guideCard .guideCount").textContent(), "Step 1 of 5", "the run opens on its first step");
@@ -135,17 +156,22 @@ export async function guideScenarios(env) {
       assertEq(made.length, 4, `the paper, the highlights, the note and the label: ${made.join(" | ")}`);
       assert(made[1].includes("2 highlights"), `both highlights are counted: ${made[1]}`);
       if (flags.keep) await page.screenshot({ path: `${server.dir}/finish.png` });
-      await page.locator('.guideNext [data-finish="tours"]').click();
-      await page.waitForSelector('.userPopover [data-tour="ai-chat"]');
+      // Two tiles: Ask the paper (no AI here: it connects one first) and Open Help.
+      assertEq((await page.locator('.guideNext [data-finish="ai"] small').textContent()).trim(), "Connect an AI provider", "with no AI, Ask the paper connects one");
+      assertEq((await page.locator('.guideNext [data-finish="help"] b').textContent()).trim(), "Open Help");
+      assert((await page.locator(".guideCardFinish .guideFootnote").textContent()).includes("in Help, in the account menu"), "the footnote names Help");
+      await page.locator('.guideNext [data-finish="help"]').click();
+      const help = page.getByRole("dialog", { name: "Help", exact: true });
+      await help.waitFor();
+      assertEq(await help.locator(".helpTopic").count(), 0, "Help opens on its home");
+      await help.locator(".helpFootLink", { hasText: "Your first paper" }).waitFor();
+      assertEq(await help.locator(".helpStart").count(), 0, "the tour done, Start here moved to the foot");
       assertEq(await page.locator(".guideCard").count(), 0, "a tile closes the finish card");
       assertEq(await page.evaluate(() => JSON.parse(localStorage.getItem("gamma-guide:alice:first-run")).state), "done", "closing it keeps done");
       await page.goto(`${server.base}/?ws=${alice.ws}&block=${paperId}`);
       await page.waitForSelector('[data-guide="pdf.textLayer"] span:visible');
-      // Manual re-entry through the Tours submenu.
-      await page.click('[data-guide="header.account"]');
-      await page.click('[data-guide="account.tour"]');
-      await page.click('[data-tour="first-run"]');
-      await until(async () => await page.locator(".userPopover").count() === 0);
+      // Manual re-entry through Help (F1, then the foot's Your first paper).
+      await startFromHelp(page);
       // Replaying with the same PDF already open must still complete.
       await page.waitForSelector('[data-guide-overlay="highlight"][data-guide-busy] .guideCursor.dragging', { timeout: 30000 });
       assertEq(new URL(page.url()).searchParams.get("block"), paperId, "replay reuses the open paper");
@@ -169,9 +195,7 @@ export async function guideScenarios(env) {
         if (request.url().includes("/api/resolve") || (request.method() === "POST" && /\/api\/(pages(?:\?|$)|blocks\/by-doc\/)/.test(request.url()))) unexpected.push(request.url());
       };
       page.on("request", track);
-      await page.click('[data-guide="header.account"]');
-      await page.click('[data-guide="account.tour"]');
-      await page.click('[data-tour="first-run"]');
+      await startFromHelp(page);
       await page.waitForSelector('[data-guide-overlay="highlight"][data-guide-busy] .guideCursor.dragging', { timeout: 30000 });
       await page.locator(".guideCard .guideLink", { hasText: "Skip this demo" }).click();
       await page.waitForSelector('[data-guide-overlay="highlight"]:not([data-guide-busy]) .guideCard');
@@ -181,9 +205,7 @@ export async function guideScenarios(env) {
       await page.waitForSelector('[data-guide="pdf.textLayer"] span:visible');
       page.off("request", track);
       await page.keyboard.press("Escape");
-      await page.click('[data-guide="header.account"]');
-      await page.click('[data-guide="account.tour"]');
-      await page.click('[data-tour="first-run"]');
+      await startFromHelp(page);
       await page.waitForSelector('[data-guide="add.urlInput"]:focus');
       await page.keyboard.press("Escape");
       await until(async () => await page.locator(".guideCard").count() === 0);
@@ -202,25 +224,26 @@ export async function guideScenarios(env) {
       assertEq(await page.locator(".guideCard .guideTitle").textContent(), "Welcome to Gamma");
       // What Gamma does, one slide at a time, adding a paper first; the first
       // slide carries the tour.
-      assertEq(await page.locator(".welcomeStage .guideMedia svg").count(), 1, "one drawing at a time");
+      assertEq(await page.locator(".welcomeStage .clip svg").count(), 1, "one drawing at a time");
       assertEq(await page.locator(".welcomeSlide").getAttribute("data-slide"), "paper-fetch");
       assertEq(await page.locator(".welcomeCount").textContent(), `1 / ${SLIDES}`);
       assertEq(await page.locator(".welcomeTour").textContent(), "Take the 2-minute tour");
-      // The arrow keys and ‹ › turn the slides; what is set up elsewhere
-      // carries its setup guide's way in, and the last holds the Welcome page.
+      // The arrow keys and ‹ › turn the slides; no slide carries a setup
+      // guide (those are in Help), and the last holds the Welcome page and Help.
       await page.keyboard.press("ArrowRight");
       assertEq(await page.locator(".welcomeCount").textContent(), `2 / ${SLIDES}`, "→ turns a slide");
-      assertEq(await page.locator(".welcomeStage .guideMedia svg").count(), 1, "the next slide's drawing in its place");
+      assertEq(await page.locator(".welcomeStage .clip svg").count(), 1, "the next slide's drawing in its place");
       await page.getByRole("button", { name: "Previous slide", exact: true }).click();
       assertEq(await page.locator(".welcomeCount").textContent(), `1 / ${SLIDES}`, "‹ turns back");
-      const setups = [];
+      const slides = [await page.locator(".welcomeSlide").getAttribute("data-slide")];
       for (let i = 1; i < SLIDES; i++) {
         await page.getByRole("button", { name: "Next slide", exact: true }).click();
-        const setup = page.locator(".welcomeSetup");
-        if (await setup.count()) setups.push(await setup.getAttribute("data-setup"));
+        slides.push(await page.locator(".welcomeSlide").getAttribute("data-slide"));
       }
-      assertEq(setups.join(), "zotero-link,notability,assistants", "Zotero, Notability and the assistants");
+      assertEq(slides.join(), "paper-fetch,highlight-note,chat-figure,ink-pen,agent-chat", "five slides: add, highlight, ask, write, agents");
       assertEq(await page.locator(".welcomeWayIn").textContent(), "Open the Welcome page");
+      assertEq(await page.locator(".welcomeHelp").textContent(), "Browse Help", "and Help beside it");
+      assertEq(await page.locator(".welcomeSlide .guideFootnote").textContent(), "Everything else is in Help, in the account menu");
       assertEq(await page.getByRole("button", { name: "Next slide", exact: true }).isDisabled(), true, "the last slide ends the deck");
       await page.getByRole("button", { name: "Dismiss guide", exact: true }).click();
       await until(async () => await page.locator(".guideCard").count() === 0);
@@ -248,6 +271,59 @@ export async function guideScenarios(env) {
       const { block } = await arrival.api(`/api/blocks/${new URL(page.url()).searchParams.get("block")}/subtree`);
       assertEq(block.properties?.seeded, "welcome", "the seeded Welcome page");
       assertEq(await page.evaluate(() => JSON.parse(localStorage.getItem("gamma-guide:arrival:first-run")).state), "done", "it answers the offer");
+      assertNoProblems(page);
+    } finally { await ctx.close(); }
+  });
+
+  await step("guide: the welcome deck's Browse Help opens Help on its home and answers the offer", async () => {
+    await server.manage("create-user", "browser", "browser-pw");
+    const reader = await new Account(server, "browser", "browser-pw").login();
+    const ctx = await reader.context(browser, { suggestTours: true });
+    const page = await openPage(ctx, `${server.base}/?ws=${reader.ws}`);
+    try {
+      await page.waitForSelector('[data-guide-offer="first-run"] .guideCard.welcomeDeck', { timeout: 15000 });
+      for (let i = 1; i < SLIDES; i++) await page.keyboard.press("ArrowRight");
+      await page.getByRole("button", { name: "Browse Help", exact: true }).click();
+      const help = page.getByRole("dialog", { name: "Help", exact: true });
+      await help.waitFor();
+      await until(async () => await page.locator('[data-guide-offer="first-run"]').count() === 0, { what: "the welcome deck closed" });
+      await help.locator(".helpGroup").first().waitFor();
+      assertEq(await help.locator(".helpTopic").count(), 0, "Help on its home");
+      assertEq(await page.evaluate(() => JSON.parse(localStorage.getItem("gamma-guide:browser:first-run")).state), "done", "it answers the offer");
+      assert(!new URL(page.url()).searchParams.has("block"), "no page opened");
+      assertNoProblems(page);
+    } finally { await ctx.close(); }
+  });
+
+  // With AI connected, the finish card's Ask the paper opens Help on the AI
+  // chat topic. The tour starts from the empty library's "Take the 2-minute
+  // tour" and is walked by its Next buttons, the demos doing the rest.
+  await step("guide: started from the empty library, the first tour's finish card asks the paper in Help when AI is connected", async () => {
+    await server.manage("create-user", "asker", "asker-pw");
+    const asker = await new Account(server, "asker", "asker-pw").login();
+    const up = await asker.upload("/api/uploads", attentionPdf(makePdf), "attention.pdf", "application/pdf");
+    const ctx = await asker.context(browser);
+    await ctx.addInitScript((url) => {
+      localStorage.setItem("gamma-guide-vars", JSON.stringify({ demoUrl: url }));
+      localStorage.setItem("gamma-ai-login-check", "off");
+    }, `/api/uploads/${up.doc_id}.pdf`);
+    await fakeAiModels(ctx);
+    const page = await openPage(ctx, `${server.base}/?ws=${asker.ws}`);
+    try {
+      await page.locator('[data-guide="home.empty"]').getByRole("button", { name: /Take the 2-minute tour/ }).click();
+      await page.waitForSelector('[data-guide-overlay="add-demo"] .guideCard');
+      for (const id of ["highlight", "area"]) {
+        await page.waitForSelector(`[data-guide-overlay="${id}"]:not([data-guide-busy]) .guideCard`, { timeout: 30000 });
+        await page.locator(".guideCard .uiBtn.primary", { hasText: "Next" }).click();
+      }
+      await page.waitForSelector('[data-guide-overlay="home"] .guideCard', { timeout: 30000 });
+      await page.click('[data-guide="header.home"]');
+      await page.waitForSelector('[data-guide-finish="first-run"] .guideCardFinish');
+      assertEq((await page.locator('.guideNext [data-finish="ai"] small').textContent()).trim(), "How the AI chat reads it", "with AI, Ask the paper explains the chat");
+      await page.locator('.guideNext [data-finish="ai"]').click();
+      await page.getByRole("dialog", { name: "Help", exact: true }).locator('.helpTopic[data-topic="ai-chat"]').waitFor();
+      assertEq(await page.locator(".guideCard").count(), 0, "the tile closed the finish card");
+      assertEq(await page.evaluate(() => JSON.parse(localStorage.getItem("gamma-guide:asker:first-run")).state), "done");
       assertNoProblems(page);
     } finally { await ctx.close(); }
   });

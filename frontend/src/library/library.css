@@ -316,11 +316,12 @@
   font-size: var(--fs-xs);
   color: var(--text-muted);
 }
+/* A crumb is a button: the control reset gives it the trail's size, scaled
+   once (font-size: inherit here was zoomed a second time). */
 .pageCrumbs .crumbBtn {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  font-size: inherit;
   color: inherit;
 }
 .pageCrumbs .crumbBtn:is(:hover, .dragOver) { color: var(--accent); }
@@ -599,6 +600,7 @@
 .fileRowFormat { flex: 0 0 80px; }
 .fileRowSize { flex: 0 0 72px; text-align: right; }
 .fileRowComments { flex: 0 0 72px; text-align: right; }
+/* ui-allow inherit-size: the head's cells are spans, not zoomed controls */
 .fileListHead :is(.fileRowKind, .fileRowDate, .fileRowFormat, .fileRowSize, .fileRowComments) { font-size: inherit; color: inherit; }
 .fileListHead .fileRowMenuSlot { height: 0; }
 .fileListHeadName { flex: 1; min-width: 0; padding-left: 30px; }

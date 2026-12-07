@@ -104,6 +104,13 @@ the shared cases in `tests/shared/paper.json`, and e2e
   drawn over all of them as vectors.
 - On the iPad a page with sheets opens in the notebook view, and a
   toolbar button shows its notes alone.
+- **As a suggestion** ([ai.md](ai.md#reviewing-changes)). In Reviewing, a
+  new sheet with what is drawn, typed and placed on it while it is still
+  its author's own suggestion is one suggestion: its buttons are on the
+  sheet's row and on a frame around the whole sheet, and its drawings get
+  no frame of their own inside it. Reject of a sheet someone else drew on
+  since keeps their strokes, and the drawing and the sheet above it stay;
+  a Redo puts back what went and merges the strokes back in.
 
 ## Model
 

@@ -163,10 +163,12 @@ ported; `PageView` is its `WebShell.swift`.
   WebViews see none, `env(safe-area-inset-*)` is zero in every page, and
   the pages pad for nothing. With the keyboard up the frame ends above
   it (`adjustResize`), so the page resizes rather than pans, which the
-  pen's places rely on. Bottom to top the frame holds the pen layer (the
-  page's WebView with the live line over it), the launcher's WebView
-  while it is up, and the bar's WebView, a 44 dp strip at the top
-  (`bar.html`'s touch row) that is see-through around its row.
+  pen's places rely on. The page keeps its layout through that
+  ([ipad.md](ipad.md#layout-by-orientation)): the viewport a docked
+  keyboard leaves is no tablet turned. Bottom to top the frame holds the
+  pen layer (the page's WebView with the live line over it), the
+  launcher's WebView while it is up, and the bar's WebView, a 44 dp strip
+  at the top (`bar.html`'s touch row) that is see-through around its row.
 - **The bar's placing.** The page and the launcher start under the
   strip, or at the frame's top while the bar is away. The bar hides with
   its chevron, Ctrl+Shift+B or the web app's View → *Server bar*, all
@@ -1196,7 +1198,8 @@ touches the app.
   `host.js` as shipped over a stand-in `gammaAndroidHost` port carrying
   JSON strings both ways, in a tablet-sized touch context: the host
   declared and spoken to through `post`, the theme, the layout by
-  orientation, no install offer; a stylus stroke claimed and committed
+  orientation and kept through a docked keyboard, no install offer; a
+  stylus stroke claimed and committed
   from the host's samples with their tilt, a cancelled one saving
   nothing, the pen's two buttons switching tools with their ticks; a
   declined claim committed by the page; a hold snapping a still line; the
@@ -1262,12 +1265,13 @@ dispatched from `main` (the `release` skill):
   once a release carries one ([sites/README.md](../../sites/README.md)).
 - **Google Play.** The bundle is the `store-android` artifact, kept 30
   days. The `play` job ([github_actions.md "The store jobs"](github_actions.md#the-store-jobs))
-  sends it to Google Play's internal track, for a release from `main`
-  that is not a pre-release and was signed, once the service account's
-  secret exists; a refusal is a warning, never a failed release. While
-  `PLAY_RELEASE_STATUS` is `draft`, what it sends waits on the track as a
+  sends it to Google Play's internal track and the closed test's track
+  (`alpha`, both in `PLAY_TRACK`), for a release from `main` that is not
+  a pre-release and was signed, once the service account's secret exists;
+  a refusal is a warning, never a failed release. While
+  `PLAY_RELEASE_STATUS` is `draft`, what it sends waits on the tracks as a
   draft release until someone rolls it out by hand in the Play Console.
-  Promotion to the closed and production tracks is done by hand there too
+  Promotion to production is done by hand there too
   ([below](#publishing-on-google-play)).
 - **Pull requests** touching the app run `android.yml`: the JVM tests, an
   unsigned 64-bit ARM release build checked for 16 KB alignment, and the
@@ -1303,9 +1307,10 @@ wins over the labels here.
   Someone opted into the internal test does not count for the closed one
   until they leave the internal test
   ([testing tracks](https://support.google.com/googleplay/android-developer/answer/9845334)).
-  So CI feeds the internal track, a release is promoted to the closed
-  track by hand for testers kept off the internal list, and the
-  application for production comes after the 14 days. The first
+  So the closed test's testers are kept off the internal list, CI sends
+  each release to both tracks in one edit (the closed track's copy
+  reaching its testers after Google's review), and the application for
+  production comes after the 14 days. The first
   production release cannot be staged: it goes to every country chosen
   at once ([staged rollouts](https://support.google.com/googleplay/android-developer/answer/6346149)).
 - **Play App Signing: the release key.** A new app is enrolled by
@@ -1495,6 +1500,13 @@ Checked on an emulator (an Android 16 tablet image, WebView 133):
   its own dot. A finger's swipe scrolls the page and claims nothing.
 - `save`, `saveData` and `saveDone` write `Download/Gamma/<name>` through
   MediaStore and show the banner.
+- The soft keyboard (Gboard, docked): the frame ends above it and the
+  page resizes, from 1280 × 700 to 1280 × 364 CSS px in landscape and from
+  800 × 1180 to 800 × 844 upright, keeping its layout. A note beside a
+  PDF, a note on a page of notes and the search field keep the keyboard
+  and take the typing. Before the fix for #189, the landscape page swapped
+  to the compact shell, the note beside the PDF lost the focus, and the
+  keyboard closed within about 120 ms of opening.
 - During development: Ctrl+Shift+B and Ctrl+Shift+L; Back closing the
   bar's menu and the launcher; rotation and the system turning dark
   keeping the document; a crashed renderer's WebView replaced with the
@@ -1539,8 +1551,10 @@ hardware (an S Pen tablet, a USI pen, a Wacom EMR device):
    the finger still down; a stylus down with its first button held
    erasing, with no claim and no `pencil`; strokes after a renderer
    crash; a hold answered `cancel` (*Paste here*).
-10. **The soft keyboard.** The frame ends above it and the page resizes
-    (the emulator had a hardware keyboard).
+10. **The soft keyboard on real hardware.** The emulator ran Gboard
+    docked. A maker's own keyboard (Samsung's, Xiaomi's, Huawei's),
+    docked, split and floating, upright and in landscape, keeping the
+    layout and the field the same way.
 11. **Gamma Cloud sign-in:** an Auth Tab where the browser has one, a
     Custom Tab where it has not, the return through
     `gamma-android://cloud-signin` closing the tab, Google's sign-in, a
@@ -1600,7 +1614,7 @@ hardware (an S Pen tablet, a USI pen, a Wacom EMR device):
     selection set from script, so the page's popup is all that finishes
     one. The cost of unbuffered dispatch on such a stroke, which no claim
     follows.
-26. **Text recognition in the window** on This device: a scan of a few
+26. **OCR in the window** on This device: a scan of a few
     pages recognized from the Document menu, the screen staying on past
     the screen timeout while it runs (`keepAwake`) and sleeping again once
     it ends, the app sent to the background and brought back mid-run, and

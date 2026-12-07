@@ -1,0 +1,181 @@
+<svg viewBox="0 0 320 200" xmlns="http://www.w3.org/2000/svg" focusable="false" data-len="11.77" data-beats="1.69 3 4.9 6.9 9.36" aria-label="The eraser takes a stray stroke away; the lasso circles a word and drags it elsewhere">
+  <!-- Erase, then lasso. The markup strip is open (markup/MarkupToolbar.jsx),
+       its first pen armed. The eraser is pressed and turns on; the pointer
+       presses on the page and drags across a stray stroke, which goes whole
+       as the tip touches it (InkLayer erases under a down pointer; the
+       eraser's Whole strokes, prefDefs inkEraserMode "stroke" to start).
+       The lasso is pressed (Freeform to start) and the pointer presses and
+       draws a loop round a
+       written word; at the lift the loop gives way to the selection: the
+       box round the strokes (InkLayer .inkSelRect, the strokes' box
+       selBox grown by 4), its turn handle up and right of selBox's top
+       right corner and its resize handle down and right of its bottom
+       right (markup/TransformHandles.jsx; app.css .inkTransform-rotate,
+       .inkTransform-resize), and the selection menu over it from the
+       strokes' left (InkSelectionMenu, useSelectionMenuAnchor: Color,
+       Width and style, Copy, Convert, More, Delete). A press inside the box
+       (.inkSelectionHit, selBox grown by 4) drags the word to where the
+       stroke was;
+       the menu hides while it moves and comes back at the drop. Each
+       strip button the hand rests on shows its tooltip (InkTooltips: from
+       the button's left edge, 8 below it; a press takes it away). The
+       pointer steps aside onto the page's lower right. Beats:
+       1.69 the eraser, 3 the erase, 4.9 the lasso, 6.9 the loop,
+       9.36 the drag. The accent is the armed tool and what it selects. -->
+
+  <!-- the viewer: the well, the page fit to the width, the tool column with the pen on -->
+  <rect class="m-well" x="12" y="12" width="296" height="176" rx="6" />
+  <path class="m-card" d="M44 188V22a2 2 0 0 1 2-2H294a2 2 0 0 1 2 2V188" />
+  <rect class="m-line" x="58" y="44" width="96" height="6" rx="3" />
+  <rect class="m-line-dim" x="58" y="54" width="60" height="4" rx="2" />
+  <rect class="m-line-dim" x="58" y="66" width="220" height="4" rx="2" />
+  <rect class="m-line-dim" x="58" y="74" width="212" height="4" rx="2" />
+  <rect class="m-line-dim" x="58" y="82" width="220" height="4" rx="2" />
+  <rect class="m-line-dim" x="58" y="90" width="132" height="4" rx="2" />
+  <rect class="m-line-dim" x="58" y="142" width="220" height="4" rx="2" />
+  <rect class="m-line-dim" x="58" y="150" width="204" height="4" rx="2" />
+  <rect class="m-line-dim" x="58" y="158" width="220" height="4" rx="2" />
+  <rect class="m-line-dim" x="58" y="166" width="180" height="4" rx="2" />
+  <rect class="m-line-dim" x="58" y="178" width="220" height="4" rx="2" />
+  <rect class="m-card" x="18" y="60" width="16" height="80" rx="4" />
+  <path class="m-glyph" d="M22.5 68h7M22.5 84h7M26 80.5v7M22.5 100h7M22.5 100l2-2M22.5 100l2 2M29.5 100l-2-2M29.5 100l-2 2M29.4 113.6a1.4 1.4 0 0 0-2-2L22 117l-0.8 2.8 2.8-0.8zM24.2 130V128.8a1.8 1.8 0 0 1 3.6 0V131.6a1.8 1.8 0 0 1-3.6 0zM22.6 132a3.4 3.4 0 0 0 6.8 0M26 135.4V137" />
+  <g>
+    <rect class="m-well" x="19.5" y="109.5" width="13" height="13" rx="3" />
+    <path class="m-glyph-on" d="M29.4 113.6a1.4 1.4 0 0 0-2-2L22 117l-0.8 2.8 2.8-0.8z" />
+  </g>
+
+  <!-- the stray stroke, erased as the eraser touches it -->
+  <g class="m-leave" style="--m-at: 3.22">
+    <path class="m-ink" d="M198 118c4-5 8 3 12-1s6-3 10 1s6 3 10-1s5-3 8 0" />
+  </g>
+
+  <!-- the strip: the pen armed, then the eraser, then the lasso -->
+  <rect class="m-shadow" x="58" y="18" width="204" height="20" rx="5" />
+  <rect class="m-card" x="58" y="16" width="204" height="20" rx="5" />
+  <path class="m-rule" d="M133.5 21V31M186.5 21V31M203.5 21V31M232.5 21V31" />
+  <path class="m-glyph" d="M68 21L64.5 26.5M78 21L74.5 26.5M88 21L84.5 26.5M98 21L94.5 26.5M108.5 21.5L106 20L103.5 24L106 25.5zM118.5 21.5L116 20L113.5 24L116 25.5zM128.5 21.5L126 20L123.5 24L126 25.5zM138.5 27.5l3.5-4.5h3.5l-3.5 4.5zM138.5 29.5h7M150 24.5c0-2.6 8-2.6 8 0s-8 2.6-8 0M152 26.8c0 1.6-1 2.6-2 3.4M162.5 22.5h7M166 22.5v7.5M174 22.5h8v7h-8zM175 28.5l2.5-2.5 2 2 1.5-1.5 1.5 1.5M193 26.5v-4M195 26v-5M197 26.5v-4M193 26.5c-1.6-1.6-3 0-1.6 1.4l2.4 2.6h3.4c1.2 0 1.8-1 1.8-2.4v-2.6M208.5 26h.01M212 26h.01M215.5 26h.01M221 23l6 6M227 23l-6 6M237.5 25h4.5a2.75 2.75 0 0 1 0 5.5h-2M239.5 22.5l-2 2.5 2 2.5M256.5 25h-4.5a2.75 2.75 0 0 0 0 5.5h2M254.5 22.5l2 2.5-2 2.5" />
+  <rect class="m-line" x="63.5" y="29" width="5" height="2" rx="1" />
+  <rect class="m-line" x="73.5" y="29" width="5" height="2" rx="1" />
+  <rect class="m-line" x="83.5" y="29" width="5" height="2" rx="1" />
+  <rect class="m-line" x="93.5" y="29" width="5" height="2" rx="1" />
+  <rect class="m-wash-yellow" x="103.5" y="29" width="5" height="3" rx="1" />
+  <rect class="m-wash-yellow" x="103.5" y="29" width="5" height="3" rx="1" />
+  <rect class="m-wash-green" x="113.5" y="29" width="5" height="3" rx="1" />
+  <rect class="m-wash-green" x="113.5" y="29" width="5" height="3" rx="1" />
+  <rect class="m-wash-purple" x="123.5" y="29" width="5" height="3" rx="1" />
+  <rect class="m-wash-purple" x="123.5" y="29" width="5" height="3" rx="1" />
+  <g class="m-leave" style="--m-at: 1.74">
+    <g>
+      <rect class="m-well" x="61.5" y="18.5" width="9" height="15" rx="3" />
+      <path class="m-glyph-on" d="M68 21L64.5 26.5" />
+      <rect class="m-line" x="63.5" y="29" width="5" height="2" rx="1" />
+    </g>
+  </g>
+  <g class="m-leave" style="--m-at: 4.95">
+    <g class="m-light" style="--m-at: 1.74">
+      <rect class="m-well" x="136.5" y="18.5" width="11" height="15" rx="3" />
+      <path class="m-glyph-on" d="M138.5 27.5l3.5-4.5h3.5l-3.5 4.5zM138.5 29.5h7" />
+    </g>
+  </g>
+  <g class="m-light" style="--m-at: 4.95">
+    <rect class="m-well" x="148.5" y="18.5" width="11" height="15" rx="3" />
+    <path class="m-glyph-on" d="M150 24.5c0-2.6 8-2.6 8 0s-8 2.6-8 0M152 26.8c0 1.6-1 2.6-2 3.4" />
+  </g>
+
+  <!-- the tooltips of the eraser and the lasso, while the hand rests on them -->
+  <g class="m-leave" style="--m-at: 1.74">
+    <g transform="translate(136 41)">
+      <g class="m-light" style="--m-at: 1.19">
+        <rect class="m-shadow" x="0" y="2" width="60" height="18" rx="4" />
+        <rect class="m-card" x="0" y="0" width="60" height="18" rx="4" />
+        <text class="m-label" x="8" y="13">Eraser</text>
+      </g>
+    </g>
+  </g>
+  <g class="m-leave" style="--m-at: 4.95">
+    <g transform="translate(148 41)">
+      <g class="m-light" style="--m-at: 4.4">
+        <rect class="m-shadow" x="0" y="2" width="56" height="18" rx="4" />
+        <rect class="m-card" x="0" y="0" width="56" height="18" rx="4" />
+        <text class="m-label" x="8" y="13">Lasso</text>
+      </g>
+    </g>
+  </g>
+
+  <!-- the lasso's loop, drawn with the hand; it gives way to the box -->
+  <g class="m-leave" style="--m-at: 8.3">
+    <path class="m-link m-draw m-quick" pathLength="1" style="--m-at: 6.3" d="M60 100C82 93 114 94 128 102" />
+    <path class="m-link m-draw m-quick" pathLength="1" style="--m-at: 7.1" d="M128 102C136 113 118 133 100 133" />
+    <path class="m-link m-draw m-quick" pathLength="1" style="--m-at: 7.6" d="M100 133C80 133 54 125 62 103" />
+  </g>
+
+  <!-- the word, its box and handles, carried to where the stroke was -->
+  <g class="m-move" style="--m-at: 9.56; --m-dx: -112; --m-dy: 0">
+    <g transform="translate(112 0)">
+      <path class="m-ink" d="M72 118c2 -7 5 -7 6 0c1 -7 5 -7 6 0c0.8 3 3 3 4.5 -0.5c1.5 -3.5 2.2 -10 -0.3 -10c-2.3 0 -1.8 8 1.4 10.8c2.2 1.8 4.9 -0.2 5.6 -3.2c0.6 -2.3 4.5 -2.7 4.7 0.2c0.2 2.7 -4.1 3.8 -4.8 0.9c-0.3 -1.3 3 -0.9 5 1.8c1.8 2.1 5 -0.5 5.9 -3" />
+      <rect class="m-link m-light" style="--m-at: 8.15" x="66" y="102" width="46" height="24" rx="3" />
+      <g transform="translate(113 101)">
+        <g class="m-pop" style="--m-at: 8.25">
+          <circle class="m-card" cx="0" cy="0" r="5" />
+          <path class="m-glyph" d="M2 -1.2a2.4 2.4 0 1 0 0.4 2M2.2 -2.6v1.6h-1.6" />
+        </g>
+      </g>
+      <g transform="translate(113 127)">
+        <g class="m-pop" style="--m-at: 8.25">
+          <circle class="m-card" cx="0" cy="0" r="5" />
+          <path class="m-glyph" d="M-2 -2l4 4M0.5 2h1.5v-1.5M-0.5 -2h-1.5v1.5" />
+        </g>
+      </g>
+    </g>
+  </g>
+
+  <!-- the selection menu over the box: hidden while the box moves -->
+  <g class="m-leave" style="--m-at: 9.41">
+    <g transform="translate(70 78)">
+      <g class="m-pop" style="--m-at: 8.35">
+      <rect class="m-shadow" x="0" y="2" width="92" height="18" rx="5" />
+      <rect class="m-card" x="0" y="0" width="92" height="18" rx="5" />
+      <path class="m-glyph" d="M6 12a3.5 3.5 0 1 1 3.5 1.5h-1a1 1 0 0 0 0 2M7 7.5h.01M10 6.5h.01M12 8.5h.01M20 6h8M20 9h8M20 12.5h8M34 7h5v6h-5zM36 5h5v6M51 5l1.2 2.8 2.8 1.2-2.8 1.2-1.2 2.8-1.2-2.8-2.8-1.2 2.8-1.2zM61.5 9h.01M65 9h.01M68.5 9h.01M76 6.5h7M78 6.5v-1h3v1M77 6.5l0.6 7h4.8l0.6-7" />
+      </g>
+    </g>
+  </g>
+  <g transform="translate(182 78)">
+    <g class="m-pop" style="--m-at: 10.29">
+      <rect class="m-shadow" x="0" y="2" width="92" height="18" rx="5" />
+      <rect class="m-card" x="0" y="0" width="92" height="18" rx="5" />
+      <path class="m-glyph" d="M6 12a3.5 3.5 0 1 1 3.5 1.5h-1a1 1 0 0 0 0 2M7 7.5h.01M10 6.5h.01M12 8.5h.01M20 6h8M20 9h8M20 12.5h8M34 7h5v6h-5zM36 5h5v6M51 5l1.2 2.8 2.8 1.2-2.8 1.2-1.2 2.8-1.2-2.8-2.8-1.2 2.8-1.2zM61.5 9h.01M65 9h.01M68.5 9h.01M76 6.5h7M78 6.5v-1h3v1M77 6.5l0.6 7h4.8l0.6-7" />
+    </g>
+  </g>
+
+  <!-- the hand: the eraser, across the stroke, the lasso, round the word, the drag, aside -->
+  <circle class="m-ripple m-press" style="--m-at: 1.69" cx="147" cy="21" r="7" />
+  <circle class="m-ripple m-press" style="--m-at: 3" cx="190" cy="124" r="7" />
+  <circle class="m-ripple m-press" style="--m-at: 4.9" cx="159" cy="21" r="7" />
+  <circle class="m-ripple m-press" style="--m-at: 6.2" cx="60" cy="100" r="7" />
+  <circle class="m-ripple m-press" style="--m-at: 9.36" cx="100" cy="106" r="7" />
+  <g class="m-move" style="--m-at: 10.37; --m-dx: -64; --m-dy: -28">
+    <g class="m-move" style="--m-at: 9.56; --m-dx: -112; --m-dy: 0">
+      <g class="m-move" style="--m-at: 8.75; --m-dx: -38; --m-dy: -3">
+        <g class="m-move" style="--m-at: 7.6; --m-dx: 38; --m-dy: 30">
+          <g class="m-move" style="--m-at: 7.1; --m-dx: 28; --m-dy: -31">
+            <g class="m-move" style="--m-at: 6.3; --m-dx: -68; --m-dy: -2">
+              <g class="m-move" style="--m-at: 5.35; --m-dx: 99; --m-dy: -79">
+                <g class="m-move" style="--m-at: 3.7; --m-dx: 85; --m-dy: 91">
+                  <g class="m-move" style="--m-at: 3.1; --m-dx: -54; --m-dy: 12">
+                    <g class="m-move" style="--m-at: 2.19; --m-dx: -43; --m-dy: -103">
+                      <g class="m-move" style="--m-at: 0.3; --m-dx: 3; --m-dy: 193">
+                        <g transform="translate(274.4 132.4) scale(0.8)">
+                          <path class="m-pointer" d="M2 2 L2 20 L7 15.5 L10.5 23 L14 21.5 L10.5 14 L17 14 Z" />
+                        </g>
+                      </g>
+                    </g>
+                  </g>
+                </g>
+              </g>
+            </g>
+          </g>
+        </g>
+      </g>
+    </g>
+  </g>
+</svg>

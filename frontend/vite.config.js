@@ -1,4 +1,6 @@
+import { createReadStream, readFileSync } from "node:fs";
 import fs from "node:fs/promises";
+import { createRequire } from "node:module";
 import path from "node:path";
 import { promisify } from "node:util";
 import zlib from "node:zlib";
@@ -76,8 +78,45 @@ function preloadApp() {
   };
 }
 
+// pdf.js's data files, which it fetches by name from a folder the viewer
+// passes to getDocument (pdf/PdfViewer.jsx): the CMaps (cMapUrl), without
+// which a CID font with no ToUnicode map, a Chinese, Japanese or Korean one
+// above all, fails to load and its text is neither drawn nor selectable
+// (#192), and the standard fonts' data (standardFontDataUrl) for a PDF that
+// names Symbol or ZapfDingbats without embedding it. The installed package's
+// folders, as they are, under assets/pdfjs-<version>/: copied into the build,
+// where the static route caches assets/ for good (an upgrade changes the
+// folder's name), and served from node_modules by the dev server.
+const pdfjsPackage = createRequire(import.meta.url).resolve("pdfjs-dist/package.json");
+const pdfjsRoot = path.dirname(pdfjsPackage);
+const PDFJS_DATA_DIR = `assets/pdfjs-${JSON.parse(readFileSync(pdfjsPackage, "utf8")).version}`;
+const PDFJS_DATA = ["cmaps", "standard_fonts"];
+
+function pdfjsData() {
+  return {
+    name: "gamma-pdfjs-data",
+    configureServer(server) {
+      server.middlewares.use(`/${PDFJS_DATA_DIR}/`, (req, res, next) => {
+        const [folder, name, ...rest] = req.url.split("?")[0].split("/").filter(Boolean);
+        if (!PDFJS_DATA.includes(folder) || !name || rest.length || name.startsWith(".")) return next();
+        const file = path.join(pdfjsRoot, folder, name);
+        fs.stat(file).then((st) => {
+          if (!st.isFile()) return next();
+          res.setHeader("Content-Type", "application/octet-stream");
+          res.setHeader("Content-Length", st.size);
+          createReadStream(file).pipe(res);
+        }, () => next());
+      });
+    },
+    async writeBundle({ dir }) {
+      await Promise.all(PDFJS_DATA.map((folder) =>
+        fs.cp(path.join(pdfjsRoot, folder), path.join(dir, PDFJS_DATA_DIR, folder), { recursive: true })));
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [react(), precompress(), preloadApp()],
+  plugins: [react(), precompress(), preloadApp(), pdfjsData()],
   server: {
     proxy: {
       // ws: the page's live socket (/api/ws/page/…) rides the same proxy

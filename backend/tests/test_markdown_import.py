@@ -154,16 +154,16 @@ def test_markdown_blocks_endpoint_parses_without_storing(guest):
     assert n == 0
 
 
-def test_markdown_blocks_reads_gamma_s_own_outline_when_told(guest):
-    """Gamma's copy of a subtree is an outline, every ``- `` a block, so a
-    block that was ``x`` and one that was ``- y`` come back as they were; the
-    same text from anywhere else is a list."""
+def test_markdown_blocks_reads_any_text_as_another_app_s(guest):
+    """Notes copied in Gamma carry their own tree (editor/blockClipboard.js),
+    so the helper reads every text as another app's Markdown: a list is a
+    list, each item a block with its marker. An older tab's ``outline`` flag
+    changes nothing."""
     text = "- x\n  - - y\n  - 1. z"
-    r = guest.post("/api/markdown-blocks", json={"text": text, "outline": True})
-    assert r.status_code == 200, r.text
-    assert _shape(r.json()["blocks"]) == [("x", ["- y", "1. z"])]
-    r = guest.post("/api/markdown-blocks", json={"text": text})
-    assert _shape(r.json()["blocks"]) == [("- x", ["- y", "1. z"])]
+    for body in ({"text": text}, {"text": text, "outline": True}):
+        r = guest.post("/api/markdown-blocks", json=body)
+        assert r.status_code == 200, r.text
+        assert _shape(r.json()["blocks"]) == [("- x", ["- y", "1. z"])]
 
 
 def test_markdown_blocks_endpoint_caps_size(guest):

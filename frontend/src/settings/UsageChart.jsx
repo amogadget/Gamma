@@ -1,33 +1,37 @@
-// Settings → AI → Usage's chart: a bar per UTC day (the latest 30) or per
-// month (the latest 12), each stacked by what its calls were billed as, in
-// tokens, calls or estimated cost (pay-per-token calls alone). Arrow keys
-// walk the bars; the detail under the plot spells the selected one out.
+// Settings → AI → Usage's chart: the pane's period as bars (a bar per UTC
+// day for 7 and 30 days, per month for 12 months and All:
+// usageChartData.js chartSpan), each stacked by what its calls were billed
+// as, in the metric the pane's tiles pick (tokens, calls or the estimated
+// cost of the pay-per-token calls). Arrow keys walk the bars; the detail
+// under the plot spells the selected one out. A media block in a card's
+// frame of its own: its axis, legend, detail and footer on S1, its plot
+// ending on E1 (usagePane.css).
 import React from "react";
-import { getLocale, t, tn } from "../shared/i18n/i18n.js";
+import { fmtDate, t, tn } from "../shared/i18n/i18n.js";
 import { billingLabel, fmtCost, fmtTokens } from "../chat/tokenUsage";
-import { MenuSelect } from "../shared/ui/Menus";
-import { Segmented } from "./SettingsKit";
 import { usageChartData } from "./usageChartData.js";
+import { Caption } from "./SettingsPaneKit";
 
 // The axis' figures: tokens and calls compact, dollars to two figures.
 const axisLabel = (metric, value) => (metric === "cost" ? `$${Number(value.toPrecision(2))}` : fmtTokens(value));
 const metricValue = (metric, value) => (metric === "cost" ? fmtCost(value) : metric === "calls" ? String(value) : fmtTokens(value));
 
-export function UsageChart({ daily = [], interval = "daily", onInterval, firstAt, keepDays, onReset, canReset = false }) {
-  const [metric, setMetric] = React.useState("tokens");
+export function UsageChart({ daily = [], period = "month", metric = "tokens", firstAt = "", keepDays }) {
   const [selected, setSelected] = React.useState("");
   const plot = React.useRef(null);
-  const { bars, ceiling } = usageChartData(daily, interval, metric);
+  const { bars, ceiling, interval } = usageChartData(daily, period, metric, firstAt);
+  const monthly = interval === "monthly";
   const current = bars.find((bar) => bar.date === selected) || bars.at(-1);
   // The kinds the bars shown hold, for the legend (one kind needs none).
   const kinds = [...new Set(bars.flatMap((bar) => bar.segments.map((segment) => segment.kind)))];
-  const dateLabel = (date, options) => new Date(`${date.slice(0, 10)}T00:00:00Z`).toLocaleDateString(getLocale(), { timeZone: "UTC", ...options });
-  const label = (date) => dateLabel(date, interval === "monthly" ? { month: "long", year: "numeric" } : { month: "short", day: "numeric", year: "numeric" });
+  const dateLabel = (date, options) => fmtDate(`${date.slice(0, 10)}T00:00:00Z`, { timeZone: "UTC", ...options });
+  const label = (date) => dateLabel(date, monthly ? { month: "long", year: "numeric" } : { month: "short", day: "numeric", year: "numeric" });
   const detail = (bar) => [
     tn("{n} call", "{n} calls", bar.calls),
     t("{tokens} tokens", { tokens: fmtTokens((bar.input || 0) + (bar.output || 0)) }),
     ...(bar.cost ? [t("est. {cost}", { cost: fmtCost(bar.cost) })] : []),
   ].join(" · ");
+  const since = firstAt ? dateLabel(firstAt, { month: "short", day: "numeric", year: "numeric" }) : "";
 
   function move(event, date) {
     const step = { ArrowLeft: -1, ArrowRight: 1, Home: -bars.length, End: bars.length }[event.key];
@@ -40,14 +44,7 @@ export function UsageChart({ daily = [], interval = "daily", onInterval, firstAt
   }
 
   return (
-    <div className="usageChart">
-      <div className="usageChartHead">
-        <MenuSelect label={t("Chart interval")} value={interval} onChange={onInterval}
-          options={[["daily", t("Daily · last 30 days")], ["monthly", t("Monthly · last 12 months")]]} />
-        <Segmented value={metric} onChange={setMetric} options={[
-          ["cost", t("Cost"), null, t("Estimated cost of the pay-per-token calls, at public prices")],
-          ["tokens", t("Tokens")], ["calls", t("Calls")]]} />
-      </div>
+    <div className="usageChart" data-metric={metric}>
       {kinds.length > 1 ? (
         <div className="usageChartLegend">
           {kinds.map((kind) => <span key={kind}><i className="usageChartSwatch" data-kind={kind} aria-hidden="true" />{billingLabel(kind)}</span>)}
@@ -71,7 +68,7 @@ export function UsageChart({ daily = [], interval = "daily", onInterval, firstAt
               </button>
             ))}
           </div>
-          <div className="usageChartDates" aria-hidden="true">{[0, Math.floor((bars.length - 1) / 2), bars.length - 1].map((index, key) => <span key={key}>{dateLabel(bars[index].date, interval === "monthly" ? { month: "short", year: "2-digit" } : { month: "short", day: "numeric" })}</span>)}</div>
+          <div className="usageChartDates" aria-hidden="true">{[0, Math.floor((bars.length - 1) / 2), bars.length - 1].map((index, key) => <span key={key}>{dateLabel(bars[index].date, monthly ? { month: "short", year: "2-digit" } : { month: "short", day: "numeric" })}</span>)}</div>
         </div>
         <div className="usageChartDetail" aria-live="polite" aria-atomic="true">
           <strong>{label(current.date)}</strong>
@@ -85,12 +82,12 @@ export function UsageChart({ daily = [], interval = "daily", onInterval, firstAt
             </span>
           ) : null}
         </div>
-      </> : <p className="setNotice">{t("No AI calls recorded yet — counts appear once a provider reports them.")}</p>}
-      <div className="usageChartFooter" title={t("Prompt tokens in, reply tokens out, as each provider reported them. Rows older than {keep_days} days are dropped.", { keep_days: keepDays })}>
-        <span>{firstAt
-          ? t("Daily totals in UTC · since {date}", { date: dateLabel(firstAt, { month: "short", day: "numeric", year: "numeric" }) })
-          : t("Daily totals in UTC")}</span>
-        {onReset ? <button className="uiBtn sm danger" disabled={!canReset} onClick={onReset}>{t("Reset")}</button> : null}
+      </> : <Caption>{t("No AI calls recorded yet — counts appear once a provider reports them.")}</Caption>}
+      <div className="usageChartFooter" title={t("Prompt tokens in, reply tokens out, as each provider reported them.")}>
+        <span>{monthly
+          ? (since ? t("Monthly totals in UTC · since {date}", { date: since }) : t("Monthly totals in UTC"))
+          : (since ? t("Daily totals in UTC · since {date}", { date: since }) : t("Daily totals in UTC"))}</span>
+        {keepDays ? <span>{tn("Kept {n} day", "Kept {n} days", keepDays)}</span> : null}
       </div>
     </div>
   );

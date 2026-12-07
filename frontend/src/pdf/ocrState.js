@@ -24,8 +24,8 @@
 // when the document on screen changes (useOcrNonce). Network errors read
 // as no recognized text, unless a state was known.
 //
-// The Document menu's "Recognize text in this PDF" and "Forget the
-// recognized text…" are decided here too (useOcrMenu), so App only places
+// The Document menu's "Run OCR on this PDF" and "Forget the
+// OCR text…" are decided here too (useOcrMenu), so App only places
 // their rows; where the server has the pages read in the window that asks,
 // the row starts that run here (pdf/ocrRuns.js).
 
@@ -338,33 +338,34 @@ export function reset() {
 
 // --- the Document menu -------------------------------------------------------
 
-// The jobs that change a stored file's recognized text (gamma/jobs.py
+// Whether `job` changes a stored file's recognized text (gamma/ocr_run.py
 // OCR_KINDS, one of them at a time per file): a run on the server, one read
-// in a window, and a forget.
+// in a window, or a forget.
 const OCR_KINDS = new Set(["ocr", "ocr-tab", "ocr-drop"]);
+export const isOcrJob = (job) => OCR_KINDS.has(job?.kind);
 // Which jobs are those of the stored file `docId` (any workspace's): what
 // the tasks store looks for when the page's socket says the file's
 // recognized text changed (App's onOcr, useTasks' expectEnd).
-export const fileJobs = (docId) => (job) => OCR_KINDS.has(job?.kind) && job.params?.doc_id === docId;
+export const fileJobs = (docId) => (job) => isOcrJob(job) && job.params?.doc_id === docId;
 
 // The OCR job of the stored file `docId` in this workspace that waits or
 // runs, among `jobs` (the tasks store's: the account's own, and the
 // workspace's automatic run), or null.
 function activeJob(jobs, docId) {
   const ws = net.workspace() || "";
-  return jobs.find((job) => OCR_KINDS.has(job.kind) && isActive(job) && job.params?.doc_id === docId
+  return jobs.find((job) => isOcrJob(job) && isActive(job) && job.params?.doc_id === docId
     && (!job.workspace || !ws || job.workspace === ws)) || null;
 }
 
 // A row's title while `job` (null: this window's own run) changes the file's
 // text, or while this window's run of it waits for another document's to end
 // (`queued`: it has no job yet).
-const busyTitle = (job, queued = false) => (job?.kind === "ocr-drop" ? t("This PDF's recognized text is being forgotten — see Background tasks")
-  : !job && queued ? t("Waiting for its turn…") : t("This PDF's text is being recognized — see Background tasks"));
+const busyTitle = (job, queued = false) => (job?.kind === "ocr-drop" ? t("This PDF's OCR text is being forgotten — see Background tasks")
+  : !job && queued ? t("Waiting for its turn…") : t("OCR is running on this PDF — see Background tasks"));
 // Whether this window's run of `docId` waits for its turn.
 const queuedHere = (docId) => ocrRuns.running(docId) && ocrRuns.status(docId)?.phase === "waiting";
 
-// The "Recognize text in this PDF" row of the page's Document menu, or null
+// The "Run OCR on this PDF" row of the page's Document menu, or null
 // when it has none: offered (`offered`: a writer with an account, a PDF)
 // for the stored file `docId` where the server recognizes text
 // (`capability`, /api/server-config's `ocr`, null for none; its `where`:
@@ -409,7 +410,7 @@ export function menuRow({ docId, offered, capability = null, jobs = [], translat
       : [t("Read the words of this PDF's scanned pages from their pictures: selection, search, the AI and translation read them, and each highlight there keeps its place and takes the new text. The PDF file itself is unchanged."),
         inWindow ? t("The pages are read in this window: keep it open and in front until it is done.") : "",
         translated ? t("Its translation of those pages is made again from the new text when you next translate it.") : ""].filter(Boolean).join(" ");
-  const label = !busy && (elsewhere || st?.staged > 0) ? t("Go on recognizing this PDF's text") : t("Recognize text in this PDF");
+  const label = !busy && (elsewhere || st?.staged > 0) ? t("Continue OCR on this PDF") : t("Run OCR on this PDF");
   return { busy, dropping: job?.kind === "ocr-drop", title, label, pill: pages > 0 && pages <= PILL_PAGES,
     where: inWindow ? "window" : "server", docId, capability };
 }
@@ -420,7 +421,7 @@ export function menuRow({ docId, offered, capability = null, jobs = [], translat
 const readElsewhere = (job) => job?.kind === "ocr-tab" && job.state === "running" && !job.stopping
   && job.params?.window?.client !== ocrRuns.windowClient();
 
-// The "Forget the recognized text…" row of the page's Document menu, or
+// The "Forget the OCR text…" row of the page's Document menu, or
 // null when it has none: offered (`offered`, as menuRow's; the server needs
 // no engine to forget) while the stored file `docId` has pages that read
 // recognized words. It waits, as menuRow's, while an OCR job of the file
@@ -430,7 +431,7 @@ export function dropRow({ docId, offered, jobs = [], running = ocrRuns.running(d
   const job = activeJob(jobs, docId);
   const busy = !!job || !!running;
   return { busy, title: busy ? busyTitle(job, running && queued)
-    : t("Read this PDF's own text again in place of the words recognized from its page pictures, for everyone in this workspace") };
+    : t("Read this PDF's own text again in place of the words OCR read from its page pictures, for everyone in this workspace") };
 }
 
 // The store and this window's runs, followed together.
@@ -464,7 +465,7 @@ export function startRecognizing(tasks, pageId, row, { title = "", say = () => {
   Promise.resolve(runs.start({ docId: row.docId, pageId, title, tasks, capability: row.capability }))
     .then((end) => {
       if (end?.phase !== "failed") return;
-      say(t("{name} failed: {message}", { name: t("Reading the text of “{title}” in a window", { title: title || t("Untitled") }),
+      say(t("{name} failed: {message}", { name: t("Running OCR on “{title}” in a window", { title: title || t("Untitled") }),
         message: end.error || t("failed") }));
     }, () => {});
   return Promise.resolve(null);
@@ -482,14 +483,14 @@ export function recognizeAgain(tasks, task, capability, { say, runs } = {}) {
   return startRecognizing(tasks, pageId, row, { title, say, runs });
 }
 
-// The confirm box ("Forget the recognized text…") whose Forget starts the
+// The confirm box ("Forget the OCR text…") whose Forget starts the
 // forget of the page's PDF (POST /api/jobs/ocr-drop) through the tasks
 // store, its progress in the pill; `name` names the paper, `setStatus` says
 // why it could not start.
 export function forgetBox(tasks, pageId, name, setStatus) {
   return {
-    title: T("Forget the recognized text?"),
-    message: t("The words recognized from the page pictures of “{name}” are forgotten for everyone in this workspace: selection, search, the AI and translation read the PDF's own text again, and a page that is only a picture has no text. Highlights there take the PDF's own text as their quote where it reads under them. Recognizing it again takes the time it took.", { name }),
+    title: T("Forget the OCR text?"),
+    message: t("The words OCR read from the page pictures of “{name}” are forgotten for everyone in this workspace: selection, search, the AI and translation read the PDF's own text again, and a page that is only a picture has no text. Highlights there take the PDF's own text as their quote where it reads under them. Running OCR again takes the time it took.", { name }),
     confirmLabel: t("Forget"),
     danger: true,
     onConfirm: () => tasks.start("ocr-drop", { page_id: pageId }, { pill: true })
@@ -497,26 +498,36 @@ export function forgetBox(tasks, pageId, name, setStatus) {
   };
 }
 
-// The metadata popover's title for its text cell (GET /api/pdf-text-status,
-// `info`), where recognition has a say: its text being recognized (`row`,
-// the Document menu's Recognize row, busy with a run), text recognized from
-// the page pictures (`info.ocr`, pages that read recognized words), too
-// little of it to read, or none to read while the Document menu offers to
-// recognize it (the row is there); else null, the popover's own titles.
-export function textStatusTitle(info, row) {
-  if (!info || info.checking || info.error || !info.found) return null;
-  if (row?.busy && !row.dropping) return t("Its text is being recognized from the page pictures — see Background tasks.");
-  const canRecognize = !!row;
+// The metadata popover's text cell, from the PDF's text check (GET
+// /api/pdf-text-status, `info`: null or {checking} while it runs, {error},
+// or the answer) and the Document menu's Run OCR row (`row`, menuRow's,
+// null where it has none): {tone, label, title}, `tone` the dot's "ok",
+// "bad" or "muted". It says whether the file has text, whose: its own
+// layer or the words recognized from its page pictures (`info.ocr`, pages
+// that read such words), too few of those to read, or none while a
+// recognition runs or the row offers one, which the popover offers beside
+// the cell.
+export function textStatus(info, row) {
+  if (!info || info.checking) return { tone: "muted", label: t("checking"), title: t("Checking whether the PDF has a text layer") };
+  if (info.error) return { tone: "muted", label: t("text ?"), title: t("Text check failed — {error}", { error: info.error }) };
+  if (!info.found) return { tone: "bad", label: t("no file"), title: t("The PDF file is not on the server") };
+  if (row?.busy && !row.dropping) {
+    return { tone: "muted", label: t("running OCR…"), title: t("OCR is reading its page pictures — see Background tasks.") };
+  }
   const ocr = info.ocr;
   if (ocr?.recognized > 0) {
     const at = new Date(ocr.at || "");
     const date = Number.isNaN(at.getTime()) ? "—" : fmtDate(at, { dateStyle: "medium" });
     return info.ok
-      ? t("Text recognized from the page pictures on {date}: the AI and search read it; the PDF file itself is unchanged.", { date })
-      : t("The scanned pages were recognized from their pictures on {date}, but they hold little or no readable text.", { date });
+      ? { tone: "ok", label: t("OCR text"),
+        title: t("OCR read the page pictures on {date}: the AI and search read it; the PDF file itself is unchanged.", { date }) }
+      : { tone: "bad", label: t("little text"),
+        title: t("OCR read the scanned pages' pictures on {date}, but they hold little or no readable text.", { date }) };
   }
-  if (!info.ok && canRecognize) return t("No text layer — a scan? Choose Recognize text in this PDF in the Document menu so the AI and search can read it.");
-  return null;
+  if (info.ok) return { tone: "ok", label: t("text"), title: t("The PDF has a text layer — the AI and search can read it") };
+  return { tone: "bad", label: t("no text"), title: row
+    ? t("No text layer — a scan? Run OCR so the AI and search can read it.")
+    : t("No text layer — scanned or image-only? The AI can't read it") };
 }
 
 // What the status of a replaced PDF adds when the server's answer (PUT
@@ -526,5 +537,5 @@ export function textStatusTitle(info, row) {
 // the engine); else "".
 export function replacedNote(answer, offered) {
   return answer?.text_not_recognized && offered
-    ? t("The new file's text is not recognized: choose Recognize text in this PDF in the Document menu.") : "";
+    ? t("The new file has no OCR text: choose Run OCR on this PDF in the Document menu.") : "";
 }

@@ -36,9 +36,10 @@ class Launcher:
         folder.mkdir(exist_ok=True)
         return folder
 
-    def reply_command(self, owner, *, model=None, effort=None):
+    def reply_command(self, owner, *, model=None, effort=None, tool_mode=False):
         # Match the worker's insertion of '--name ...' in the container argv.
-        return [sys.executable, str(self.script), str(self.transcript), model or "default", effort or "default"]
+        return [sys.executable, str(self.script), str(self.transcript), model or "default",
+                effort or "default", "tools" if tool_mode else "plain"]
 
 
 @pytest.fixture
@@ -62,6 +63,21 @@ def emit(x):
     print(json.dumps(x), flush=True)
 def delta(text):
     emit({'type':'stream_event','event':{'type':'content_block_delta','delta':{'type':'text_delta','text':text}}})
+model = 'claude-' + ('sonnet' if sys.argv[4] == 'default' else sys.argv[4]) + '-4-6'
+emit({'type':'assistant','message':{'model':model,'content':[]}})
+if sys.argv[6] == 'tools':
+    data = json.loads(prompt.split('\\n', 2)[2])
+    if data['conversation'][-1]['role'] == 'tool':
+        assert data['conversation'][-1]['call_id'] == data['conversation'][-2]['tool_calls'][0]['id']
+        text = 'Listed pages.'
+        calls = []
+    else:
+        assert any(tool['name'] == 'list_pages' for tool in data['tools'])
+        text = ''
+        calls = [{'name':'list_pages','arguments':{}}]
+    emit({'type':'result','subtype':'success','result':'','structured_output':{'text':text,'tool_calls':calls},
+          'usage':{'input_tokens':2,'output_tokens':1}})
+    sys.exit(0)
 if prompt == 'Reply only CLAUDE_TEST_OK.':
     text = 'CLAUDE_TEST_OK'
 else:
@@ -155,6 +171,20 @@ def test_owner_can_link_chat_and_disconnect(bridge, monkeypatch):
     assert model['images'] is model['tools'] is model['native_pdf'] is True
     assert model['chat_only'] is True and model['billing'] == 'subscription'
     assert models['roles']['metadata']['model'] == ''
+    assert models['roles']['ink']['model'] == ''
+    assert models['roles']['translate']['model'] == 'engine:microsoft'
+    assert not owner.get('/api/ai/models', params={'share': 'fixture'}).json()['models']
+    assert owner.get(API + '/status', params={'share': 'fixture'}).status_code == 404
+    for role in ('metadata', 'ink', 'translate'):
+        rejected = owner.put('/api/ai/models/roles', json={role: MODEL_ID})
+        assert rejected.status_code == 400 and 'Claude Code default is not offered' in rejected.text
+    imports = owner.post('/api/ai/models/import', json={'metadata': MODEL_ID, 'translate': MODEL_ID})
+    assert imports.json()['taken'] == []
+    from gamma.ai_roles import ModelUnavailable, resolve_model
+    private_runtime = ai_settings.ai_runtime(account, private_chat=True)
+    assert resolve_model(private_runtime, '', 'metadata') is None
+    with pytest.raises(ModelUnavailable):
+        resolve_model(private_runtime, MODEL_ID, 'metadata')
     facts = owner.get('/api/ai/model-info', params={'model': MODEL_ID}).json()
     assert facts['efforts'] == ['low','medium','high','xhigh','max']
     assert facts['speeds'] == []
@@ -173,11 +203,24 @@ def test_owner_can_link_chat_and_disconnect(bridge, monkeypatch):
     assert [e['delta'] for e in events if 'delta' in e] == ['Hel', 'lo', '!']
     assert not any('error' in e or 'steer' in e or 'action' in e for e in events)
     assert any(e.get('usage', {}).get('output') == 1 for e in events)
+    assert all('resolved_model' not in e.get('usage', {}) for e in events)
+    assert [e['model']['resolved_model'] for e in events if 'resolved_model' in e.get('model', {})] == [
+        'claude-sonnet-4-6']
     assert Path(str(backend.launcher.transcript)+'.effort').read_text()=='high'
     transcript = backend.launcher.transcript.read_text()
     prompt = json.loads(transcript.split('\n', 1)[1])
     assert prompt['conversation'][-1]['content'] == 'greeting'
     assert 'gamma_tools' not in prompt
+
+    from ai_fixtures import ALLOW_ALL
+    tools_reply = owner.post('/api/ai/chat', json={'prompt': 'List pages', 'model': MODEL_ID, 'stream': True,
+                                                  'agent_scope': 'folder', 'permissions': ALLOW_ALL})
+    assert tools_reply.status_code == 200, tools_reply.text
+    tool_events = [json.loads(line) for line in tools_reply.text.splitlines() if line.strip()]
+    assert not any('error' in e for e in tool_events), tools_reply.text
+    assert any('steer' in e for e in tool_events)
+    assert any(e.get('step', {}).get('tool') == 'list_pages' for e in tool_events)
+    assert ''.join(e.get('delta', '') for e in tool_events) == 'Listed pages.'
 
     for label, alias in [('Opus','opus'), ('Sonnet','sonnet'), ('Haiku','haiku')]:
         pick=f'{PROVIDER_ID}:Claude {label}'
@@ -187,6 +230,19 @@ def test_owner_can_link_chat_and_disconnect(bridge, monkeypatch):
         assert Path(str(backend.launcher.transcript)+'.model').read_text()==alias
     with pytest.raises(ValueError):
         cli.request(account,'reply',prompt='denied model',model='unapproved')
+
+    added = owner.post('/api/ai/providers', json={'protocol': 'anthropic', 'api_key': 'sk-test-key-123',
+                                                 'models': 'claude-api-fixture'})
+    assert added.status_code == 200, added.text
+    standard = next(p['id'] for p in added.json()['providers'] if p['id'] != PROVIDER_ID)
+    assert owner.get('/api/ai/search-services').json()['now'] == 'ai'
+    roles = owner.put('/api/ai/models/roles', json={'chat': MODEL_ID}).json()
+    assert roles['roles']['chat']['model'] == MODEL_ID
+    assert roles['roles']['metadata']['model'] == standard + ':claude-api-fixture'
+    assert roles['favorites'] == [standard + ':claude-api-fixture', MODEL_ID]
+    assert owner.get('/api/ai/search-services').json()['now'] == ''
+    assert owner.get('/api/ai/search-services', params={'share': 'fixture'}).json()['now'] == 'ai'
+    assert owner.delete(f'/api/ai/providers/{standard}').status_code == 200
 
     done = owner.post(API + '/disconnect').json()
     assert done['connected'] is False and not done['providers']

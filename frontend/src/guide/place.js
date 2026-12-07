@@ -7,8 +7,8 @@ export const CARD_W = 320;
 const BEAK_INSET = 23;     // the beak's centre stays 16 px (plus its half) from a card corner
 
 // rect: the spotlight ({top, left, right, bottom, width, height}); avoid: a
-// box the card must keep clear of as well (a step's `avoid` anchor: the
-// table above its add strip), or null. The step's preferred side when it
+// box the card must keep clear of as well (the anchor's surface, or the
+// demo's own anchor), or null. The step's preferred side when it
 // fits, else below, above, right, left — each judged clear of both boxes;
 // clamped to the viewport. "inside" tucks the card into the target's
 // bottom-right corner, for large targets such as the whole viewer.

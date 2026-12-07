@@ -3,7 +3,7 @@
 // it (tests/modelMenu.test.mjs).
 import { t } from "../shared/i18n/i18n.js";
 import { fmtPrice, fmtTokens } from "../chat/tokenUsage.js";
-import { modelDisplayName } from "./aiModels.js";
+import { modelDisplayName } from "./modelDisplayName.js";
 
 // Whether every word typed (`query`, split at spaces, any case) is in one
 // of `fields`: the model menu's search, the connect dialog's service cards

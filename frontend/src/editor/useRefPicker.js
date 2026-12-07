@@ -7,7 +7,9 @@
 //
 // editorRef: the editor's textarea-like facade. excludeId: the block being
 // written in or about, left out of the blocks. pages, rootId (the open
-// page, left out of the pages), lookupBlock, refCache: App's. write(edit):
+// page, left out of the pages), near (where the account is, which the
+// pages' ranking weighs: refLists.js rankRefPages), lookupBlock, refCache:
+// App's. write(edit):
 // puts a picked row's edit ({from, to, insert, value, caret}) in the editor.
 import { useEffect, useMemo, useState } from "react";
 import { API, withShare } from "../shared/lib/utils";
@@ -23,7 +25,7 @@ import { pickerCounts, rankRefPages, refBlockPath, refBlockText, refInsertEdit, 
 // text — the [[ picker's, and the link card's Link field's
 // (shared/ui/LinkCard.jsx). `partial`: the server's block scan ran out of
 // time, so a footer says to type more.
-export function useRefRows(query, { excludeId, pages, rootId, lookupBlock, refCache }) {
+export function useRefRows(query, { excludeId, pages, rootId, near, lookupBlock, refCache }) {
   const [searchResults, setSearchResults] = useState([]);
   const [searchPartial, setSearchPartial] = useState(false);
 
@@ -42,7 +44,7 @@ export function useRefRows(query, { excludeId, pages, rootId, lookupBlock, refCa
   const rows = useMemo(() => {
     if (query == null) return [];
     const labelOf = (id) => pages?.find((p) => p.id === id)?.content ?? lookupBlock?.(id)?.content ?? refCache?.[id]?.content;
-    const pageHits = rankRefPages(pages, query, rootId);
+    const pageHits = rankRefPages(pages, query, rootId, near);
     const blockHits = searchResults.filter((b) => b.page_root_id !== b.id);
     const [np, nb] = pickerCounts(pageHits.length, blockHits.length);
     return [
@@ -55,16 +57,16 @@ export function useRefRows(query, { excludeId, pages, rootId, lookupBlock, refCa
       })),
     ];
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query, pages, searchResults, rootId]);
+  }, [query, pages, searchResults, rootId, near]);
   return { rows, partial: query != null && searchPartial };
 }
 
-export function useRefPicker({ editorRef, excludeId, pages, rootId, lookupBlock, refCache, onCacheRef, write }) {
+export function useRefPicker({ editorRef, excludeId, pages, rootId, near, lookupBlock, refCache, onCacheRef, write }) {
   // { query, anchor } while a "[[" is being typed.
   const [refPopup, setRefPopup] = useState(null);
   const [refSelectedIdx, setRefSelectedIdx] = useState(0);
   const { rows, partial: searchPartial } = useRefRows(refPopup ? refPopup.query : null,
-    { excludeId, pages, rootId, lookupBlock, refCache });
+    { excludeId, pages, rootId, near, lookupBlock, refCache });
   const shown = !!refPopup && rows.length > 0;
   const selected = Math.min(refSelectedIdx, rows.length - 1);
   useEffect(() => { if (shown) guideEvents.emit("ref.search"); }, [shown]);

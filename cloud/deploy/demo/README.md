@@ -87,9 +87,10 @@ after a merge.
    prints a random password for `admin` once:
    `docker compose logs demo | grep -A2 "created the admin account"`. Sign
    in through **Admin sign-in** on the login page and change the password
-   (Settings → Users). Then, under Settings → Server → Shared AI provider,
-   add the shared connection (an API key or a ChatGPT subscription), turn
-   **Guests may use it** on and set the per-guest allowance. AI keys are
+   (Settings → Users). Then, under Settings → AI → Models › Shared with
+   everyone, add the shared connection (an API key or a ChatGPT
+   subscription), let **Accounts and guests** use it and set the per-guest
+   allowance. AI keys are
    never environment variables.
 7. **Optional sample library.** Prepare a workspace (the admin's own here
    will do) and export it (Settings → Workspaces → Export, or download a

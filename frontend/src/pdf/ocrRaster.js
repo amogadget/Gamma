@@ -144,7 +144,7 @@ function ownFile(path, base) {
 // console as errors.
 export function workerOptions({ models, workerPath, corePath }, base = globalThis.location?.href || "http://same.invalid/") {
   for (const path of [models, workerPath, corePath]) {
-    if (!ownFile(path, base)) throw new Error(t("The text recognition files must come from this server."));
+    if (!ownFile(path, base)) throw new Error(t("The OCR files must come from this server."));
   }
   return {
     langs: LANGS,

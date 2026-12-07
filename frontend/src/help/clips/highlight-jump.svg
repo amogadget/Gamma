@@ -1,0 +1,138 @@
+<svg viewBox="0 0 320 200" xmlns="http://www.w3.org/2000/svg" focusable="false" data-len="4.1" data-beats="0.9 1.4 2" aria-label="Clicking a highlight's dot in Notes scrolls the PDF to its passage, which flashes">
+  <!-- A highlight's dot in Notes takes you to its passage. Notes lists a
+       yellow highlight, a note under it and a green highlight lower down
+       (editor/BlockTree.jsx: each highlight row's dot is the button
+       .highlightDotBtn, "Jump to highlight"). The pointer comes to the green
+       dot, rests on it and clicks. The PDF glides (app/App.jsx
+       jumpToHighlightId, pdf/PdfViewer.jsx scrollToPositionRef: a short jump
+       scrolls smoothly and lands the passage near the viewer's top): the
+       page's text moves up until the green passage, low on the page at the
+       start, sits in the upper part of the view. There it flashes
+       (.pdfHlFlash: a ring in the highlight's own hue hugging it while the
+       wash deepens; under reduced motion a steady ring in that hue), drawn
+       as the wash swelling once and a green ring close round it that stays,
+       so the still shows where the jump landed. The viewer runs past the frame's top and bottom edges:
+       the page is taller than the view, and its text scrolls under the
+       frame's edge as it does under the viewer's. No connector: the jump is
+       the page moving. The pointer then steps down into the free foot of
+       Notes, off the dot, the rows and the passage.
+       Beats: 0.9 the pointer at the dot, 1.4 the glide, 2 the flash. No
+       accent but the pointer's own halo and ripple: the ring is the
+       highlight's hue, and the highlights are washes. -->
+
+  <!-- the viewer, running past the frame's top and bottom: its well and the
+       page, which is taller than the view -->
+  <rect class="m-well" x="12" y="-8" width="192" height="216" rx="6" />
+  <rect class="m-card" x="40" y="-8" width="152" height="216" rx="2" />
+
+  <!-- the page's text, scrolled: it arrives from 64 units lower, so the
+       green passage glides from low on the page to its upper part -->
+  <g class="m-move" style="--m-at: 1.4; --m-dx: 0; --m-dy: 64">
+    <rect class="m-line-dim" x="52" y="-56" width="128" height="4" rx="2" />
+    <rect class="m-line-dim" x="52" y="-48" width="124" height="4" rx="2" />
+    <rect class="m-line-dim" x="52" y="-40" width="128" height="4" rx="2" />
+    <rect class="m-line-dim" x="52" y="-32" width="80" height="4" rx="2" />
+    <rect class="m-line-dim" x="52" y="-20" width="128" height="4" rx="2" />
+    <rect class="m-line-dim" x="52" y="-12" width="120" height="4" rx="2" />
+    <rect class="m-wash-yellow" x="52" y="-15" width="88" height="10" rx="1" />
+    <rect class="m-line-dim" x="52" y="-4" width="128" height="4" rx="2" />
+    <rect class="m-line-dim" x="52" y="4" width="72" height="4" rx="2" />
+    <rect class="m-line-dim" x="52" y="16" width="128" height="4" rx="2" />
+    <rect class="m-line-dim" x="52" y="24" width="124" height="4" rx="2" />
+    <rect class="m-line-dim" x="52" y="32" width="128" height="4" rx="2" />
+    <rect class="m-line-dim" x="52" y="40" width="88" height="4" rx="2" />
+    <rect class="m-line-dim" x="52" y="50" width="128" height="4" rx="2" />
+    <rect class="m-line-dim" x="52" y="60" width="104" height="4" rx="2" />
+    <!-- the green passage, to its line's end: it swells once when it has
+         landed, and a ring in its own green lights close round it (drawn
+         three times, so it holds on light themes) -->
+    <g class="m-pulse" style="--m-at: 2">
+      <rect class="m-wash-green" x="52" y="57" width="104" height="10" rx="1" />
+    </g>
+    <g class="m-light" style="--m-at: 2">
+      <rect class="m-wash-green" x="50" y="55" width="108" height="2" />
+      <rect class="m-wash-green" x="50" y="67" width="108" height="2" />
+      <rect class="m-wash-green" x="50" y="57" width="2" height="10" />
+      <rect class="m-wash-green" x="156" y="57" width="2" height="10" />
+      <rect class="m-wash-green" x="50" y="55" width="108" height="2" />
+      <rect class="m-wash-green" x="50" y="67" width="108" height="2" />
+      <rect class="m-wash-green" x="50" y="57" width="2" height="10" />
+      <rect class="m-wash-green" x="156" y="57" width="2" height="10" />
+      <rect class="m-wash-green" x="50" y="55" width="108" height="2" />
+      <rect class="m-wash-green" x="50" y="67" width="108" height="2" />
+      <rect class="m-wash-green" x="50" y="57" width="2" height="10" />
+      <rect class="m-wash-green" x="156" y="57" width="2" height="10" />
+    </g>
+    <rect class="m-line-dim" x="52" y="72" width="128" height="4" rx="2" />
+    <rect class="m-line-dim" x="52" y="80" width="64" height="4" rx="2" />
+    <rect class="m-well" x="52" y="88" width="56" height="36" rx="2" />
+    <path class="m-glyph" d="M58 116L67 106L76 110L86 98L100 103" />
+    <rect class="m-line-dim" x="116" y="90" width="64" height="4" rx="2" />
+    <rect class="m-line-dim" x="116" y="98" width="58" height="4" rx="2" />
+    <rect class="m-line-dim" x="116" y="106" width="64" height="4" rx="2" />
+    <rect class="m-line-dim" x="116" y="114" width="40" height="4" rx="2" />
+    <rect class="m-line-dim" x="52" y="136" width="128" height="4" rx="2" />
+    <rect class="m-line-dim" x="52" y="144" width="120" height="4" rx="2" />
+    <rect class="m-line-dim" x="52" y="152" width="128" height="4" rx="2" />
+    <rect class="m-line-dim" x="52" y="160" width="76" height="4" rx="2" />
+    <rect class="m-line-dim" x="52" y="172" width="128" height="4" rx="2" />
+    <rect class="m-line-dim" x="52" y="180" width="124" height="4" rx="2" />
+    <rect class="m-line-dim" x="52" y="188" width="128" height="4" rx="2" />
+    <rect class="m-line-dim" x="52" y="196" width="96" height="4" rx="2" />
+  </g>
+
+  <!-- the viewer's tool column, over the well's left edge: the outline
+       button, and zoom and fit -->
+  <rect class="m-card" x="18" y="20" width="16" height="16" rx="4" />
+  <path class="m-glyph" d="M22.5 24.5h7M22.5 28h7M22.5 31.5h7" />
+  <rect class="m-card" x="18" y="128" width="16" height="48" rx="4" />
+  <path class="m-glyph" d="M22.5 136h7M22.5 152h7M26 148.5v7M22.5 168h7M22.5 168l2-2M22.5 168l2 2M29.5 168l-2-2M29.5 168l-2 2" />
+
+  <!-- Notes: two plain rows, the yellow highlight's row, a note under it,
+       then the green highlight's row. Each row's dot is its button
+       (.highlightDotBtn), drawn 12 across so the one clicked reads. Rows start at x 18 of the panel,
+       after the slot of a highlight row's dot. -->
+  <rect class="m-card" x="212" y="12" width="96" height="176" rx="6" />
+  <path class="m-glyph" d="M219 19h.01M222 19h.01M219 22h.01M222 22h.01M219 25h.01M222 25h.01" />
+  <text class="m-label" x="228" y="26">Notes</text>
+  <path class="m-glyph" d="M296 19l5 5M301 19l-5 5" />
+  <path class="m-rule" d="M212 32H308" />
+  <rect class="m-line-dim" x="230" y="44" width="66" height="4" rx="2" />
+  <rect class="m-line-dim" x="230" y="52" width="48" height="4" rx="2" />
+  <g transform="translate(218 64)">
+    <circle class="m-wash-yellow" cx="4" cy="4" r="6" />
+    <circle class="m-wash-yellow" cx="4" cy="4" r="6" />
+    <rect class="m-line-dim" x="12" y="2" width="16" height="4" rx="2" />
+    <rect class="m-chip" x="12" y="10" width="70" height="30" rx="2" />
+    <rect class="m-wash-yellow" x="12" y="10" width="5" height="30" />
+    <rect class="m-wash-yellow" x="12" y="10" width="5" height="30" />
+    <rect class="m-line" x="23" y="19" width="52" height="4" rx="2" />
+    <rect class="m-line" x="23" y="27" width="34" height="4" rx="2" />
+  </g>
+  <rect class="m-line-dim" x="238" y="116" width="44" height="4" rx="2" />
+  <!-- the pointer resting on the green dot: its halo, gone as it leaves -->
+  <g class="m-leave" style="--m-at: 2.75">
+    <circle class="m-halo m-light" style="--m-at: 0.95" cx="222" cy="132" r="9" />
+  </g>
+  <g transform="translate(218 128)">
+    <circle class="m-wash-green" cx="4" cy="4" r="6" />
+    <circle class="m-wash-green" cx="4" cy="4" r="6" />
+    <rect class="m-line-dim" x="12" y="2" width="16" height="4" rx="2" />
+    <rect class="m-chip" x="12" y="10" width="70" height="30" rx="2" />
+    <rect class="m-wash-green" x="12" y="10" width="5" height="30" />
+    <rect class="m-wash-green" x="12" y="10" width="5" height="30" />
+    <rect class="m-line" x="23" y="19" width="52" height="4" rx="2" />
+    <rect class="m-line" x="23" y="27" width="40" height="4" rx="2" />
+  </g>
+
+  <!-- the hand: in to the green dot, a click beside its centre, then down
+       into the free foot of Notes -->
+  <circle class="m-ripple m-press" style="--m-at: 1.15" cx="226" cy="136" r="7" />
+  <g class="m-move" style="--m-at: 2.75; --m-dx: -54; --m-dy: -36">
+    <g class="m-move" style="--m-at: 0.3; --m-dx: 70; --m-dy: 60">
+      <g transform="translate(278.4 170.4) scale(0.8)">
+        <path class="m-pointer" d="M2 2 L2 20 L7 15.5 L10.5 23 L14 21.5 L10.5 14 L17 14 Z" />
+      </g>
+    </g>
+  </g>
+</svg>

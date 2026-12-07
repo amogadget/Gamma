@@ -1,6 +1,6 @@
 // A selection of whole notes (editor/blockSelection.js) and the tree edits
 // it runs (blockModel's removeBlocks, indentBlocks, outdentBlocks,
-// moveSiblings, insertBlocks, freshCopy): ranges follow the rows shown,
+// moveSiblings, insertBlocks): ranges follow the rows shown,
 // the actions work on the roots, and every edit keeps the blocks' order.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -8,7 +8,7 @@ import {
   NO_SELECTION, pruneSelection, selectAll, selectOne, selectRange, selectionRoots, stepSelection, subtreeMarkdown, toggleSelected,
 } from "../src/editor/blockSelection.js";
 import {
-  EMPTY_VIEW, freshCopy, indentBlocks, insertBlocks, moveSiblings, outdentBlocks, removeBlocks,
+  EMPTY_VIEW, indentBlocks, insertBlocks, moveSiblings, outdentBlocks, removeBlocks,
 } from "../src/shared/model/blockModel.js";
 
 const b = (id, children = [], properties = {}) => ({ id, content: id, properties, children });
@@ -97,14 +97,6 @@ test("blocks go in one after another where the drop says", () => {
   const moved = [b("b"), b("d")];
   assert.deepEqual(shape(insertBlocks(rest, { type: "sibling", id: "a", above: true }, moved)), ["b", "d", { a: ["a1", { a2: ["a2x"] }] }, { c: ["c1"] }]);
   assert.deepEqual(shape(insertBlocks(rest, { type: "child", id: "c" }, moved)), [{ a: ["a1", { a2: ["a2x"] }] }, { c: ["b", "d", "c1"] }]);
-});
-
-test("a fresh copy has new ids all the way down and leaves the PDF anchoring behind", () => {
-  const src = b("h", [b("h1")], { pdf_position: { page: 1 }, quote: "q", color: "yellow" });
-  const copy = freshCopy(src);
-  assert.notEqual(copy.id, "h");
-  assert.notEqual(copy.children[0].id, "h1");
-  assert.deepEqual(copy.properties, { quote: "q", color: "yellow" });
 });
 
 test("the selection copies as an outline that pastes back as blocks", () => {

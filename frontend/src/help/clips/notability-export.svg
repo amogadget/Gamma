@@ -1,0 +1,153 @@
+<svg viewBox="0 0 320 200" xmlns="http://www.w3.org/2000/svg" focusable="false" data-len="9.3" data-beats="1 1.9 3.3 4.3 6.3" aria-label="A Notability note exported as .note becomes a Gamma notebook you can keep writing on">
+  <!-- From Notability into Gamma (docs/user_guide/user_guide.md "Import
+       and export", From Notability; transfers/transferFormats.js
+       IMPORT_SOURCES noteapps; transfers/ImportExport.jsx ImportDialog).
+       Left, the iPad: a handwritten note in Notability, its Export Options
+       sheet up; the file format Note is picked and Export pressed, and the
+       file Lab.note is saved. Right, Gamma's Import dialog (the View menu's
+       Import…): in its Notes row the Notability &amp; GoodNotes card is picked,
+       its button becomes Choose files…, and the .note is chosen (the file
+       picker and the review that lists the uploads before importing, App.jsx
+       'reviewed', are left out here). The footer is TransferDialog's
+       .transferFooter: a rule over it, the primary button at its right. The
+       Notes row's cards carry FormatIllustration's pictures: MarkdownIcon,
+       the noteapps card's file glyph (drawn as the one Lab.note glyph, so
+       the card picked matches the file it takes; the app pairs NOTE and GN
+       glyphs) and Notion's mark. The saved Lab.note stays on
+       the iPad and the link carries it into Gamma. The note becomes a page:
+       a note on paper alone becomes a notebook, shown in the viewer with its
+       tool column (documents/viewers.js notebook: zoom out, zoom in, fit
+       width, pen, record), its sheet carrying the same handwriting as ink;
+       the pen is pressed (right of its glyph, so the glyph stays seen) and
+       writes a new line on it. The pointer rests in
+       the gap's foot, under the link.
+       Beats: 1 Note, 1.9 Export, 3.3 the card, 4.3 Choose files…, 6.3 the
+       pen, then it writes. The accent is what is chosen and goes on: the format, the
+       card, the primary buttons and the file on its way. -->
+
+  <!-- the iPad: Notability, the handwritten note -->
+  <rect class="m-card" x="12" y="20" width="108" height="164" rx="13" />
+  <rect class="m-well" x="20" y="28" width="92" height="148" rx="5" />
+  <text class="m-label" x="28" y="42">Notability</text>
+  <rect class="m-card" x="26" y="48" width="80" height="122" rx="2" />
+  <path class="m-rule" d="M30 59.5H102M30 73.5H102M30 87.5H102M30 101.5H102M30 115.5H102M30 129.5H102M30 143.5H102M30 157.5H102" />
+  <path class="m-ink" d="M34 58c1.5-5.25 4.5-5.25 4.88 0c0.38-5.25 4.5-5.25 4.88 0c0.6 2.25 2.63 2.25 3.75-0.38c1.2-2.63 1.88-9-0.22-9c-1.95 0-1.5 6.75 1.2 9.3c1.8 1.5 4.13-0.15 4.72-2.7c0.45-1.95 3.75-2.25 3.9 0.15c0.15 2.25-3.45 3.15-4.05 0.75c-0.22-1.05 2.55-0.75 4.2 1.5c1.5 1.8 4.2-0.45 4.95-2.55c0.68-1.95 3.15-1.8 3-0.3c-0.15 1.8-2.7 2.55-2.85 1.05c-0.15-1.5 3-1.2 4.65 1.2c1.65 2.4 4.5 0.75 5.7-1.05" />
+  <path class="m-ink" d="M34 72c1.5-5.25 4.5-5.25 4.88 0c0.38-5.25 4.5-5.25 4.88 0c0.6 2.25 2.63 2.25 3.75-0.38c1.2-2.63 1.88-9-0.22-9c-1.95 0-1.5 6.75 1.2 9.3c1.8 1.5 4.13-0.15 4.72-2.7c0.45-1.95 3.75-2.25 3.9 0.15c0.15 2.25-3.45 3.15-4.05 0.75" />
+  <ellipse class="m-ink" cx="58" cy="92" rx="18" ry="6" />
+  <!-- its Export Options sheet: the file format, then Export -->
+  <g class="m-leave" style="--m-at: 2">
+    <rect class="m-shadow" x="22" y="107" width="88" height="68" rx="7" />
+    <rect class="m-card" x="22" y="104" width="88" height="68" rx="7" />
+    <rect class="m-line" x="30" y="112" width="40" height="4" rx="2" />
+    <rect class="m-chip" x="30" y="120" width="22" height="16" rx="4" />
+    <rect class="m-line-dim" x="34" y="126" width="14" height="4" rx="2" />
+    <rect class="m-chip" x="56" y="120" width="50" height="16" rx="4" />
+    <rect class="m-chip-on m-light" style="--m-at: 1.05" x="56" y="120" width="50" height="16" rx="4" />
+    <text class="m-label" x="64" y="132">Note</text>
+    <rect class="m-line-dim" x="30" y="142" width="52" height="4" rx="2" />
+    <rect class="m-chip-on" x="46" y="150" width="60" height="20" rx="6" />
+    <text class="m-label-on" x="54" y="164">Export</text>
+  </g>
+
+  <!-- Gamma: the Import dialog, then the notebook it makes -->
+  <rect class="m-card" x="164" y="12" width="144" height="176" rx="6" />
+  <path class="m-glyph" d="M171 19h.01M174 19h.01M171 22h.01M174 22h.01M171 25h.01M174 25h.01" />
+  <text class="m-label" x="180" y="26">Gamma</text>
+  <path class="m-rule" d="M164 32H308" />
+  <rect class="m-well" x="168" y="36" width="136" height="148" rx="4" />
+  <g class="m-appear" style="--m-at: 5.8">
+    <rect class="m-card" x="196" y="40" width="80" height="140" rx="2" />
+    <path class="m-rule" d="M200 51.5H272M200 65.5H272M200 79.5H272M200 93.5H272M200 107.5H272M200 121.5H272M200 135.5H272M200 149.5H272M200 163.5H272" />
+    <rect class="m-card" x="170" y="60" width="16" height="80" rx="4" />
+    <path class="m-glyph" d="M174.5 68h7M174.5 84h7M178 80.5v7M174.5 100h7M174.5 100l2-2M174.5 100l2 2M181.5 100l-2-2M181.5 100l-2 2M181.4 113.6a1.4 1.4 0 0 0-2-2L174 117l-0.8 2.8 2.8-0.8zM176.2 130V128.8a1.8 1.8 0 0 1 3.6 0V131.6a1.8 1.8 0 0 1-3.6 0zM174.6 132a3.4 3.4 0 0 0 6.8 0M178 135.4V137" />
+  </g>
+  <!-- the pen, pressed in the column, turns on -->
+  <g class="m-pulse" style="--m-at: 6.35">
+    <g class="m-light" style="--m-at: 6.35">
+      <rect class="m-well" x="170" y="108" width="16" height="16" rx="4" />
+      <path class="m-glyph-on" d="M181.4 113.6a1.4 1.4 0 0 0-2-2L174 117l-0.8 2.8 2.8-0.8z" />
+    </g>
+  </g>
+  <g class="m-light" style="--m-at: 5.9">
+    <g transform="translate(170 -8)">
+      <path class="m-ink" d="M34 58c1.5-5.25 4.5-5.25 4.88 0c0.38-5.25 4.5-5.25 4.88 0c0.6 2.25 2.63 2.25 3.75-0.38c1.2-2.63 1.88-9-0.22-9c-1.95 0-1.5 6.75 1.2 9.3c1.8 1.5 4.13-0.15 4.72-2.7c0.45-1.95 3.75-2.25 3.9 0.15c0.15 2.25-3.45 3.15-4.05 0.75c-0.22-1.05 2.55-0.75 4.2 1.5c1.5 1.8 4.2-0.45 4.95-2.55c0.68-1.95 3.15-1.8 3-0.3c-0.15 1.8-2.7 2.55-2.85 1.05c-0.15-1.5 3-1.2 4.65 1.2c1.65 2.4 4.5 0.75 5.7-1.05" />
+      <path class="m-ink" d="M34 72c1.5-5.25 4.5-5.25 4.88 0c0.38-5.25 4.5-5.25 4.88 0c0.6 2.25 2.63 2.25 3.75-0.38c1.2-2.63 1.88-9-0.22-9c-1.95 0-1.5 6.75 1.2 9.3c1.8 1.5 4.13-0.15 4.72-2.7c0.45-1.95 3.75-2.25 3.9 0.15c0.15 2.25-3.45 3.15-4.05 0.75" />
+      <ellipse class="m-ink" cx="58" cy="92" rx="18" ry="6" />
+    </g>
+  </g>
+  <!-- the pen writes on it: a new line -->
+  <path class="m-ink m-draw m-quick" pathLength="1" style="--m-at: 7" d="M202 106c1.5-5 4-5 4.5 0c0.5-5 4-5 4.5 0c1 2 3 2 4-0.5c1-2.5 2-7 0-7c-2 0-1.5 6 1 7.5c2 1.5 4-0.5 4.5-2.5c0.5-2 3.5-2 3.5 0c0 2-3 3-3.5 0.5c0-1 2.5-0.5 4 1.5c1.5 1.5 4-0.5 4.5-2.5c0.5-2 3-2 3 0c0 2-2.5 2.5-2.5 1c0-1.5 3-1 4.5 1c1.5 2 4 1 5-1" />
+
+  <g class="m-leave" style="--m-at: 5.35">
+    <rect class="m-scrim" x="164" y="12" width="144" height="176" rx="6" />
+    <rect class="m-shadow" x="168" y="47" width="136" height="132" rx="8" />
+    <rect class="m-card" x="168" y="44" width="136" height="132" rx="8" />
+    <text class="m-title" x="182" y="62">Import</text>
+    <rect class="m-line" x="182" y="70" width="44" height="4" rx="2" />
+    <rect class="m-line-dim" x="182" y="80" width="28" height="4" rx="2" />
+    <rect class="m-chip" x="182" y="88" width="34" height="40" rx="4" />
+    <rect class="m-glyph" x="189" y="94" width="20" height="14" rx="2" />
+    <path class="m-glyph" d="M192 104V98l3 3 3-3v6M204 98v6m-2-2 2 2 2-2" />
+    <rect class="m-line-dim" x="188" y="116" width="20" height="4" rx="2" />
+    <rect class="m-chip" x="221" y="88" width="34" height="40" rx="4" />
+    <rect class="m-chip-on m-light" style="--m-at: 3.35" x="221" y="88" width="34" height="40" rx="4" />
+    <path class="m-glyph" d="M239.5 94h-6.5a1.5 1.5 0 0 0-1.5 1.5v13a1.5 1.5 0 0 0 1.5 1.5h10a1.5 1.5 0 0 0 1.5-1.5V99zM239.5 94v5h5" />
+    <path class="m-glyph-on m-light" style="--m-at: 3.35" d="M239.5 94h-6.5a1.5 1.5 0 0 0-1.5 1.5v13a1.5 1.5 0 0 0 1.5 1.5h10a1.5 1.5 0 0 0 1.5-1.5V99zM239.5 94v5h5" />
+    <rect class="m-line-dim" x="226" y="116" width="26" height="4" rx="2" />
+    <rect class="m-chip" x="260" y="88" width="34" height="40" rx="4" />
+    <rect class="m-glyph" x="270" y="94" width="14" height="14" rx="3" />
+    <path class="m-glyph" d="M274 105v-8l6 8v-8" />
+    <rect class="m-line-dim" x="266" y="116" width="18" height="4" rx="2" />
+    <path class="m-rule" d="M168 146H304" />
+    <rect class="m-chip-on" x="172" y="152" width="120" height="20" rx="6" />
+    <g class="m-leave" style="--m-at: 3.35">
+      <rect class="m-line" x="182" y="160" width="48" height="4" rx="2" />
+    </g>
+    <text class="m-label-on m-light" style="--m-at: 3.4" x="182" y="166">Choose files…</text>
+  </g>
+
+  <!-- the file Notability saved stays on the iPad; the link carries it
+       into Gamma as Choose files… is pressed -->
+  <g transform="translate(28 140)">
+    <g class="m-pop" style="--m-at: 2.1">
+      <rect class="m-shadow" x="0" y="2" width="76" height="18" rx="4" />
+      <rect class="m-card" x="0" y="0" width="76" height="18" rx="4" />
+      <rect class="m-chip-on" x="0" y="0" width="76" height="18" rx="4" />
+      <path class="m-glyph-on" d="M10 3.5h-4a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1h7a1 1 0 0 0 1-1V7.5zM10 3.5v4h4" />
+      <text class="m-code" x="18" y="13">Lab.note</text>
+    </g>
+  </g>
+  <path class="m-link m-draw m-quick" pathLength="1" style="--m-at: 4.35" d="M106 149H162" />
+  <path class="m-link m-light" style="--m-at: 4.8" d="M157 145l5 4-5 4" />
+  <g class="m-blink" style="--m-at: 4.4">
+    <g class="m-move" style="--m-at: 4.45; --m-dx: -44; --m-dy: 0">
+      <circle class="m-chip-on" cx="154" cy="149" r="4.5" />
+    </g>
+  </g>
+
+  <!-- the hand: Note, Export, the card, Choose files…, the pen, writing, aside -->
+  <circle class="m-ripple m-press" style="--m-at: 1" cx="98" cy="130" r="7" />
+  <circle class="m-ripple m-press" style="--m-at: 1.9" cx="98" cy="162" r="7" />
+  <circle class="m-ripple m-press" style="--m-at: 3.3" cx="250" cy="110" r="7" />
+  <circle class="m-ripple m-press" style="--m-at: 4.3" cx="288" cy="166" r="7" />
+  <circle class="m-ripple m-press" style="--m-at: 6.3" cx="184" cy="120" r="7" />
+  <g class="m-move" style="--m-at: 7.7; --m-dx: 110; --m-dy: -64">
+    <g class="m-move" style="--m-at: 7; --m-dx: -46; --m-dy: 0">
+      <g class="m-move" style="--m-at: 6.55; --m-dx: -18; --m-dy: 14">
+        <g class="m-move" style="--m-at: 5.4; --m-dx: 104; --m-dy: 46">
+          <g class="m-move" style="--m-at: 3.6; --m-dx: -38; --m-dy: -56">
+            <g class="m-move" style="--m-at: 2.35; --m-dx: -152; --m-dy: 52">
+              <g class="m-move" style="--m-at: 1.25; --m-dx: 0; --m-dy: -32">
+                <g class="m-move" style="--m-at: 0.3; --m-dx: -38; --m-dy: 66">
+                  <g transform="translate(136.4 168.4) scale(0.8)">
+                    <path class="m-pointer" d="M2 2 L2 20 L7 15.5 L10.5 23 L14 21.5 L10.5 14 L17 14 Z" />
+                  </g>
+                </g>
+              </g>
+            </g>
+          </g>
+        </g>
+      </g>
+    </g>
+  </g>
+</svg>

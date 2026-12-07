@@ -57,10 +57,6 @@ try {
   browser = await chromium.launch({ headless: true });
   const ctx = await account.context(browser, { viewport: VIEW, deviceScaleFactor: 1, colorScheme: 'light', locale: 'en-US' });
   await fakeAiModels(ctx, MODELS);
-  // The home search shows each result's details, as in the docs stills.
-  await ctx.addInitScript(() => {
-    try { localStorage.setItem('gamma-search-details-home', '1'); } catch {}
-  });
   const page = await ctx.newPage();
   page.on('pageerror', e => console.log('Page error:', e.message));
   const shots = [];

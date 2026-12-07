@@ -133,7 +133,7 @@ def _placed_after(scope: dict, images) -> str:
     """What a placing call's answer says after it: to check the picture
     (when one is attached), and how the change is taken back — from the
     reply in Gamma's chat; over MCP (``link_base``), which has no reply, by
-    undo_change with the change id the adapter adds (gamma/mcp_changes.py)."""
+    undo_change with the change id the adapter adds (gamma/agent_changes.py)."""
     mcp = bool(scope.get("link_base"))
     check = (" A picture of the page as it is now is attached: check that it is where you meant"
              + ("; if not, undo_change takes it back to try again." if mcp
@@ -240,7 +240,7 @@ def _run_add_sheet(conn, ws: str, scope: dict, args: dict):
 TOOLS = [
     {
         "perm": "draw", "kind": "create", "scopes": ("folder", "page"), "mutating": True,
-        "run": _run_placed("draw"), "preview": _preview_placed("draw"),
+        "run": _run_placed("draw"), "preview": _preview_placed("draw"), "tracked": True, "page_write": True,
         "spec": {
             "name": "draw",
             "description": (
@@ -300,7 +300,8 @@ TOOLS = [
     },
     {
         "perm": "draw", "kind": "create", "scopes": ("folder", "page"), "mutating": True,
-        "run": _run_placed("add_text_box"), "preview": _preview_placed("add_text_box"),
+        "run": _run_placed("add_text_box"), "preview": _preview_placed("add_text_box"), "tracked": True,
+        "page_write": True,
         "spec": {
             "name": "add_text_box",
             "description": (
@@ -332,7 +333,8 @@ TOOLS = [
     },
     {
         "perm": "draw", "kind": "create", "scopes": ("folder", "page"), "mutating": True,
-        "run": _run_placed("place_picture"), "preview": _preview_placed("place_picture"),
+        "run": _run_placed("place_picture"), "preview": _preview_placed("place_picture"), "tracked": True,
+        "page_write": True,
         "spec": {
             "name": "place_picture",
             "description": (
@@ -360,7 +362,7 @@ TOOLS = [
     },
     {
         "perm": "draw", "kind": "create", "scopes": ("folder", "page"), "mutating": True,
-        "run": _run_add_sheet, "preview": _preview_add_sheet,
+        "run": _run_add_sheet, "preview": _preview_add_sheet, "tracked": True, "page_write": True,
         "spec": {
             "name": "add_sheet",
             "description": (

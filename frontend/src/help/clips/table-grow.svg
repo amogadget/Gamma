@@ -1,0 +1,118 @@
+<svg viewBox="0 0 320 200" xmlns="http://www.w3.org/2000/svg" focusable="false" data-len="7" data-beats="1.25 2.75 4.35" aria-label="The + under a table adds a row, the + beside it adds a column, a cell is typed in place">
+  <!-- Tables are edited in place (editor/MdTools.jsx MdTableWrap; app.css
+       .mdTableAdd, .mdTableCellInput). In Notes, a note and a small table
+       in line with its text (.mdTableWrap has no inset): a header row (th
+       on the block background) and two rows, two columns. With the pointer
+       on the table, its two + strips show, dashed: one under it (Add row)
+       and one on its right (Add column). The + under it is pressed: the
+       strip and the notes below move down, and a new row opens under the
+       last one (addRow). The + on the right is pressed, no cell being
+       open: the strip moves right and a new, empty column opens from the
+       table's right edge, narrow as an empty column lays out (addCol). A
+       click in the new row's first cell opens the cell's field there,
+       ringed in the accent, and a word is typed in it. The pointer steps
+       aside off the table; the field stays open, so the strips stay
+       (.mdTableWrap:focus-within). The hover's column and row handles are
+       left out.
+       Beats: 1.25 + under the table, 2.75 + on its right, 4.35 the click
+       in the new cell. The accent is the cell being typed in. -->
+
+  <!-- the Notes window, a note above the table -->
+  <rect class="m-card" x="12" y="12" width="296" height="176" rx="6" />
+  <path class="m-glyph" d="M19 19h.01M22 19h.01M19 22h.01M22 22h.01M19 25h.01M22 25h.01" />
+  <text class="m-label" x="28" y="26">Notes</text>
+  <path class="m-glyph" d="M291 19l5 5M296 19l-5 5" />
+  <path class="m-rule" d="M12 32H308" />
+  <rect class="m-line-dim" x="28" y="44" width="172" height="4" rx="2" />
+  <rect class="m-line-dim" x="28" y="52" width="120" height="4" rx="2" />
+
+  <!-- the table: a header and two rows, two columns -->
+  <rect class="m-card" x="28" y="64" width="160" height="60" rx="2" />
+  <rect class="m-chip" x="28" y="64" width="160" height="20" rx="2" />
+  <path class="m-rule" d="M28 84H188M28 104H188M108 64V124" />
+  <rect class="m-line" x="36" y="72" width="40" height="4" rx="2" />
+  <rect class="m-line" x="116" y="72" width="44" height="4" rx="2" />
+  <rect class="m-line-dim" x="36" y="92" width="48" height="4" rx="2" />
+  <rect class="m-line-dim" x="116" y="92" width="36" height="4" rx="2" />
+  <rect class="m-line-dim" x="36" y="112" width="32" height="4" rx="2" />
+  <rect class="m-line-dim" x="116" y="112" width="52" height="4" rx="2" />
+
+  <!-- the new row, opening under the last -->
+  <g transform="translate(28 124)">
+    <g class="m-grow-y" style="--m-at: 1.3">
+      <rect class="m-card" x="0" y="0" width="160" height="20" rx="2" />
+      <path class="m-rule" d="M80 0V20" />
+    </g>
+  </g>
+
+  <!-- the new column, empty and narrow, opening from the table's right edge -->
+  <g transform="translate(188 64)">
+    <g class="m-grow-x" style="--m-at: 2.85">
+      <rect class="m-card" x="0" y="0" width="48" height="80" rx="2" />
+      <rect class="m-chip" x="0" y="0" width="48" height="20" rx="2" />
+      <path class="m-rule" d="M0 20H48M0 40H48M0 60H48" />
+    </g>
+  </g>
+
+  <!-- the cell's field in the new row: ringed while it is typed in -->
+  <g class="m-light" style="--m-at: 4.4">
+    <rect class="m-card" x="28" y="124" width="80" height="20" rx="2" />
+    <rect class="m-link" x="27" y="123" width="82" height="22" rx="3" />
+  </g>
+  <rect class="m-line-dim m-type" style="--m-at: 4.5; --m-dur: 0.5" x="36" y="132" width="44" height="4" rx="2" />
+
+  <!-- the + strips, shown with the pointer on the table, then with the
+       field open. Under it: moved down with the new row, then as wide as
+       the new column too -->
+  <g class="m-light" style="--m-at: 0.9">
+    <g class="m-leave" style="--m-at: 1.3">
+      <rect class="m-well m-light" style="--m-at: 1" x="28" y="128" width="160" height="12" rx="2" />
+    </g>
+    <g class="m-leave" style="--m-at: 2.85">
+      <g class="m-move" style="--m-at: 1.3; --m-dx: 0; --m-dy: -20">
+        <rect class="m-slot" x="28" y="148" width="160" height="12" rx="2" />
+        <path class="m-glyph" d="M104 154h8M108 150v8" />
+      </g>
+    </g>
+    <g class="m-light" style="--m-at: 2.85">
+      <rect class="m-slot" x="28" y="148" width="208" height="12" rx="2" />
+      <path class="m-glyph" d="M128 154h8M132 150v8" />
+    </g>
+    <!-- on its right: as tall as the new row too, then moved right -->
+    <g class="m-leave" style="--m-at: 1.3">
+      <rect class="m-slot" x="192" y="64" width="12" height="60" rx="2" />
+      <path class="m-glyph" d="M194 94h8M198 90v8" />
+    </g>
+    <g class="m-move" style="--m-at: 2.85; --m-dx: -48; --m-dy: 0">
+      <g class="m-leave" style="--m-at: 2.85">
+        <rect class="m-well m-light" style="--m-at: 2.5" x="240" y="64" width="12" height="80" rx="2" />
+      </g>
+      <g class="m-light" style="--m-at: 1.3">
+        <rect class="m-slot" x="240" y="64" width="12" height="80" rx="2" />
+        <path class="m-glyph" d="M242 104h8M246 100v8" />
+      </g>
+    </g>
+  </g>
+
+  <!-- the notes under the table, moved down by the new row -->
+  <g class="m-move" style="--m-at: 1.3; --m-dx: 0; --m-dy: -20">
+    <rect class="m-line-dim" x="28" y="172" width="160" height="4" rx="2" />
+    <rect class="m-line-dim" x="28" y="180" width="104" height="4" rx="2" />
+  </g>
+
+  <!-- the hand: + under the table, + on the right, the new cell, aside -->
+  <circle class="m-ripple m-press" style="--m-at: 1.25" cx="120" cy="137" r="7" />
+  <circle class="m-ripple m-press" style="--m-at: 2.75" cx="198" cy="116" r="7" />
+  <circle class="m-ripple m-press" style="--m-at: 4.35" cx="86" cy="138" r="7" />
+  <g class="m-move" style="--m-at: 5.25; --m-dx: -186; --m-dy: 34">
+    <g class="m-move" style="--m-at: 3.5; --m-dx: 112; --m-dy: -22">
+      <g class="m-move" style="--m-at: 1.95; --m-dx: -78; --m-dy: 21">
+        <g class="m-move" style="--m-at: 0.3; --m-dx: 140; --m-dy: 59">
+          <g transform="translate(270.4 102.4) scale(0.8)">
+            <path class="m-pointer" d="M2 2 L2 20 L7 15.5 L10.5 23 L14 21.5 L10.5 14 L17 14 Z" />
+          </g>
+        </g>
+      </g>
+    </g>
+  </g>
+</svg>

@@ -37,6 +37,9 @@ import { picturesBySurface } from "../markup/picture.js";
 import { groupsBySurface } from "../ink/inkSurfaces.js";
 import { inkBySheet, sheetsOf } from "../notebook/notebook.js";
 import { BlockTree } from "../editor/BlockTree";
+import { useWatchPage } from "../chat/noteReview.js";
+import { pageReading, useReading } from "../editor/pageReading.js";
+import { ReviewModeStandIn } from "../editor/ReviewMode";
 import { refLabelsByBlock } from "../editor/refLabels.js";
 import { FileChipContext } from "../transfers/FileChip";
 import { blocksToHighlights, flattenBlocks, isFolded, isInkGroup, positionKeyOf } from "../shared/model/blockModel.js";
@@ -46,8 +49,16 @@ import { documentFileUrl, documentViewerUrl, fileHash, isPdf, pageDocument } fro
 import { documentView, viewerOf } from "../documents/documentView.js";
 import DocumentPane from "../documents/DocumentPane.jsx";
 import { API, apiJson, assetUrl } from "../shared/lib/utils";
-import { ExportIcon, InfoIcon, LabelIcon, MessageSquareIcon, NotebookIcon, PaperclipIcon, TrashIcon } from "../shared/ui/Icons";
+import { ExportIcon, InfoIcon, LabelIcon, MessageSquareIcon, MoreIcon, NotebookIcon, PaperclipIcon, TrashIcon } from "../shared/ui/Icons";
+import { InWindowHeader } from "../shared/ui/Widgets";
+import { PAGE_HEADER, pageHeaderPlaces } from "../app/pageHeaderItems.js";
 import { t } from "../shared/i18n/i18n.js";
+
+// The page header's buttons' stand-ins, by id (app/pageHeaderItems.js).
+const HEADER_ICONS = {
+  comment: <MessageSquareIcon size={16} />, attach: <PaperclipIcon size={16} />, info: <InfoIcon size={16} />,
+  export: <ExportIcon size={16} />, delete: <TrashIcon size={16} />,
+};
 
 const PRESS_SLOP = 8;
 const EMPTY = Object.freeze([]);
@@ -91,17 +102,28 @@ export function notesPlaceOf(list) {
 
 // `shared`: what App lends every view, {refCache, onFetchRefs, onCacheRef,
 // libTree, fileChipCtx, commentsOn, keybindings, enterNewBlock, pages,
-// textScaleStyle, darkPage, hideEmbeddedAnnots, canWrite, labels, exportButton}.
+// textScaleStyle, darkPage, hideEmbeddedAnnots, canWrite, labels, review,
+// pageHeader (the page header's layout in effect, app/pageHeaderItems.js)};
+// `canWrite`, the workspace's (the page's own Reading,
+// editor/pageReading.js, is the view's to know: such a page shows as a
+// viewer's).
 export default function PagePane({ pageId, title, dock = false, overlay, scroll, startPage = 0, zoom: zoomIn = "page-width",
   pdfHidden = false, notebookView = false, notesPlace = null, shared, onScroll, onZoom, onNotesPlace, onActivate }) {
+  // The agents' changes on the page shown are read while it shows
+  // (chat/noteReview.js), so a press that makes it live finds them drawn.
+  useWatchPage(pageId, !!shared?.review);
+  const reading = useReading(pageId);
+  const canWrite = !!shared?.canWrite && !reading;
   const [page, setPage] = useState(() => {
     const kept = TREES.get(pageId);
     return kept ? { id: pageId, ...kept, error: "" } : { id: null, block: null, children: EMPTY, error: "" };
   });
   useEffect(() => {
     let on = true;
+    const since = pageReading.mark();
     apiJson(`${API}/blocks/${pageId}/subtree`).then((data) => {
       if (!on) return;
+      pageReading.knowReading(pageId, data.reading, since);
       const children = data.block?.children || [];
       setPage({ id: pageId, block: data.block, children: overlay ? overlay(pageId, children) : children, error: "" });
     }, (err) => { if (on) setPage((p) => (p.id ? p : { id: pageId, block: null, children: EMPTY, error: err?.message || String(err) })); });
@@ -168,11 +190,11 @@ export default function PagePane({ pageId, title, dock = false, overlay, scroll,
   // and none of the live page's journal, peers' strokes or surface sizes
   // (`preview`, MarkupLayers.jsx).
   const tools = useMemo(() => ({
-    readOnly: true, preview: true, canWrite: !!shared?.canWrite,
+    readOnly: true, preview: true, canWrite,
     ink: { tool: null, penTool: null, penOnly: false, clip: false, keys: {}, ruler: null, zoom: null, aiWork: null },
     text: { armed: false, style: null, zotero: false },
     actions: { onJump: () => press(), onActivate: () => press() },
-  }), [press, shared?.canWrite]);
+  }), [press, canWrite]);
 
   let body;
   if (page.error) body = <div className="pagePaneHint">{t("Could not open this page: {message}", { message: page.error })}</div>;
@@ -189,7 +211,7 @@ export default function PagePane({ pageId, title, dock = false, overlay, scroll,
       onScroll={onScroll} onZoom={onZoom} reportRef={reportRef} zoomRef={zoomRef} />;
   } else {
     body = <NotesView pageId={pageId} block={page.block} children_={page.children} title={title} dock={dock} doc={doc}
-      hasSheets={sheets.length > 0} notebookView={notebookView} marks={marks} url={url} notesPlace={notesPlace} shared={shared}
+      hasSheets={sheets.length > 0} notebookView={notebookView} marks={marks} url={url} notesPlace={notesPlace} shared={shared} canWrite={canWrite}
       press={press} foldsRef={foldsRef} onNotesPlace={onNotesPlace} onScroll={onScroll} reportRef={reportRef} />;
   }
   return (
@@ -312,10 +334,9 @@ function BookView({ pageId, sheets, marks, zoomIn, place, onScroll, onZoom, repo
 // buttons at rest, and the tree in BlockTree's preview. Inside a group it
 // stands where the live notes stand when a page has no viewer (div.main
 // pdfHidden); in the dock it is the window's body.
-function NotesView({ pageId, block, children_, title, dock, doc, hasSheets, notebookView, marks, url, notesPlace, shared, press, foldsRef,
-  onNotesPlace, onScroll, reportRef }) {
+function NotesView({ pageId, block, children_, title, dock, doc, hasSheets, notebookView, marks, url, notesPlace, shared, canWrite, press,
+  foldsRef, onNotesPlace, onScroll, reportRef }) {
   const listRef = useRef(null);
-  const canWrite = !!shared?.canWrite;
   const [folds, setFolds] = useState(() => ({}));
   foldsRef.current = Object.keys(folds).length ? folds : null;
   const view = useMemo(() => ({ editingId: null, folds }), [folds]);
@@ -388,6 +409,10 @@ function NotesView({ pageId, block, children_, title, dock, doc, hasSheets, note
   }, [pageId, hasSheets, notebookView, onNotesPlace, onScroll, reportRef]);
 
   const props = block?.properties || {};
+  const header = pageHeaderPlaces(shared?.pageHeader || PAGE_HEADER.DEFAULT, {
+    comment: !!shared?.commentsOn, attach: !!shared?.labels && (!!doc || canWrite),
+    info: !!shared?.labels && (isPdf(doc) || !!props.meta), export: true, delete: !!shared?.labels,
+  });
   const chips = shared?.libTree ? filingChips(shared.libTree, { folders: props.folders || [], labels: props.labels || [] }) : { folders: [], labels: [] };
   const sidebar = (
     <div className="sidebar">
@@ -411,23 +436,23 @@ function NotesView({ pageId, block, children_, title, dock, doc, hasSheets, note
             </div>
           ) : null}
         </div>
+        {/* in the Notes window, its title bar, as the live page's (InWindowHeader) */}
         <div className="pageHeadSide">
+          <InWindowHeader>
           <div className="pageActionCol">
-            {shared?.commentsOn ? <button type="button" className="pageActionBtn pageCommentBtn" tabIndex={-1} onClick={() => press()}><MessageSquareIcon size={16} /></button> : null}
-            {shared?.labels ? (<>
-              {hasSheets && !doc ? (
-                <button type="button" className="uiBtn sm ghost" tabIndex={-1} onClick={() => press()}><NotebookIcon size={16} /> {t("Notebook")}</button>
-              ) : null}
-              {doc || canWrite ? (
-                <button type="button" className={`pageActionBtn ${doc ? "active" : ""}`} tabIndex={-1} onClick={() => press()}><PaperclipIcon size={16} /></button>
-              ) : null}
-              {isPdf(doc) || props.meta ? <button type="button" className="pageActionBtn" tabIndex={-1} onClick={() => press()}><InfoIcon size={16} /></button> : null}
-            </>) : null}
-            {shared?.exportButton ? <button type="button" className="pageActionBtn" tabIndex={-1} onClick={() => press()}><ExportIcon size={16} /></button> : null}
-            {shared?.labels ? (
-              <button type="button" className="pageActionBtn pageDeleteBtn" tabIndex={-1} disabled={!canWrite} onClick={() => press()}><TrashIcon size={16} /></button>
+            {/* the account's mode, as the live page's header has it where it may be changed */}
+            {shared?.review ? <ReviewModeStandIn pageId={pageId} onPress={() => press()} /> : null}
+            {shared?.labels && hasSheets && !doc ? (
+              <button type="button" className="uiBtn sm ghost" tabIndex={-1} onClick={() => press()}><NotebookIcon size={16} /> {t("Notebook")}</button>
             ) : null}
+            {/* the live page's buttons in the account's order (pageHeaderPlaces), then its ⋯ */}
+            {header.shown.map((id) => (
+              <button key={id} type="button" tabIndex={-1} disabled={id === "delete" && !canWrite} onClick={() => press()}
+                className={`pageActionBtn${{ comment: " pageCommentBtn", attach: doc ? " active" : "", delete: " pageDeleteBtn" }[id] || ""}`}>{HEADER_ICONS[id]}</button>
+            ))}
+            {header.more.length ? <button type="button" className="pageActionBtn" tabIndex={-1} onClick={() => press()}><MoreIcon size={16} /></button> : null}
           </div>
+          </InWindowHeader>
         </div>
       </div>
       <div className="blockList" ref={listRef} style={shared?.textScaleStyle}>

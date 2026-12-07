@@ -1,0 +1,95 @@
+/* The app's clip player (help/Clip.jsx; docs/dev/help.md, "Clips"): the
+   box a clip is inlined into, the element its clock runs on, the modes and
+   the play state. The grammar the clip is drawn in is clips.css; this file
+   is the app's only, never copied into the docs copies. */
+
+/* The box: its height comes from the clip's ratio through an inline
+   aspect-ratio, so a card is already its final size when place.js
+   measures it. */
+.clip {
+  width: 100%;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--bg-page);
+  overflow: hidden;
+}
+.clip svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  opacity: var(--m-o);
+}
+
+/* The clock: one m-loop (clips.css) on the box, or on the .clipClock
+   around it (a topic's part, so its steps read the same clock). Clip.jsx
+   sets data-ready once the svg is in the DOM, with data-mode and --m-len
+   (the clip's data-len); data-paused while the clip is not playing, less
+   than half in view, or the document is hidden.
+   card  two loops, ending at 96 % of the second, before the fade, so the
+         rest never blinks (a tour's card)
+   part  three loops, the same way (a topic in Help, with Replay)
+   loop  for as long as it is shown (the welcome deck, a hover card)
+   still the finished picture */
+.clip[data-ready]:is([data-mode="card"], [data-mode="part"], [data-mode="loop"]),
+.clipClock[data-ready]:is([data-mode="card"], [data-mode="part"], [data-mode="loop"]) {
+  animation: m-loop calc(var(--m-len, 4.8) * 1s) linear 1.96; /* ds-allow: a clip's clock runs at an even pace over its own loop */
+}
+.clip[data-ready][data-mode="part"],
+.clipClock[data-ready][data-mode="part"] { animation-iteration-count: 2.96; }
+.clip[data-ready][data-mode="loop"],
+.clipClock[data-ready][data-mode="loop"] { animation-iteration-count: infinite; }
+/* As specific as the clock's rule, and after it: its shorthand sets the
+   play state too. */
+.clip[data-ready][data-paused],
+.clipClock[data-ready][data-paused] { animation-play-state: paused; }
+
+/* Reduced motion: the finished picture, always (and at once: app.css's
+   rule would run the clock for a millisecond and land on it). A Play the
+   user presses (Clip's replay) runs one loop, data-once, through the
+   app-wide rule. */
+@media (prefers-reduced-motion: reduce) {
+  .clip[data-ready]:not([data-once]),
+  .clipClock[data-ready]:not([data-once]) { animation: none; }
+  .clip[data-ready][data-once],
+  .clipClock[data-ready][data-once] {
+    animation-duration: calc(var(--m-len, 4.8) * 1s) !important;
+    animation-delay: 0s !important;
+    animation-iteration-count: 0.96 !important;
+  }
+}
+
+/* The stage: the accent-tinted ground a clip sits on where it is the
+   subject (a topic's part in Help, a hover card), the box raised on it. A
+   control over the clip (Pause, Play, Replay: .clipCtl) sits in its
+   corner. */
+.clipStage {
+  position: relative;
+  padding: var(--space-4);
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--accent) 9%, var(--bg-elevated));
+}
+.clipStage .clip {
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-1);
+}
+.clipCtl {
+  position: absolute;
+  right: var(--space-3);
+  bottom: var(--space-3);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--ctl-icon-btn-xs);
+  height: var(--ctl-icon-btn-xs);
+  padding: 0;
+  border: 1px solid var(--border-subtle);
+  border-radius: 50%;
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+  box-shadow: var(--shadow-1);
+  cursor: pointer;
+  transition: background-color var(--dur-fast), color var(--dur-fast);
+}
+@media (hover: hover) {
+  .clipCtl:hover { background: var(--bg-hover); color: var(--text-primary); }
+}

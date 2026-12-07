@@ -18,7 +18,7 @@ from conftest import drop_user, login, make_user, workspace_of
 from ocr_fake import GARBLE, install, layered_scan
 from ocr_fixtures import printed_scan_pdf
 
-from gamma import jobs, ocr_engine, pdf_ocr, pdf_text, storage
+from gamma import jobs, ocr_engine, ocr_run, pdf_ocr, pdf_text, storage
 from gamma.db import connect_data_db
 from gamma.documents.model import url_hash
 from gamma.routers.ocr import ELSEWHERE, GUESTS, STOPPING
@@ -95,7 +95,7 @@ def test_a_run_through_the_api_and_what_it_reads_back(alice, monkeypatch):
     r = start(alice, page_id)
     assert r.status_code == 200, r.text
     job = r.json()
-    assert job["kind"] == "ocr" and job["title"] == "Recognizing the text of “A scanned paper”"
+    assert job["kind"] == "ocr" and job["title"] == "Running OCR on “A scanned paper”"
     assert job["params"] == {"page_id": page_id, "doc_id": doc, "title": "A scanned paper"}
     done = jobs.wait(job["id"])
     assert done["state"] == "done" and done["result"]["recognized"] == 1 and done["result"]["scanned"] == 1
@@ -158,9 +158,9 @@ def test_who_may_start_and_which_pdfs(alice, guest, monkeypatch):
 def test_a_server_without_the_engine_answers_503(alice, monkeypatch):
     install(monkeypatch)
     page_id, _doc = scan_page(alice)
-    monkeypatch.setattr(ocr_engine, "check", lambda: "Text recognition is turned off on this server.")
+    monkeypatch.setattr(ocr_engine, "check", lambda: "OCR is turned off on this server.")
     r = start(alice, page_id)
-    assert r.status_code == 503 and r.json()["detail"] == "Text recognition is turned off on this server."
+    assert r.status_code == 503 and r.json()["detail"] == "OCR is turned off on this server."
 
 
 def test_one_run_at_a_time_for_a_workspaces_file_whoever_starts_it(alice, lab, monkeypatch):
@@ -168,14 +168,14 @@ def test_one_run_at_a_time_for_a_workspaces_file_whoever_starts_it(alice, lab, m
     ws, bob = lab
     page_id, doc = scan_page(alice, headers=_in(ws))
     started, release = threading.Event(), threading.Event()
-    real = pdf_ocr.run
+    real = ocr_run.run
 
     def held(*args, progress=None, **kwargs):
         started.set()
         assert release.wait(10), "the test never let the run go on"
         return real(*args, progress=progress, **kwargs)
 
-    monkeypatch.setattr(pdf_ocr, "run", held)
+    monkeypatch.setattr(ocr_run, "run", held)
     try:
         first = start(alice, page_id, _in(ws)).json()
         assert started.wait(10)

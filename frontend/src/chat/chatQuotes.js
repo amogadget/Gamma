@@ -42,6 +42,11 @@ export function withChatQuotes(text, quotes = []) {
   return quoted ? (text ? `${quoted}\n\n${text}` : quoted) : text;
 }
 
+// Whether a line of a user message is a quote's: ">" after at most three
+// spaces, Markdown's rule. The quotes, the skills' mentions (chat/skills.js)
+// and the titles (gamma/skills.py) read the same lines as quotes.
+export const isQuoteLine = (line) => /^ {0,3}>/.test(line);
+
 // A user message's text as the bubble draws it: runs of "> " lines are
 // quotes (the passages a message quoted, its marker stripped), the rest the
 // user's words. [{quote, text}], in order, none empty.

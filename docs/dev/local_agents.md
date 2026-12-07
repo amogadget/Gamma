@@ -297,14 +297,15 @@ the chat's reply, or the thread's when it wrote none there. Every text of
 the agent's that Gamma stores to be read rendered is `prompt.inert` first
 ("Trust").
 
-A chat turn whose message ran one of the owner's skills gets a section
-before `## The message`, `## The skill /name`: a line saying the owner
-ran it and that its instructions are part of the owner's request, then the
-instructions in a fenced `markdown` block, rendered at the claim from the
-account's catalog by the skill's id (`chats.skill_of`; a far turn's come
-rendered with its claim, `turn.skill`). A skill gone by then fails the
-turn: it never runs the arguments without the instructions. The earlier
-messages a fresh session is given write such a message as `/name args`
+A chat turn whose message ran the owner's skills gets a section for each,
+in the order of the mentions, before `## The message`, `## The skill
+/name`: a line saying the owner ran it and that its instructions are part
+of the owner's request, then the instructions in a fenced `markdown`
+block, rendered at the claim from the account's catalog by the skill's id
+(`chats.skills_of`; a far turn's come rendered with its claim,
+`turn.skills`). A skill gone by then fails the turn: it never runs the
+text without the instructions. The earlier messages a fresh session is
+given write such a message as its text, the mentions in it
 ([skills.md](skills.md#a-computers-agent)).
 
 ## A comment sent to an agent
@@ -806,8 +807,9 @@ steps").
   (`db.delete_workspace_prefs`); nothing else reads it. Its paths are
   relative to the directory.
 - **Messages.** The person's: `{id, role: "user", text, selections:
-  [{text, page, box}], at, skill?}` (`skill` the skill the message ran,
-  `{id, name, args}`, its text the arguments: [skills.md](skills.md#a-computers-agent);
+  [{text, page, box}], at, skills?}` (`skills` the skills the message ran,
+  `[{id, name, args}]`, its text keeping their mentions; one from before
+  several has `skill`: [skills.md](skills.md#a-computers-agent);
   at most 20 selections, 2,000 characters a
   quote; the box kept, since the source line is looked up when the turn
   starts). The agent's: `{id, role: "agent", agent, label, turn_id, state:
@@ -998,12 +1000,13 @@ steps").
   `default` entry), `--effort` and the `fastMode` setting (`true` for
   fast, `false` for standard) in its one `--settings`, beside a turn
   with ask's rule, which `--restricted` would not read from the person's
-  settings. The agent's message records them. The composer's chip
-  (`chat/AgentChip.jsx`, Gamma AI's) lists the agent's models, and the
-  model's efforts and speeds and where it works as sections
-  (`useComputerSide`'s `chip`), each Default naming the model's own
-  where the agent says (*Default (fast)*), the speed chosen drawn as
-  Gamma AI's glyph; the choice is the conversation's.
+  settings. The agent's message records them. The composer's model chip
+  (`chat/ModelChip.jsx`, Gamma AI's) lists the agent's models in its
+  panel, the model's efforts on the slider, which stands on the model's own
+  where the agent says it and none is picked, and the Fast button where the
+  model can run fast (`useComputerSide`'s `chip`; a model whose own speed
+  is fast starts on, and off is `standard`); the choice is the
+  conversation's, and Flex is not the chat's to pick.
 - **The reply as it is typed.** A turn's driver streams
   (`stream=True`): Codex keeps
   `item/agentMessage/delta`, Claude Code runs with
@@ -1895,7 +1898,7 @@ and nothing of the turn's row.
 | GET | `/api/folder-links/page/{page_id}` | the page's `vault` gains the same `agent` (`folder_links.page_vault`), on a server that runs agents only, and `mine` (whether this account made the vault) on every server. Turning an agent on or off tells each open page of every work folder here `{t: "vault"}` (`folder_links.agents_changed`, `_tell_open_pages`, from `collab.open_pages()`), so its chip and the comments' @ menu read it again |
 | POST, PATCH | `/api/pages/{id}/comments`, `/api/comments/{id}` | a comment sent to an agent (`to`, or its `@name`) is a turn of its thread too, answered as `turn` ("A comment sent to an agent") |
 | GET | `/api/local-agents/chat?bucket=&version=&agent=&thread=&conversation=` | the chat's computer side ("The chat's computer side") of a bucket (a page's id, a folder's or `home`), an account with an agent on here, a co-author an agent here serves (a synced folder's file or folder alone), or the vault's maker on its work folder: `{computer, conversation}`, `computer` the strip (`{agent, label, ready, problem, models, folder, paused, turn, session, folder_id, dir, grants, lent}`, `agent` the one picked (`agent`, while the account turned it on or its owner lends it) or else the account's first (`store.agent_for`, else the first lent), null for none, `session` whether a terminal can continue the conversation (never a co-author's), `ready` and `problem` from `catalog.cached`, `turn` `runner.chat_state` or null, `folder`, `folder_id` and `paused` the work folder's ("", null and false outside one), `dir` where the agent works (`{kind: "vault", name, path}`, the path for the vault's maker alone; `{kind: "offered", id, name}`; null for a directory of its own), `grants` the commands allowed in the conversation in that directory, `[{command, cwd, host}]` (none for a co-author's), `lent` `{by}` for an agent another account lends, else null) and `conversation` the bucket's active one (`{id, title, agent, thread_id, messages, version}`, null for none, and for one of another agent than `agent`), or with `thread` the account's conversation of that comment thread on the bucket, else a co-author's there with the account's agent ("A comment sent to an agent", "A co-author's turn"), or with `conversation` a co-author's chat conversation of the bucket with the account's agent (`chats.lent_one`; null for any other), a co-author's carrying `person`, their username; with `version` the stored one, `{computer, same: true}` |
-| POST | `/api/local-agents/chat/turns` | `{bucket, text, selections?, id?, agent?, model?, effort?, dir?, skill?}` → 202 `{conversation, turn: {id, state}}`, `agent` the one picked (left out, the account's first, `store.agent_for`; another computer's turn runs that computer's), `dir` where the conversation works outside a work folder kept here (an offered directory's id, or `""` for one of its own; left out, the active conversation's): another `agent` or a `dir` other than the active conversation's starts a new one (`chats.begin`); `skill` the skill the message runs (`{id, name, args}`, [skills.md](skills.md#a-computers-agent)), 400 `{detail: "The skill /x was deleted or turned off.", kind: "skill"}` (`skills.SkillGone`) for one the account's catalog does not hold; 400 for no text and no skill, past 20,000 characters, a malformed `id`, a `dir` no offered directory has, or a model or effort the agent did not list; 409 while a turn of the conversation is queued or running ("Codex is still working on the last message…", named by that turn's agent), while the account has no agent on here ("Turn on Codex or Claude Code in Settings → AI → Local agents first.") or not the one picked ("Turn on Claude Code in Settings → AI first."), for a folder paused or choosing its files, for an agent known not to be ready (its problem), and for a skill turn on another computer that did not announce `skills` ("Update Gamma on TIM-PC to run skills there."); 403 when the account is no editor or writes are refused. A repeated `id` (the person's message's) answers the turn it made |
+| POST | `/api/local-agents/chat/turns` | `{bucket, text, selections?, id?, agent?, model?, effort?, dir?, skills?}` → 202 `{conversation, turn: {id, state}}`, `agent` the one picked (left out, the account's first, `store.agent_for`; another computer's turn runs that computer's), `dir` where the conversation works outside a work folder kept here (an offered directory's id, or `""` for one of its own; left out, the active conversation's): another `agent` or a `dir` other than the active conversation's starts a new one (`chats.begin`); `skill` the skill the message runs (`{id, name, args}`, [skills.md](skills.md#a-computers-agent)), 400 `{detail: "The skill /x was deleted or turned off.", kind: "skill"}` (`skills.SkillGone`) for one the account's catalog does not hold; 400 for no text and no skill, past 20,000 characters, a malformed `id`, a `dir` no offered directory has, or a model or effort the agent did not list; 409 while a turn of the conversation is queued or running ("Codex is still working on the last message…", named by that turn's agent), while the account has no agent on here ("Turn on Codex or Claude Code in Settings → AI → Local agents first.") or not the one picked ("Turn on Claude Code in Settings → AI first."), for a folder paused or choosing its files, for an agent known not to be ready (its problem), and for a skill turn on another computer that did not announce `skills` ("Update Gamma on TIM-PC to run skills there."); 403 when the account is no editor or writes are refused. A repeated `id` (the person's message's) answers the turn it made |
 | POST | `/api/local-agents/chat/turns/{id}/stop` | `{stopped}` (`runner.stop_chat`); the conversation's account's, or its agent's owner's (`chats.readable`) |
 | POST | `/api/local-agents/chat/turns/{id}/steer` | `{id, text, selections?}` → `{steered: true}`: a message steered into the running turn (`runner.steer_chat`; a turn on another computer kept for it, `far_turns.steer_run`, and the computer woken). The conversation's own account alone. 400 for no text, past 20,000 characters or a malformed `id`; 404 for a turn of no conversation of the account's; 409 for one that takes none now ("The agent is not taking messages now: …"): queued, ended, or its agent refused it, and for a body with `skill` ("A message that runs a skill goes as a turn of its own.", which the client then queues) |
 | POST | `/api/local-agents/chat/new` | `{bucket}` → `{conversation: null}`, the active conversation archived whichever its agent; 409 while a turn runs |
@@ -1921,9 +1924,10 @@ nobody else learns it exists), 403 for a token or the guest
 
 - **Comments** (`comments/comments.js`): a computer agent's comment
   (`agent_kind: "computer"`, `agent_on` its computer) reads *Codex* with
-  *on TIM-PC, for tim* after it (`agentFor`) beside its bot avatar
+  *on TIM-PC, for bob* after it (`agentFor`) beside its bot avatar
   (`AgentAvatar`), and its `authorTitle` "Written by Codex on TIM-PC, for
-  tim";
+  bob"; to bob himself, *on TIM-PC* and "Written by Codex on TIM-PC"
+  (`chat/agents.js` `isViewer`);
   `turnChip` of a thread's turn reads *Codex is working…* with a spinner,
   *Waiting for Codex* (or *Waiting for TIM-PC*) while it is queued, and
   *Codex is waiting for you* while it asks (comments.md "Sent to an
@@ -1977,18 +1981,19 @@ nobody else learns it exists), 403 for a token or the guest
 - **The picker.** App passes the list to ChatDock (`agents`, with this
   computer's listing as `localAgents`: the offered directories, and the
   agents found that the setup card offers, each tile led by its agent's
-  icon). The composer's chip (`chat/AgentChip.jsx`,
-  a `MenuSelect`) lists the agents first, by their icon and where they
-  run ("Codex", "Codex on TIM-PC"), a muted "offline" after another
-  computer that is away and an amber "not ready" after one with a problem
+  icon). The chat header's agent picker (`chat/AgentPicker.jsx`, a
+  `MenuSelect` pill before the header's buttons, reading "Codex on
+  TIM-PC") lists the agents by their icon and where they run ("Codex",
+  "Codex on TIM-PC"), a muted "offline" after another computer that is
+  away and an amber "not ready" after one with a problem
   (`computerChat.agentHint`, the sentence the row's title; still
-  pickable), then the picked one's models and
-  efforts and speeds (Gamma AI's and the computer agent's model's); where a computer's agent works outside a
-  synced folder is the bar's folder chip (below, "The strip"), in every
-  bucket: a page, a folder, the library. The chip reads the agent, then its model and effort ("Codex on
-  TIM-PC · GPT-5.5 · high", the model ellipsized first, a speed chosen its
-  glyph after them), named "Agent, model and reasoning effort" (with a
-  speed, "Agent, model, reasoning effort and speed (fast)"). A viewer has Gamma AI alone. The agent shown is the bucket's
+  pickable), then Manage agents…. The composer's model chip
+  (`chat/ModelChip.jsx`) is the picked one's models, effort and Fast
+  (Gamma AI's and the computer agent's alike), reading "GPT-5.5 High"
+  with a bolt before it while it runs fast; where a computer's agent works
+  outside a synced folder is the bar's folder chip (below, "The strip"),
+  in every bucket: a page, a folder, the library. A viewer has Gamma AI
+  alone, and no picker. The agent shown is the bucket's
   pick for the tab's life (`chatSide.js` `useChatAgent`, beside
   `showInChat`, which the Background tasks rows and a thread's *Open in
   chat* call, so the first screen does not load the side's state), else
@@ -2151,7 +2156,7 @@ nobody else learns it exists), 403 for a token or the guest
   deleted; opening it takes that agent on again), and each agent's current conversation while another
   agent is shown (Gamma AI's, or the computer's `active`), which picking
   that agent shows. Each row leads with its agent's icon while the chat
-  has several agents (`AgentChip.agentIcon`). A row opens with its agent
+  has several agents (`agentIcon` in `chat/agentIcons.js`). A row opens with its agent
   picked: Gamma AI's swaps with its current one, a computer agent's is
   opened (`POST /chat/history/{id}/open`), and while that agent's turn is
   to end its rows are greyed and titled "Stop Codex or wait for it to

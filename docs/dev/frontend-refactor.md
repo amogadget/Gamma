@@ -48,12 +48,24 @@ does not show comes in chunks of its own, through `lazySurface` and
 | Comments window | with its dock window | the window's frame (`DockWindow`), body empty |
 | Files window (`explorer/FilesWindow.jsx` with `FileTree.jsx`, `fileTree.js` and `filesWindow.css`; App imports nothing of them, and its owners `useFilesWindow.js`, `useFilesTree.js`, `useDirectoryRows.js`, `directoryRows.js` and `workPaths.js` are small and in the App chunk) | with its dock window or its phone overlay; fetched at startup when it is open on a desktop, else on the View menu's hover | the window's frame (`DockWindow`), body empty |
 | Inbox panel | while open | nothing |
+| Background tasks panel (`tasks/TasksPanel.jsx`; its button and badge are `TasksTray.jsx`'s, in the `App` chunk) | while open | nothing |
+| Paper metadata popover (`citations/MetadataPopover.jsx`, with its drafts, text check and requests; App keeps the record) | while open | nothing |
+| Markup tool strip (`markup/MarkupToolbar.jsx`; the ink and markup layers stay in the `App` chunk) | while handwriting is open | nothing |
+| Highlight review card (`pdf/HighlightReview.jsx`, a `lazySurface` of PdfViewer's; which card is open is `pdf/useHighlightReview.js`, on every PDF) | while a card is open | nothing |
+| The MCP and device sign-in consent page (`auth/McpConsent.jsx`) and the standby page of a server that cannot open its library (`auth/StandbyPage.jsx`) | in place of the app, on `?gamma_oauth=` or `?gamma_device=`, or when the config read answers `STANDBY_ERROR` (`app/boot.js`) | the splash |
 | A vault page's Edit the file (`vault/FileSourceDialog.jsx`) and an opened PDF's Add to library… (`vault/FolderPickerDialog.jsx`) | while open | nothing |
 | The code view (`documents/viewers/TextViewer.jsx`, with `@codemirror/search` and `@codemirror/language-data`; each grammar a chunk of its own, fetched when a file of it opens; its marks, popup, Find row and margin layers, `textMarks.js`, `TextTip.jsx`, `FindPanel.jsx` and `TextOverlay.jsx`, come with it, and it imports nothing of pdf.js: the popup's frame is `shared/ui/TipFrame.jsx`, the marks' tools `pdf/MarkTools.jsx` and `pdf/selectionTip.js`, none of which loads it) and the picture, the player and the file pane (`documents/viewers/FileViews.jsx`) | with a page whose document is of their format (`documents/DocumentPane.jsx`); App fetches the chunk as the page starts to open (`preloadViewer`) | the pane's empty shell (`.docViewSkeleton`) |
 | pdf.js and its worker | `loadPdfEngine()` in `pdf/PdfViewer.jsx`, awaited just before `getDocument` | the viewer's skeleton and status pill |
+| The code highlighter (`highlight.js/lib/common`, its ~37 languages; 165 KB, 40 KB in Brotli) | through the one literal `import()` in `editor/codeHighlight.js` (`loadCodeHighlight`), asked for by the first fence that names a language; App preloads it with a deep-linked page's tree and once the library is idle | the code as plain text (the unknown language's fallback), coloured in place once it lands: the notes' and chat's code re-render through `useCodeHighlightReady`, the editor's code card refills its own code |
+| The citation engine (`citations/cslCore.js` with citeproc and `cslAssets.js`; DOMPurify it shares with `shared/lib/svgSanitize.js`), and each bundled style and CSL locale as a raw chunk of its own (`import.meta.glob` with `?raw`), fetched the first time a render needs it | through the one literal `import("./cslCore.js")` in `citations/render.js`, which nothing else may bypass; `preloadCitations()` fetches it on pointer-enter or focus of what renders (the page and selection menus' citation rows, the highlight menu's Copy with citation), as the share popover or the metadata popover's Reference line opens, and as the Export dialog's Bibliography card is picked; `preloadStyle(id)` a style's XML as its row is hovered ([citations.md](citations.md#the-engine-behind-a-lazy-boundary)) | the surface's "Formatting…" or nothing; a copy waits inside its click (`copyPayload`) |
 | The window's text recognition (`pdf/ocrTab.js` with tesseract.js and `pdf/ocrLoop.js`; 73 KB, 17 KB in Brotli), its worker script (111 KB, 28 KB) and its one core (`tesseract-core-simd-lstm.wasm.js`, 3.9 MB, 1.1 MB), the last two hashed assets fetched by the engine itself | when a scan's pages are first read in the window: `pdf/ocrRuns.js`, which is small and in the `App` chunk, imports it, through a loader its tests replace ([pdf_loading.md](pdf_loading.md#recognized-words)) | nothing: the Document menu's row and the task's row show the run |
 
-Mermaid was already loaded this way (`shared/lib/mermaidRenderer.js`).
+Mermaid was already loaded this way (`shared/lib/mermaidRenderer.js`), and
+so is the SVG diagrams' sanitizer (`shared/lib/svgSanitize.js` with
+DOMPurify, which the citation engine's chunk shares): through the one
+literal `import()` in `shared/ui/DiagramFigure.jsx`, with the first `svg`
+fence drawn, the figure showing "Rendering diagram…" until it is in
+([diagrams.md](diagrams.md#svg)).
 
 The preload rule: no click waits on the network for a chunk, and the first
 screen downloads only what it paints.
@@ -64,13 +76,19 @@ screen downloads only what it paints.
   AI Chat toggle and the Comments window), Share, Recently deleted, a
   comment control (a row's, the page title's: the thread popover), the
   Properties rows of the ⋮⋮ handle, tab, Home and highlight menus and the
-  ⋮⋮ handle itself (the Properties popover), the Inbox's bell and its row in the phone's More sheet (the Inbox panel), and
+  ⋮⋮ handle itself (the Properties popover), the Inbox's bell and its row in the phone's More sheet (the Inbox panel), the
+  Background tasks button and its account-menu row (the tasks panel), the
+  page header's ⓘ and its ⋯ row (the metadata popover), the viewer's pen
+  button, its ⋯ row and a sheet's pen (the markup strip), and
   in the chat the buttons that open Settings: the setup card's tiles, an
   error card's fix, the connection check's Fix… (ChatDock is a chunk of its
   own, so App hands it `preloadSettings`). The import review is fetched
   while the Import dialog is open, since a picked file opens it already
   uploading. The palette has no button: it is fetched when the main thread
-  is idle after the library is up. A command run from the palette (Share,
+  is idle after the library is up, and so are the markup strip (a Pencil,
+  a strip key or a tour opens it with no button) and the SVG sanitizer.
+  The highlight review card is fetched once a PDF page shows a highlight
+  to review. A command run from the palette (Share,
   Recently deleted, Block properties, Page properties) fetches its surface
   when it runs.
 - A surface on the first screen is fetched with the startup requests: the
@@ -85,8 +103,11 @@ screen downloads only what it paints.
 - What every page paints at first render stays in the `App` chunk: the
   block editor (BlockTree and CodeMirror; an empty page opens with its seed
   block in the editor), note rendering (react-markdown, rehype-raw and its
-  parse5, KaTeX, highlight.js), the PDF viewer component, the ink and markup
-  layers.
+  parse5, KaTeX), the PDF viewer component, the ink and markup layers.
+  What only some pages show once something is pressed is not: the markup
+  strip, the highlight review card, an SVG diagram's sanitizer. Code
+  colouring is not either: a fence shows its code as plain text until the
+  highlighter is in, which needs no layout change.
 - The `App` chunk itself is imported once the locale catalog is in
   (`main.jsx`), a round trip after the entry; the build puts a `modulepreload`
   for it and its stylesheet in the page's head (`preloadApp` in
@@ -97,7 +118,13 @@ anywhere in the `App` chunk's graph puts it back, and `npm run budget`
 fails on that), and move the small exports App itself needs into a module
 of their own, as
 `settings/providerEditor.js`, `settings/workspaceRoles.js` and the
-`settingsNavigation.js` / `settingsSearch.js` split did. A surface that
+`settingsNavigation.js` / `settingsSearch.js` split did, and as
+`chat/agentIcons.js` and `chat/agentActions.js` (the agent's icons and
+what its calls changed, beside the chat's wording), `transfers/transferFormats.js`
+(the formats, beside the dialogs' `transferDialog.js`),
+`settings/storeNames.js`, `settings/SettingsKit.jsx` (the rows, beside
+`DialogKit.jsx`'s dialogs and forms), `ink/InkLayer.jsx`'s `inkToolName`
+and `app/boot.js`'s `STANDBY_ERROR` do. A surface that
 used to stay mounted while closed mounts on first use and then stays, so its
 state between openings is kept. CSS imported by a lazy module ships with its
 chunk and is appended after the `App` CSS: check that none of its rules ties
@@ -166,11 +193,15 @@ rows the first feeds), `explorer/useFileSearch.js` (quick open's files,
 QuickOpen's own), `comments/useInkThreads.js` (what a comment thread on
 an ink group does to the ink) and `pdf/useHighlightWait.js` (what the PDF's
 next press or selection is for while a note's ⊕ or a highlight waits for
-one: a link, a new place, another passage) are. State that must
+one: a link, a new place, another passage) and `citations/useCitations.js`
+(the account's citation style, language and Quick Copy format as they
+apply here, the bibliography answers and every copy of a citation,
+[citations.md](citations.md)) are. State that must
 outlive a component, or be read outside React, is a store with listeners
 that components read through `useSyncExternalStore` (`pdf/translateState.js`,
 `recording/recorderStore.js`, `replay/playback.js`,
-`settings/settingsReads.js`). App calls the owner and hands its commands on.
+`settings/settingsReads.js`, and `citations/citationApi.js`, the account's
+added styles, which the copies, Settings and the Export dialog share). App calls the owner and hands its commands on.
 
 - **An owner is tested.** Its rules are a pure module with a node test,
   since the frontend has no component tests: `ink/stripState.js` under
@@ -182,7 +213,8 @@ that components read through `useSyncExternalStore` (`pdf/translateState.js`,
   `explorer/directoryRows.js` under `useDirectoryRows.js`, `layoutKeeping`
   in `useFilesWindow.js`, `explorer/fileSearch.js` under
   `useFileSearch.js`, `pdf/highlightWait.js` under
-  `useHighlightWait.js` and `ai/modelsSync.js` under `useAiModels.js`.
+  `useHighlightWait.js`, `ai/modelsSync.js` under `useAiModels.js` and
+`citations/citeRules.js` under `useCitations.js`.
 - **An owner is narrow.** It takes the few inputs it reads and returns
   state and stable commands. A hook that takes App's variables wholesale
   moves code without giving it an owner.
@@ -410,9 +442,10 @@ sign-in live in the settings feature (`useProviderEditor`,
 results and the login check.
 
 Split `shared/ui/Widgets.jsx` by ownership: generic controls stay shared;
-workspace docks (`DockWindow`, `OpenTabs`) and chat/editor rendering
+workspace docks (`DockWindow`) and chat/editor rendering
 (`ChatMarkdown`, `GammaLinkCard`, `BlockDropIndicator`) belong with their
-feature. The transfer dialogs already live in `transfers/`.
+feature. The transfer dialogs already live in `transfers/`, and the tab
+strip (`OpenTabs`) in `workspace/`.
 The colour palette is `shared/model/palette.js` (its React context
 `shared/ui/paletteContext.js`) and the zoom limits are
 `shared/model/zoom.js`, so neither the block editor nor the notebook viewer

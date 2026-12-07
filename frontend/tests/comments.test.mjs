@@ -5,10 +5,11 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   abandonedCommentHighlight, addComment, agentFor, anchorSnippet, anchorWords, authorLabel, authorTitle, canDeleteComment, canEditComment, canReportComment, cardedAnchors,
-  commentOnlyHighlight, deleteComment, EAGER_TEXT, editComment, estimatedLines, findComment, foldThreads, isEdited, keepThreads,
+  commentOnlyHighlight, deleteComment, EAGER_TEXT, editComment, estimatedLines, findComment, foldThreads, isEdited,
   laterComments, popoverThreads, refusalChip, resolveThread, resolvedBy, shortCount, threadLink, threadPlace, threadsIn, turnChip, turnEnd,
   turnRefusal, upsertThread,
 } from "../src/comments/comments.js";
+import { keepEach } from "../src/shared/lib/keepIfSame.js";
 
 const c = (id, thread, author, at, extra = {}) => ({
   id, thread_id: thread, author, body: `${id} text`, created_at: at, updated_at: at, deleted: false, ...extra,
@@ -50,16 +51,16 @@ test("popoverThreads shows the open threads, and a resolved one only when it is 
   assert.deepEqual(popoverThreads(undefined), []);
 });
 
-test("keepThreads keeps every thread that reads the same, and the list itself when nothing changed", () => {
+test("keepEach keeps every thread that reads the same, and the list itself when nothing changed", () => {
   const before = page();
-  assert.equal(keepThreads(before, page()), before, "a refetch that changed nothing");
+  assert.equal(keepEach(before, page()), before, "a refetch that changed nothing");
   const changed = page();
   changed[0] = { ...changed[0], comments: [{ ...changed[0].comments[0], body: "new" }] };
-  const kept = keepThreads(before, changed);
+  const kept = keepEach(before, changed);
   assert.notEqual(kept, before);
   assert.notEqual(kept[0], before[0], "the changed thread is the new one");
   assert.equal(kept[1], before[1], "the others keep their identity");
-  assert.equal(keepThreads(null, changed), changed);
+  assert.equal(keepEach(null, changed), changed);
 });
 
 test("addComment opens a thread or appends a reply, once", () => {

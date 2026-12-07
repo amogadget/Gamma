@@ -12,7 +12,8 @@
 // write made the item ({id, kind, name, on?, owner?}, null for a
 // person's): the actor's own agent tells them too. A `join_request` comes from
 // someone with no account here: its snippet is their Gamma Cloud username.
-import { fmtDate, t } from "../shared/i18n/i18n.js";
+import { t } from "../shared/i18n/i18n.js";
+import { dayKey, dayLabel, groupRuns, validDate } from "../shared/lib/dayGroups.js";
 import { parseStamp } from "../library/libraryUtils.js";
 import { anchorSnippet } from "../comments/comments.js";
 import { agentWords } from "../chat/agents.js";
@@ -69,31 +70,14 @@ export function inboxSnippet(item, max = 140) {
   return anchorSnippet(item.snippet, max);
 }
 
-const dayKey = (d) => `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
-
 // The list's days, newest first as the items come: `[{key, label, items}]`,
 // labelled Today, Yesterday, else the date (the year only when it is not
-// this one), in the reader's time zone.
+// this one), in the reader's time zone (shared/lib/dayGroups.js).
 export function inboxDays(items, now = Date.now()) {
-  const today = new Date(now);
-  const yesterday = new Date(now);
-  yesterday.setDate(yesterday.getDate() - 1);
-  const days = [];
-  for (const item of items) {
+  return groupRuns(items, (item) => {
     const at = parseStamp(item.at || "");
-    const valid = !Number.isNaN(at.getTime());
-    const key = valid ? dayKey(at) : "";
-    let day = days[days.length - 1];
-    if (!day || day.key !== key) {
-      const label = !valid ? "" : key === dayKey(today) ? t("Today") : key === dayKey(yesterday) ? t("Yesterday")
-        : fmtDate(at, at.getFullYear() === today.getFullYear() ? { month: "short", day: "numeric" }
-          : { year: "numeric", month: "short", day: "numeric" });
-      day = { key, label, items: [] };
-      days.push(day);
-    }
-    day.items.push(item);
-  }
-  return days;
+    return validDate(at) ? { key: dayKey(at), label: dayLabel(at, now) } : { key: "", label: "" };
+  });
 }
 
 // An address in this app: a share (`share`) or a workspace (`ws`), then a

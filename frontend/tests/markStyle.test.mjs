@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   MARK_STYLES, MAX_PRESETS, MAX_PRESET_NAME, MAX_SHOWN_PRESETS, STYLE_NAMES, addPreset, blockStyle,
-  duplicatePreset, effectivePresets, isLineStyle, markStyle, movePreset, newPresetId, normalizePresets, placePreset, presetFor, presetKey,
+  duplicatePreset, effectivePresets, isLineStyle, markStyle, movePreset, movePresetTo, newPresetId, normalizePresets, placePreset, presetFor, presetKey,
   presetKeys, presetName, removePreset, restorePreset, seedPresets, selectionTint, setPresetHidden, swapIntoStrip,
   swatchOf, withStyle,
 } from "../src/shared/model/markStyle.js";
@@ -161,6 +161,22 @@ test("the edits: add, duplicate, move, place, hide, show, swap in, remove and pu
   const gone = removePreset(four, "b");
   const refilled = normalizePresets([...gone.list, hl("n", "highlight", W("#9bcdff"))]);
   assert.deepEqual(ids(restorePreset(refilled, gone.item, gone.index)), ["a", "c", "d", "n", "b*"]);
+});
+
+test("a drag across Settings' zones: to a slot of the other group, under the strip's caps", () => {
+  const list = normalizePresets([hl("a"), hl("b", "underline"), hl("x", "squiggly", W("#ffe28f"), { hidden: true }),
+    hl("y", "strikeout", W("#ffe28f"), { hidden: true })]);
+  assert.deepEqual(ids(movePresetTo(list, "a", { hidden: true, to: 1 })), ["b", "x*", "a*", "y*"], "between the hidden ones");
+  assert.deepEqual(ids(movePresetTo(list, "b", { hidden: true, to: 0 })), ["a", "b*", "x*", "y*"]);
+  assert.deepEqual(ids(movePresetTo(list, "y", { hidden: false, to: 0 })), ["y", "a", "b", "x*"], "first on the strip");
+  assert.deepEqual(ids(movePresetTo(list, "x", { hidden: false, to: 9 })), ["a", "b", "x", "y*"], "a slot past the end is last");
+  assert.deepEqual(ids(movePresetTo(list, "a", { hidden: false, to: 2 })), ids(placePreset(list, "a", 2)), "within its group, a place");
+  assert.equal(movePresetTo(normalizePresets([hl("a"), hl("x", "underline", W("#ffe28f"), { hidden: true })]), "a", { hidden: true }), null,
+    "the last shown one stays");
+  const four = normalizePresets([hl("a"), hl("b", "underline"), hl("c", "squiggly"), hl("d", "strikeout"), hl("h", "highlight", W("#aaebaa"), { hidden: true })]);
+  assert.equal(movePresetTo(four, "h", { hidden: false, to: 0 }), null, "not a fifth");
+  assert.equal(movePresetTo(list, "ghost", { hidden: true }), null);
+  assert.equal(movePresetTo(list, "y", { hidden: false, to: 0 })[0].hidden, undefined, "shown, it carries no hidden key");
 });
 
 test("a region of a picture is a box: it stores no line style and reads as the wash", () => {

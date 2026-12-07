@@ -35,6 +35,11 @@ export function takeBootRead(name) {
   return read;
 }
 
+// The error a server that cannot open its data directory answers the
+// config with (a 503, backend gamma/standby.py), beside its guidance, which
+// App shows on the standby page (auth/StandbyPage.jsx) instead of the app.
+export const STANDBY_ERROR = "data_directory_not_upgradable";
+
 // A refusal carries its `status` and its JSON body as `data`, as apiJson's
 // do: a server that cannot open its library answers the config with its
 // guidance (auth/StandbyPage.jsx).

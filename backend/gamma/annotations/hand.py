@@ -14,8 +14,9 @@ comment's ``agent`` and ``agent_id``, a block's ``properties.agent``). An
 account that may comment there writes a comment, a reply and a resolve; a
 new highlight is a block of the page, an edit, so only an account that may
 edit there makes one, a highlight or a comment on a passage or a range
-(``may_mark``): a viewer's agent comments on the page or a note, as a
-viewer does.
+(``may_mark``), and not on a page the account set to Reading
+(gamma/page_reading.py): a viewer's agent comments on the page or a note,
+as a viewer does, and so does any agent on a page in Reading.
 Each write goes through ``comments`` and the op path as a person's does,
 and what follows, the page's room, the Inbox and the annotation files, is
 ``comments.written``'s and ``ops.after_commit``'s; an agent's comment makes
@@ -32,7 +33,7 @@ from typing import NamedTuple
 from fastapi import HTTPException
 from fractional_indexing import generate_key_between
 
-from .. import agents, colors, comments, highlights, hosted, workspaces
+from .. import agents, colors, comments, highlights, hosted, page_reading, workspaces
 from ..agents import Agent
 from ..blocks_store import last_child_position, load_props, new_block_id
 from ..db import format_stamp
@@ -78,12 +79,17 @@ def may_write(writer: Writer, ws: str) -> None:
         raise ValueError("This account cannot comment in this workspace.")
 
 
-def may_mark(writer: Writer, ws: str) -> None:
-    """ValueError unless the account may edit ``ws``: a new highlight is a
-    block of the page, an edit, which a viewer does not make."""
+def may_mark(writer: Writer, ws: str, *, conn=None, page_id: str = "") -> None:
+    """ValueError unless the account may edit ``ws`` and, given its pages.db
+    ``conn``, the page ``page_id``: a new highlight is a block of the page,
+    an edit, which a viewer does not make, nor anyone on a page the account
+    set to Reading (``page_reading.refusal``'s words)."""
     if workspaces.role_of(ws, writer.user_id) not in EDITING_ROLES:
         raise ValueError("This account can only view this workspace: comment on the page or on a note's block, "
                          "not on a passage or lines.")
+    refused = page_reading.refusal(conn, writer.user_id, page_id) if conn is not None else ""
+    if refused:
+        raise ValueError(refused.removeprefix("error: "))
 
 
 def _refused(e: HTTPException) -> ValueError:
@@ -210,7 +216,7 @@ def _mark(conn, writer: Writer, ws: str, page_id: str, props: dict, note: str = 
     ``props`` (a place's, with its colour and style) and stamped as the
     writer's, its text ``note``; its id. ValueError where the account may
     not edit (``may_mark``) or the op path refuses it."""
-    may_mark(writer, ws)
+    may_mark(writer, ws, conn=conn, page_id=page_id)
     block_id = new_block_id()
     position = generate_key_between(last_child_position(conn, page_id), None)
     _commit(conn, writer, ws, page_id, [{"op": "insert", "id": block_id, "parent": page_id, "position": position,
@@ -273,7 +279,7 @@ def highlight(conn, writer: Writer, ws: str, page_id: str, place: Place, *, note
     one on that place already, which ``block_id`` is. ValueError for a
     refusal: a viewer makes none (``may_mark``)."""
     may_write(writer, ws)
-    may_mark(writer, ws)
+    may_mark(writer, ws, conn=conn, page_id=page_id)
     if color and color not in COLORS:
         raise ValueError(f"color is one of {', '.join(COLORS)}")
     if style and style not in STYLES:

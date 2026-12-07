@@ -134,11 +134,13 @@ class TurnRead:
     event in read.events(source):``, ``source`` the turn's parsed events.
 
     The events are read in a thread of their own (``events``), so a wake
-    ends the loop over them at once on every system; the response is then
-    interrupted (``ai_client._OpenCall.interrupt``: its socket shut down,
-    which ends the abandoned read at once on Linux and macOS and when the
-    provider next sends on Windows, and its call slot freed) and closed by
-    that thread when its read ends. ``woken`` says the turn was ended so,
+    ends the loop over them at once on every system. The response is
+    interrupted first (``ai_client._OpenCall.interrupt``: its call slot
+    freed, so the round that follows never waits for it, and its socket
+    shut down, which ends the abandoned read at once on Linux and macOS and
+    when the provider next sends on Windows), then the loop is let go, and
+    the reading thread closes the response when its read ends, handing on
+    no failure of a read the wake ended. ``woken`` says the turn was ended so,
     before the provider's end of the turn; ``ended()`` marks that end (its
     stop reason), after which nothing ends the read: the token report that
     follows is never cut off. A failure of a read it ended is no failure:
@@ -189,8 +191,10 @@ class TurnRead:
             if self._end or self.woken or self._done:
                 return
             self.woken = True
-        self._queue.put((_WOKEN, None))
+        # Given up before the reader goes on: a reply that opens its next
+        # round at once finds this call's slot already free.
         self._interrupt()
+        self._queue.put((_WOKEN, None))
 
     def _interrupt(self) -> None:
         interrupt = getattr(self._resp, "interrupt", None)
@@ -223,7 +227,10 @@ class TurnRead:
                         break
                     self._queue.put((_ITEM, item))
             except BaseException as e:   # handed to the reader, which raises it
-                self._queue.put((_FAIL, e))
+                with self._lock:
+                    woken = self.woken
+                if not woken:            # a read the wake shut down ends on the wake's own item
+                    self._queue.put((_FAIL, e))
             finally:
                 closing = getattr(source, "close", None)
                 with self._lock:

@@ -1,7 +1,7 @@
 # Network proxy
 
 How this server reaches the internet. An admin sets one proxy for the whole
-server in Settings → Administration → Network proxy, and every outbound
+server in Settings → Server › Network proxy, and every outbound
 connection the server process makes takes it: AI providers, the model
 catalog, transcription, translation engines, paper metadata, PDF
 downloads, link previews, the assistant's web reads, Zotero's API and
@@ -22,13 +22,13 @@ and why guarded fetches are pinned through it, is in the research note
 | guarded fetches over the same handlers | `gamma/net_guard.py` |
 | the routes | `gamma/routers/admin.py` (`/api/admin/proxy*`) |
 | the consumers | `app.create_app` and `manage.main` (`net_proxy.install`), `zotero_web._opener`, `sync_engine._file_opener`, `zotero_stream.connect`, `s3.Client`, `local_agents/procs.child_env`, the scrub rules of `logbuf.py` |
-| the pane | `frontend/src/settings/SettingsProxy.jsx` ([settings.md](settings.md) "The Settings dialog") |
+| the section | `frontend/src/settings/SettingsProxy.jsx` ([settings.md](settings.md) "The Settings dialog") |
 
 ## The setting
 
 Three modes:
 
-- **Use system settings** (`system`, the default). The proxy is the one
+- **System** (`system`, the default). The proxy is the one
   urllib finds (`urllib.request.getproxies()`): the `*_proxy` variables,
   else on Windows the registry and on macOS the system's network settings.
   Linux, iOS and Android read the variables only. The system's bypass list
@@ -43,10 +43,10 @@ Three modes:
   fetches go through the proxy, pinned ([below](#guarded-fetches)); and a
   proxy only the OS knows is passed to the local agents. An operator who
   does not want `ALL_PROXY` used sets `HTTPS_PROXY`/`HTTP_PROXY` or
-  chooses No proxy.
-- **No proxy** (`none`): every connection goes direct, whatever the
+  chooses None.
+- **None** (`none`): every connection goes direct, whatever the
   environment or the OS sets.
-- **Manual** (`manual`): the proxy typed in the pane, with its bypass list.
+- **Manual** (`manual`): the proxy typed in the section, with its bypass list.
 
 It is stored as one JSON object under the users.db `settings` key `proxy`:
 `{mode, server, username, password, bypass, proxy_dns}`. The password is
@@ -81,7 +81,7 @@ as none, with a warning in the log, as the off-site secret does.
 **On a hosted container** (`config.hosted()`) the network is the
 operator's. The setting reads as `system` there whatever is stored, a PUT
 is refused with 409 ("Gamma Cloud manages this server's network."), and
-the pane is read-only. The operator can still set `HTTPS_PROXY` and
+the section is read-only. The operator can still set `HTTPS_PROXY` and
 `NO_PROXY` in the server's environment ([hosted.md](hosted.md), the
 server's `extra_env`). A hosted owner may not choose a proxy because the
 proxy's address may be private: on the fleet network that would let the
@@ -420,14 +420,16 @@ certificate installed on this server", "Blocked: {why}" for a guard's
 refusal, or else the reason's own short text. `TEST_TARGETS` is a module
 constant, `(name, url, guarded)`, so tests replace it.
 
-## The pane
+## The section
 
-Settings → Administration → **Network proxy**, after Server, for admins
-only ([settings.md](settings.md) "The Settings dialog"). The mode, then
+Settings → Server › **Network proxy**, after Online services, for admins
+only ([settings.md](settings.md) "The Settings dialog"; the entry point
+`proxy`, a pane of its own once, opens Server there). The mode, then
 under Manual the address, the sign-in and the bypass list, the name lookup
 switch wherever a proxy is in use, and a Test of the unsaved draft. On the
-desktop the intro adds that the app's windows and updates follow the
-system's proxy settings. What it sends and how it reads is in
+desktop the Proxy row's hover adds that the app's windows and updates
+follow the system's proxy settings. Save stands on the section's rule
+while the draft differs. What it sends and how it reads is in
 [settings.md](settings.md).
 
 ## Where the setting does not reach
@@ -467,7 +469,7 @@ The password is stored sealed and is write-only over the API. A
 last `@` before the host) and a Basic `Authorization` or
 `Proxy-Authorization` value. Console output is not scrubbed, as before.
 `publisher-sessions.key`, which seals the password, is not in an off-site
-copy ([debugging.md](debugging.md#snapshots-and-copies-in-a-bucket)); a server
+copy ([debugging.md](debugging.md#the-off-site-rounds)); a server
 restored without it reads the password as none.
 
 ## Tests

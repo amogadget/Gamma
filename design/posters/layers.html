@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en" data-landscape>
+<head>
+<meta charset="utf-8">
+<title>Gamma PDF poster: Layers</title>
+<link rel="stylesheet" href="poster.css">
+<style>
+  /* Layers: the website's headline with its word in every way a note takes
+     it (sites/site/site.js), stacked under the one "Read": papers
+     highlighted, books as rendered LaTeX, documents as code, notes
+     handwritten in the app's blue pen; at the right of each line, in grey as
+     the app's Import dialog shows them, the app it is usually kept in; and
+     one arrow from those to Gamma's mark. One grid as wide as its type:
+     "Read", the words, the icons, whose column ends where the widest line
+     does. */
+  .l-head {
+    --icon: 0.8em;
+    --mark: 1.1em;
+    position: relative;
+    display: grid;
+    grid-template-columns: auto auto minmax(var(--icon), 1fr);
+    column-gap: 0.25em;
+    row-gap: 0.06em;
+    width: max-content;
+    margin: auto 0;
+    font-size: calc(var(--u) * 9.6);
+  }
+  .l-read { grid-area: 1 / 1; align-self: last baseline; }
+  .l-word { grid-column: 2; align-self: last baseline; white-space: nowrap; }
+  /* An icon's foot on the line's baseline, then down by half the icon less
+     half Inter's cap height (0.727em), so its middle is the capitals' middle.
+     Its picture is out of the flow, so the tile has no baseline of its own
+     and its foot is the one it aligns by. */
+  .l-head > .tile {
+    position: relative;
+    grid-column: 3;
+    justify-self: end;
+    align-self: last baseline;
+    width: var(--icon);
+    transform: translateY(calc(var(--icon) / 2 - 0.364em));
+  }
+  .l-head .tile img { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); }
+  /* Zotero's icon is a tile already, 80% of its picture and 2.1% above its
+     middle: drawn so that tile is the others' size and in their place */
+  .l-head .tile--own { background: none; box-shadow: none; }
+  .l-head .l-zotero img { width: 125%; max-width: none; transform: translate(-50%, -47.9%); }
+  .l-acrobat img { width: 60%; }
+  .l-notability img { width: 62%; }
+
+  .l-math { font: 400 1.08em/0 var(--math); letter-spacing: 0; }
+  /* The pill spans the heading's cap height, the code lifted into its middle */
+  .l-code {
+    display: inline-block;
+    padding: 0 0.28em;
+    border-radius: 0.16em;
+    background: var(--code-bg);
+    font: 500 0.76em/1.2 var(--mono);
+    letter-spacing: 0;
+    vertical-align: 0.07em;
+  }
+  /* The site's strokes, from the baseline to just under the line's top */
+  .l-ink { display: inline-block; width: 2.26em; height: 0.86em; overflow: visible; color: var(--pen); }
+  .l-ink path { fill: none; stroke: currentColor; stroke-width: 6.5; stroke-linecap: round; stroke-linejoin: round; }
+
+  /* Portrait: "Keep what you learn." a step down from the four, Gamma's mark
+     beside it under the icons and the arrow down into it. The mark's margins
+     keep the column the icons' width. */
+  .l-keep { grid-column: 1 / 3; grid-row: 5; align-self: center; margin-top: 0.5em; }
+  .l-mark {
+    grid-column: 3;
+    grid-row: 5;
+    justify-self: center;
+    align-self: center;
+    width: var(--mark);
+    height: auto;
+    margin: 0.5em calc((var(--icon) - var(--mark)) / 2) 0;
+    border-radius: 22%;
+    box-shadow: 0 calc(var(--u) * 0.9) calc(var(--u) * 2.4) calc(var(--u) * -0.8) var(--shadow);
+  }
+  /* The arrow, drawn by posterLayout() below from where the grid put the
+     icons and the mark */
+  .l-arrow { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; }
+  .l-arrow path { fill: none; stroke: var(--amber); stroke-width: 0.05em; stroke-linecap: round; stroke-linejoin: round; }
+
+  /* Landscape: "Keep what you learn." on one line under the four, and the
+     mark in a column of its own to the right, centred on the four, the arrow
+     across into it */
+  [data-orientation="landscape"] .l-head {
+    --mark: 1.2em;
+    grid-template-columns: auto auto minmax(var(--icon), 1fr) auto;
+    font-size: calc(var(--u) * 10.6);
+  }
+  [data-orientation="landscape"] .l-br { display: none; }
+  [data-orientation="landscape"] .l-keep { grid-column: 1 / 4; margin-top: 0.12em; }
+  /* 0.85em and the column gap: the arrow as long as the portrait one */
+  [data-orientation="landscape"] .l-mark { grid-column: 4; grid-row: 1 / 5; margin: 0 0 0 0.85em; }
+</style>
+</head>
+<body>
+<main class="poster">
+  <h1 class="head l-head">
+    <span class="l-read">Read</span>
+    <span class="l-word"><span class="hl">papers.</span></span>
+    <span class="tile tile--own l-zotero"><img src="media/apps/zotero-icon.png" width="256" height="256" alt="Zotero"></span>
+    <span class="l-word"><span class="l-math">books</span>.</span>
+    <span class="tile l-acrobat"><img src="media/apps/acrobat.svg" width="24" height="24" alt="Acrobat"></span>
+    <span class="l-word"><span class="l-code">documents</span>.</span>
+    <span class="tile"><img src="media/apps/notion.svg" width="24" height="24" alt="Notion"></span>
+    <span class="l-word"><svg class="l-ink" viewBox="2 0 210 80" role="img" aria-label="notes"><path d="M4 66C8 50 12 36 17 32C19 46 19 64 18 80C19 62 26 36 39 34C50 33 50 50 49 62C48 72 50 80 57 78C63 70 70 44 84 36C88 34 91 36 93 39C89 34 78 34 74 44C70 56 72 76 84 79C96 81 101 66 99 54C98 45 96 41 93 39C97 38 103 38 108 36C112 32 116 20 118 8C116 30 113 56 114 72C115 82 124 82 133 72C142 63 160 58 162 46C163 36 152 33 145 40C136 49 135 70 146 78C156 84 168 76 175 66C180 58 185 46 192 36C198 44 188 52 196 60C204 68 208 78 196 81C188 83 182 80 178 74"/><path d="M104 33C112 32 122 30 131 29"/></svg>.</span>
+    <span class="tile l-notability"><img src="media/apps/notability-icon.png" width="512" height="512" alt="Notability"></span>
+    <span class="l-keep">Keep what <br class="l-br">you learn.</span>
+    <img class="l-mark" src="../brand/marks/favicon.svg" width="32" height="32" alt="Gamma PDF">
+    <svg class="l-arrow" aria-hidden="true"></svg>
+  </h1>
+  <footer class="sign">
+    <div>
+      <svg class="logo" viewBox="-8 -8 680 112" role="img" aria-label="Gamma PDF"><image href="../brand/marks/favicon.svg" width="96" height="96"/><text x="122" y="83" font-size="100" font-weight="700" letter-spacing="-2.7">Gamma<tspan font-weight="400" dx="23">PDF</tspan></text></svg>
+      <p class="sign__line">AI-native knowledge base<br>Free and open source</p>
+    </div>
+    <p class="sign__url">gammapdf.com</p>
+    <div class="qr"><img src="qr-gammapdf.svg" width="25" height="25" alt="QR code for gammapdf.com"></div>
+  </footer>
+</main>
+<script>
+  // One straight arrow from the icons to Gamma's mark, measured from the
+  // layout, the same gap at each end: in landscape across, from the column's
+  // right at the mark's middle into its left side; in portrait down, from
+  // under the last icon into the mark's top. tools/posters/render.mjs calls
+  // this again once it has set the sheet's orientation.
+  window.posterLayout = () => {
+    const head = document.querySelector('.l-head');
+    const em = parseFloat(getComputedStyle(head).fontSize);
+    const at = head.getBoundingClientRect();
+    const box = el => {
+      const r = el.getBoundingClientRect();
+      return { l: r.left - at.left, r: r.right - at.left, t: r.top - at.top, b: r.bottom - at.top, x: (r.left + r.right) / 2 - at.left, y: (r.top + r.bottom) / 2 - at.top };
+    };
+    const icons = [...head.querySelectorAll(':scope > .tile')].map(box);
+    const mark = box(head.querySelector('.l-mark'));
+    const gap = 0.2 * em, tip = 0.11 * em;
+    const d = document.documentElement.dataset.orientation === 'landscape'
+      ? (x => `M${x} ${mark.y}H${mark.l - gap}m${-tip} ${-tip}l${tip} ${tip}l${-tip} ${tip}`)(Math.max(...icons.map(i => i.r)) + gap)
+      : (last => `M${last.x} ${last.b + gap}V${mark.t - gap}m${-tip} ${-tip}l${tip} ${tip}l${tip} ${-tip}`)(icons[icons.length - 1]);
+    head.querySelector('.l-arrow').innerHTML = `<path d="${d}"/>`;
+  };
+  document.fonts.ready.then(window.posterLayout);
+</script>
+</body>
+</html>

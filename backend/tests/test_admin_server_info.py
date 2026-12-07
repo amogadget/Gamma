@@ -127,3 +127,17 @@ def test_a_release_build_never_asks_about_a_branch(infoadmin, monkeypatch):
     monkeypatch.setattr(version, "_get_json", lambda url: pytest.fail(f"asked {url}"))
     info = infoadmin.get("/api/admin/server-info").json()
     assert info["latest_build"] is None and info["update_available"] is False
+
+
+def test_a_switched_off_check_asks_nothing_and_says_so(infoadmin, monkeypatch):
+    """GAMMA_UPDATE_CHECK=off: no release is asked for, and `update_check`
+    tells the Updates row to offer no Check now (refresh changes nothing)."""
+    monkeypatch.setattr(version, "VERSION", "0.2.9")
+    monkeypatch.setattr(version, "UPDATE_CHECK", False)
+    monkeypatch.setattr(version, "_fetch_latest", lambda: pytest.fail("asked GitHub"))
+    info = infoadmin.get("/api/admin/server-info", params={"refresh": 1}).json()
+    assert info["update_check"] is False and info["latest"] is None and info["update_available"] is None
+    assert info["latest_error"] == ""
+    monkeypatch.setattr(version, "UPDATE_CHECK", True)
+    monkeypatch.setattr(version, "_fetch_latest", lambda: {"version": "0.2.9", "url": "", "published_at": ""})
+    assert infoadmin.get("/api/admin/server-info", params={"refresh": 1}).json()["update_check"] is True

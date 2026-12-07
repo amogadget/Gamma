@@ -20,16 +20,16 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { ANCHORS, anchorElement } from "./anchors.js";
-import { keyText, resolveKey } from "./keys.js";
-import { mediaRatio } from "./media.js";
+import { keyText } from "./keys.js";
+import { renderBody, renderInline } from "./copy.jsx";
 import { CARD_W, placeCard } from "./place.js";
 import { arriving } from "../shared/ui/motion.js";
 import { POINTER_PATH, playScene } from "./scene.js";
-import { KeyCaps } from "../shared/ui/KeyCaps.jsx";
+import { Clip } from "../help/Clip.jsx";
+import { TITLES } from "../help/titles.js";
 import { BrandMark } from "../shared/ui/BrandMark";
 import { CheckIcon, ChevronLeftIcon, ChevronRightIcon, HighlightIcon, LabelIcon, PaperIcon, PencilIcon, XIcon } from "../shared/ui/Icons";
 import "./guide.css";
-import "./media.css";
 import { t, tn } from "../shared/i18n/i18n.js";
 
 const PAD = 6;          // spotlight padding around the anchor
@@ -37,24 +37,6 @@ const BEACON_INSET = 3; // an offer's beacon sits closer to its anchor than the 
 const WAIT_MS = 3000;   // how long a missing anchor may take to mount
 const SLOW_MS = 20000;  // a demo's wait this long says it is still working
 
-// **bold**, *italic*, `code`, `{key:…}` key caps (guide/keys.js) and
-// blank-line paragraphs — enough for tour copy without pulling in the block
-// markdown renderer. Titles use the inline part, bodies the paragraphs.
-const INLINE = /(\*\*[^*]+\*\*|\*[^*]+\*|`[^`]+`|\{key:[^{}\s]+\})/g;
-function renderInline(text, bindings) {
-  return String(text || "").split(INLINE).map((part, j) => {
-    if (/^\*\*[^*]+\*\*$/.test(part)) return <strong key={j}>{part.slice(2, -2)}</strong>;
-    if (/^\*[^*]+\*$/.test(part)) return <em key={j}>{part.slice(1, -1)}</em>;
-    if (/^`[^`]+`$/.test(part)) return <code key={j}>{part.slice(1, -1)}</code>;
-    const name = /^\{key:([^{}\s]+)\}$/.exec(part)?.[1];
-    const key = name ? resolveKey(name, bindings) : null;
-    if (key) return key.chord ? <KeyCaps key={j} chord={key.chord} /> : key.text;
-    return part;
-  });
-}
-function renderBody(text, bindings) {
-  return String(text || "").split(/\n\s*\n/).map((para, i) => <p key={i}>{renderInline(para, bindings)}</p>);
-}
 // A practice step may word its body for touch ("Long-press a word…").
 const COARSE = () => typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
 const REDUCED = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -65,38 +47,22 @@ const pad = (b) => ({ top: b.top - PAD, left: b.left - PAD, right: b.right + PAD
 const LAYERS = '.reportOverlay, .popover, [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]';
 // Whether such a layer covers the anchor at every one of five points over
 // its visible part (the centre and towards each corner), so a tooltip over
-// a corner of it leaves it in sight. The guide's own layers do not count.
+// a corner of it leaves it in sight. The guide's own layers do not count,
+// nor does a surface's still copy on its way out (shared/ui/leave.js): Help
+// leaving as its Show me starts.
+const passes = (n, root) => root?.contains(n) || !!n.closest?.("[data-leaving]");
 function covered(el, b, root) {
   const x0 = Math.max(b.left, 0), x1 = Math.min(b.right, window.innerWidth);
   const y0 = Math.max(b.top, 0), y1 = Math.min(b.bottom, window.innerHeight);
   if (x0 >= x1 || y0 >= y1) return false;
   return [[0.5, 0.5], [0.2, 0.2], [0.8, 0.2], [0.2, 0.8], [0.8, 0.8]].every(([fx, fy]) => {
-    const hit = document.elementsFromPoint(x0 + (x1 - x0) * fx, y0 + (y1 - y0) * fy).find((n) => !root?.contains(n));
+    const hit = document.elementsFromPoint(x0 + (x1 - x0) * fx, y0 + (y1 - y0) * fy).find((n) => !passes(n, root));
     if (!hit || el.contains(hit) || hit.contains(el)) return false;
     const layer = hit.closest(LAYERS);
     return !!layer && !layer.contains(el);
   });
 }
 const ringPath = (r) => `M${r.left},${r.top} h${r.width} a8,8 0 0 1 8,8 v${r.height - 16} a8,8 0 0 1 -8,8 h${-r.width} a8,8 0 0 1 -8,-8 v${-(r.height - 16)} a8,8 0 0 1 8,-8 z`;
-
-// A step's illustration (`media`, guide/media.js): the drawing or clip of
-// that id, bundled from guide/media/. It goes into the card as markup rather
-// than an <img> so it reads the theme's tokens — these are this repo's own
-// build-time files, never anything a user supplies. The box takes its height
-// from the registry's ratio (or `ratio`, where a grid wants its boxes even),
-// so the card is its final size when place.js measures it. `still` holds the
-// finished picture while a demo acts, so the card has one thing moving at a
-// time. The picture says the same thing as the copy beside it, so it stays
-// out of the accessibility tree.
-const DRAWINGS = import.meta.glob("./media/*.svg", { eager: true, query: "?raw", import: "default" });
-function Media({ id, still = false }) {
-  const svg = DRAWINGS[`./media/${id}.svg`];
-  if (!svg) { console.warn(`guide: no drawing for media "${id}"`); return null; }
-  return (
-    <div className={`guideMedia ${still ? "still" : ""}`} data-media={id} aria-hidden="true"
-      style={{ aspectRatio: mediaRatio(id) }} dangerouslySetInnerHTML={{ __html: svg }} />
-  );
-}
 
 const PlayGlyph = () => <svg width="8" height="9" viewBox="0 0 8 9" aria-hidden="true"><path d="M0 0.5 L8 4.5 L0 8.5 Z" fill="currentColor" /></svg>;
 // The copy as one plain line, for an aria-label.
@@ -126,15 +92,13 @@ const stopCardPress = (e) => {
 // `slides`). What Gamma does, one slide at a time: its drawing on a tinted
 // stage, looping while the slide is up (guide.css), beside its topic, title
 // and line, and ‹ n / N › under them. ‹ ›, the arrow keys and a swipe across
-// the stage turn the slides. The first slide carries the guided tour; a
-// slide whose feature is set up elsewhere (Zotero, Notability, an assistant)
-// carries its setup guide's way in (`setup`, `go`), where that guide can
-// start here. The last slide holds the one way in: the seeded Welcome page
-// and its sample PDF (`welcomePage`: the library has it), where the tours
-// offer themselves as each thing is first done; without it the tour is the
-// way in. × and Esc close the deck, and every tour stays in the account menu.
+// the stage turn the slides. The first slide carries the guided tour. The
+// last slide holds the one way in: the seeded Welcome page and its sample
+// PDF (`welcomePage`: the library has it), where the tips offer themselves
+// as each thing is first done; without it the tour is the way in. × and Esc
+// close the deck; the tour stays in Help.
 const SWIPE_PX = 40; // a sideways drag this long across the stage turns the slide
-function WelcomeDeck({ step, minutes, welcomePage, setups = [], onAction, onLater, bindings }) {
+function WelcomeDeck({ step, minutes, welcomePage, onAction, onLater, bindings }) {
   const tour = minutes ? tn("Take the {n}-minute tour", "Take the {n}-minute tour", minutes) : t("Take the tour");
   const slides = step.slides;
   const last = slides.length - 1;
@@ -154,7 +118,6 @@ function WelcomeDeck({ step, minutes, welcomePage, setups = [], onAction, onLate
   }, [turn]);
   const swipeFrom = useRef(null);
   const slide = slides[at];
-  const setup = slide.setup && setups.includes(slide.setup) ? slide.setup : null;
   return (
     <>
       {/* Keyed by the slide, so its drawing starts from the top. */}
@@ -165,7 +128,8 @@ function WelcomeDeck({ step, minutes, welcomePage, setups = [], onAction, onLate
           swipeFrom.current = null;
           if (Math.abs(dx) >= SWIPE_PX) turn(dx < 0 ? 1 : -1);
         }}>
-        <Media key={slide.media} id={slide.media} />
+        {/* the slide's clip loops while it is up */}
+        <Clip key={slide.media} id={slide.media} mode="loop" />
       </div>
       <div className="welcomeCopy">
         <div className="welcomeHead">
@@ -177,18 +141,19 @@ function WelcomeDeck({ step, minutes, welcomePage, setups = [], onAction, onLate
           <div className="welcomeTopic">{t(slide.topic)}</div>
           <div className="welcomeSlideTitle">{t(slide.title)}</div>
           <div className="welcomeLine">{renderInline(t(slide.line), bindings)}</div>
-          {at === last || setup || (at === 0 && welcomePage) ? (
+          {at === last || (at === 0 && welcomePage) ? (
             <div className="welcomeActions">
               {at === last ? (
                 <button type="button" className="uiBtn primary welcomeWayIn" onClick={() => onAction(welcomePage ? "page" : "tour")}>
                   {welcomePage ? t(step.next) : tour}
                 </button>
               ) : null}
+              {/* The last slide's second way in: Help, where every topic is. */}
+              {at === last && step.help ? (
+                <button type="button" className="uiBtn welcomeHelp" onClick={() => onAction("help")}>{t(step.help)}</button>
+              ) : null}
               {at === 0 && welcomePage ? (
                 <button type="button" className="uiBtn welcomeTour" onClick={() => onAction("tour")}><PlayGlyph />{tour}</button>
-              ) : null}
-              {setup ? (
-                <button type="button" className="uiBtn ghost welcomeSetup" data-setup={setup} onClick={() => onAction(setup)}>{t(slide.go)}</button>
               ) : null}
             </div>
           ) : null}
@@ -264,7 +229,7 @@ export default function GuideOverlay({ guide, keybindings }) {
   const inviting = !running && !!offer;
   const visible = running || inviting;
   // Past the last step: the finish card, with a beacon on the account
-  // button (where tours are replayed).
+  // button (where Help is).
   const finishing = !!guide.finishCard;
   const step = inviting ? offer : finishing ? guide.finishCard : guide.step;
   const next = inviting ? guide.acceptOffer : guide.next;
@@ -350,14 +315,14 @@ export default function GuideOverlay({ guide, keybindings }) {
         return;
       }
       // The card keeps clear of the surface the anchor sits in (the Add
-      // popover around its address box); so it does of a step's `avoid` anchor (the table above its add strip), and, while a
-      // demo works inside the step's own anchor (a note in the Notes
-      // window), of that whole anchor, so it covers nothing the demo uses next.
+      // popover around its address box), and, while a demo works inside the
+      // step's own anchor (a note in the Notes window), of that whole
+      // anchor, so it covers nothing the demo uses next.
       const surfaceId = ANCHORS[anchor]?.surface;
       const s = surfaceId ? anchorElement(surfaceId)?.getBoundingClientRect() : null;
       const own = anchor !== step.anchor && step.anchor && step.placement !== "inside" ? anchorElement(step.anchor)?.getBoundingClientRect() : null;
       const holds = own && b.left >= own.left && b.right <= own.right && b.top >= own.top && b.bottom <= own.bottom;
-      const a = step.avoid && anchor === step.anchor ? anchorElement(step.avoid)?.getBoundingClientRect() : holds ? own : null;
+      const a = holds ? own : null;
       const keep = [s, a].filter((box) => box?.width).map(pad);
       landed = true;
       setHeld(false);
@@ -436,7 +401,7 @@ export default function GuideOverlay({ guide, keybindings }) {
         <div className="guideScrim" onClick={dismiss} aria-hidden="true" />
         <div className="guideCard guideCardCentered welcomeDeck" role="dialog" aria-live="polite"
           aria-label={plainText(t(offer.title), keybindings)} onMouseDown={keepFocus} onPointerDown={(e) => e.stopPropagation()}>
-          <WelcomeDeck step={offer} minutes={offer.minutes} welcomePage={offer.welcomePage} setups={offer.setups} bindings={keybindings}
+          <WelcomeDeck step={offer} minutes={offer.minutes} welcomePage={offer.welcomePage} bindings={keybindings}
             onAction={guide.welcomeAction} onLater={dismiss} />
         </div>
       </div>
@@ -446,17 +411,20 @@ export default function GuideOverlay({ guide, keybindings }) {
   const centered = !anchor && !inviting;
   const vw = window.innerWidth, vh = window.innerHeight;
   const ring = rect ? ringPath(rect) : "";
-  // What the card is: a demo to watch, the user's turn (a `creates` step:
-  // the rest of the tour needs what it makes, so it waits), the
-  // acknowledgement of an action, or a light step — one that explains, or
-  // invites a try with Next still there (its `advanceOn` ticks it if the
-  // user does it).
+  // What the card is: a demo to watch, the user's turn (a setup guide's
+  // step that waits for its event), the acknowledgement of an action, or a
+  // light step — one that explains, or invites a try with Next still there
+  // (its `advanceOn` ticks it if the user does it).
   const failed = !inviting && !!live?.failed;
-  const yourTurn = !inviting && !busy && !failed && !done && (!!step.creates || guide.waits);
+  const yourTurn = !inviting && !busy && !failed && !done && guide.waits;
   const primaryLabel = inviting ? (offer.hint ? t("Got it") : offer.resume ? t("Continue") : t("Show me")) : failed ? t("Skip") : step.next ? t(step.next)
     : index + 1 >= count ? t("Done") : t("Next");
   const showPrimary = inviting || (!busy && !done && !yourTurn);
   const showBack = !inviting && index > 0 && !busy && !failed && !done;
+  // A Help topic's Show me: no step count, no leaving a tour; its last card
+  // goes back to Help or is done.
+  const transient = !inviting && !!guide.transient;
+  const lastShown = transient && index + 1 >= count;
   const link = busy ? (step.skippable !== false ? t("Skip this demo") : null)
     : yourTurn ? (step.next ? t(step.next) : t("Skip step")) : null;
   const body = !inviting && COARSE() && step.bodyTouch ? step.bodyTouch : step.body;
@@ -465,7 +433,7 @@ export default function GuideOverlay({ guide, keybindings }) {
   const checklist = !inviting ? guide.checklist : null;
 
   return (
-    <div className={`guideRoot ${inviting ? "guideInvitation" : ""} ${inviting && offer.hint ? "guideHint" : ""} ${done ? "done" : ""} ${busy ? "busy" : ""}`} data-guide-overlay={inviting ? undefined : step.id} data-guide-offer={inviting ? offer.id : undefined} data-guide-busy={busy ? "1" : undefined} ref={rootRef}>
+    <div className={`guideRoot ${inviting ? "guideInvitation" : ""} ${inviting && offer.hint ? "guideHint" : ""} ${done ? "done" : ""} ${busy ? "busy" : ""}`} data-guide-overlay={inviting ? undefined : step.id} data-guide-show={transient ? guide.tour?.id : undefined} data-guide-offer={inviting ? offer.id : undefined} data-guide-busy={busy ? "1" : undefined} ref={rootRef}>
       {/* A centred card's sheet, dimmed, takes the clicks; a step at an
           anchor dims and blocks nothing: its ring marks the control. */}
       {centered ? <div className="guideDim" aria-hidden="true" /> : null}
@@ -511,6 +479,8 @@ export default function GuideOverlay({ guide, keybindings }) {
                   : offer.setup ? tn("Setup guide · {n} step", "Setup guide · {n} steps", offer.count)
                   : tn("Quick tour · {n} step", "Quick tour · {n} steps", offer.count)}
               </span>
+            ) : transient ? (
+              <span className="guideStep guideTopic">{TITLES[guide.tour?.id] ? t(TITLES[guide.tour.id].title) : t("Help")}</span>
             ) : (
               <>
                 {failed ? <span className="guideChip failed">{t("couldn't finish")}</span>
@@ -520,12 +490,15 @@ export default function GuideOverlay({ guide, keybindings }) {
                 <span className="guideCount">{t("Step {n} of {count}", { n: index + 1, count })}</span>
               </>
             )}
-            <button className="uiClose uiCloseSm guideClose" onClick={dismiss} title={inviting ? t("Dismiss guide (Esc)") : t("Leave the tour (Esc)")} aria-label={inviting ? t("Dismiss guide") : t("Leave the tour")}><XIcon size={14} /></button>
+            <button className="uiClose uiCloseSm guideClose" onClick={dismiss}
+              title={inviting ? t("Dismiss guide (Esc)") : transient ? t("Close (Esc)") : t("Leave the tour (Esc)")}
+              aria-label={inviting ? t("Dismiss guide") : transient ? t("Close") : t("Leave the tour")}><XIcon size={14} /></button>
           </div>
-          {/* The step's drawing or clip leads, its copy explains; a clip
-              starts once the step's demo has acted. An offer and a hint stay
-              a card of words (guide/media.js). */}
-          {!inviting && step.media ? <Media id={step.media} key={busy ? "still" : "live"} still={busy} /> : null}
+          {/* The step's clip (`media`, help/clips/<id>.svg) leads, its copy
+              explains: two loops, still while the step's demo acts, so the
+              card has one thing moving at a time. An offer and a hint stay
+              a card of words. */}
+          {!inviting && step.media ? <Clip id={step.media} key={busy ? "still" : "live"} mode={busy ? "still" : "card"} /> : null}
           <div className="guideTitle">{renderInline(t(step.title), keybindings)}</div>
           {t(body) ? <div className="guideBody">{renderBody(t(body, bodyArgs), keybindings)}</div> : null}
           {busy && live?.status ? (
@@ -554,7 +527,7 @@ export default function GuideOverlay({ guide, keybindings }) {
                 </li>
               ))}
             </ol>
-          ) : !inviting ? (
+          ) : !inviting && !transient ? (
             <div className="guideSegments" aria-hidden="true">
               {Array.from({ length: count }, (_, i) => <i key={i} className={i === index ? "on" : i < index ? "done" : ""} />)}
             </div>
@@ -564,8 +537,10 @@ export default function GuideOverlay({ guide, keybindings }) {
               the user's turn the task is the call, not skipping it. Dismiss
               leaves the tour from any step, as × and Esc do. */}
           <div className="guideFoot">
-            {!inviting ? <button className="uiBtn sm ghost guideDismiss" onClick={dismiss}>{t("Dismiss")}</button>
-              : !offer.hint ? <button className="uiBtn sm ghost" onClick={dismiss}>{t("Not now")}</button> : null}
+            {transient ? (lastShown ? <button className="uiBtn sm ghost guideBackToHelp" onClick={guide.backToHelp}>{t("Back to Help")}</button> : null)
+              : !inviting ? <button className="uiBtn sm ghost guideDismiss" onClick={dismiss}>{t("Dismiss")}</button>
+              : !offer.hint ? <button className="uiBtn sm ghost" onClick={dismiss}>{t("Not now")}</button>
+              : offer.topic ? <button className="uiBtn sm ghost guideLearnMore" data-topic={offer.topic} onClick={guide.learnMore}>{t("Learn more")}</button> : null}
             {showBack ? <button className="uiBtn" onClick={back}>{t("Back")}</button> : null}
             {link ? <button className="uiBtn sm ghost guideLink" onClick={busy ? guide.skipDemo : next}>{link}</button> : null}
             <span className="guideBtns">

@@ -1,0 +1,20 @@
+<svg viewBox="0 0 112 76" xmlns="http://www.w3.org/2000/svg" focusable="false">
+  <!-- clip-parts/file-tree.svg. A directory on disk (the system's file manager, an editor's side bar):
+       the drive glyph and the directory's name in m-code, then rows 16 tall,
+       a folder or file icon and the name in m-code (never translated), the
+       open file on an m-well. 112 × 76. Place it with a parent g
+       transform="translate(x y)"; a file the app writes lands with m-appear. -->
+  <g>
+    <rect class="m-card" x="0" y="0" width="112" height="76" rx="6" />
+    <path class="m-glyph" d="M8 6h11a1.5 1.5 0 0 1 1.5 1.5v6a1.5 1.5 0 0 1-1.5 1.5h-11a1.5 1.5 0 0 1-1.5-1.5v-6A1.5 1.5 0 0 1 8 6ZM6.5 10.5h14M10 13h.01" />
+    <text class="m-code" x="26" y="14">Thesis</text>
+    <path class="m-rule" d="M0 20H112" />
+    <path class="m-glyph" d="M8 27a1 1 0 0 1 1-1h3.5l1.5 1.5h5a1 1 0 0 1 1 1V34a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1Z" />
+    <text class="m-code" x="24" y="35">figures</text>
+    <rect class="m-well" x="4" y="40" width="104" height="16" rx="3" />
+    <path class="m-glyph" d="M9 43h5l3 3v7h-8Z" />
+    <text class="m-code" x="24" y="52">Paper.md</text>
+    <path class="m-glyph" d="M9 59h5l3 3v7h-8Z" />
+    <text class="m-code" x="24" y="68">Paper.pdf</text>
+  </g>
+</svg>

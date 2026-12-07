@@ -20,13 +20,13 @@ launcher, and desktop release workflows use these locations.
 | `sites/` | The gammapdf.com website: static pages deployed as a Cloudflare Worker; its build copies the branding, badges, demos and screenshot from `docs/assets/` and the Inter font from `desktop/ui/fonts/`, shows `docker-compose.yml.example` on the front page, and renders the user guide, the design pages, the privacy policy, the terms and the account-deletion page (`DELETE_ACCOUNT.md`) as pages ([sites/README.md](../../sites/README.md)) |
 | `docs/dev/` | Architecture, implementation notes, and plans |
 | `docs/research/` | Design research: surveys, findings, and the reasoning behind chosen shapes |
-| `docs/user_guide/` | The user guide (`user_guide.md`) and its animations (`assets/`), published at gammapdf.com/docs |
+| `docs/user_guide/` | The user guide (`user_guide.md`), the Help topics on one page (`help.md`) and the clips both show (`clips/`), the last two generated from the app's clips and topics by `npm run help-clips` ([help.md](help.md)); published at gammapdf.com/docs |
 | `docs/design/` | How Gamma is designed, for users and as a reference: the look, the interaction rules, the data model, the library, sync, the AI, the architecture; published at gammapdf.com/docs/design. `assets/` holds the colour and file-icon sheets `frontend/tools/designSheets.mjs` draws |
 | `docs/assets/` | Documentation images and animations |
 | `tools/readme-media/` | README capture scripts, renderers, and recording recipes |
 | `design/brand/` | Authoritative Gamma artwork, variant guidance and output provenance |
+| `design/posters/` | A4 posters for print and the web, one HTML page each, rendered to PDF and PNG by `tools/posters/render.mjs` ([README](../../design/posters/README.md)) |
 | `tools/branding/` | Unified asset generation and consistency checks; README and Store layout recipes |
-| `tools/user_guide/` | The user guide's animations: one scene per section, generated into `docs/user_guide/assets/` |
 | `tools/check_doc_links.mjs` | Every relative link and `#anchor` of the tracked Markdown, checked against the files and headings by GitHub's ids, Node's built-ins only (`node tools/check_doc_links.mjs [files]`); the website's `--strict` build checks only the pages it renders ([debugging.md](debugging.md#local-changes-test-the-affected-modules)) |
 | `tools/check_mobile_pins.sh` | Resolves every pin of `backend/requirements-mobile.txt` for the iPad's and Android's platforms, installing nothing; `check.yml`'s `mobile-pins` job runs it ([ipad.md](ipad.md#the-wheels)) |
 | `tools/*codex*`, `tools/*dsh*`, `tools/*plugins*` | Assistant plugin (Codex, Claude Code, DeepSeek Harness) packaging, release and installer scripts with their unit tests; `codex-plugin.yml` runs them and `desktop.yml` builds the release assets |
@@ -160,7 +160,11 @@ mappings for hashed assets, public files and the SPA fallback.
 The pdf.js worker is one of those hashed assets: `frontend/src/pdf/PdfViewer.jsx`
 imports `pdfjs-dist/legacy/build/pdf.worker.min.mjs?url`, so it is always the
 installed package's legacy build and is cached like the bundle. Nothing to
-copy or check when `pdfjs-dist` is upgraded.
+copy or check when `pdfjs-dist` is upgraded. Its data files, the CMaps and
+the standard fonts' data, are copied from the installed package into the build
+under `assets/pdfjs-<version>/` by the `pdfjsData` plugin in
+`frontend/vite.config.js`, so they follow an upgrade too
+([pdf_loading.md](pdf_loading.md)).
 The worker URL carries a stable `?mime=js` query, so a browser holding an
 immutable copy of the worker under a wrong MIME type (from an older server)
 fetches it again.

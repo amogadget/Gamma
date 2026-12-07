@@ -207,6 +207,24 @@ export function placePreset(list, id, to) {
   return normalizePresets(p.hidden ? [...shownPresets(list), ...rest] : [...rest, ...hiddenPresets(list)]);
 }
 
+// `id` to slot `to` of the shown ones (`hidden` false) or the hidden ones,
+// as a drag across Settings' two zones drops it: within its own group
+// placePreset's move; into the other group `to` counts that group's own
+// items (0 … its length). Null where the caps refuse it: a fifth on the
+// strip, or the last shown one off it.
+export function movePresetTo(list, id, { hidden = false, to = 0 } = {}) {
+  const p = list.find((x) => x.id === id);
+  if (!p) return null;
+  if (!!p.hidden === hidden) return placePreset(list, id, to);
+  const shown = shownPresets(list), rest = hiddenPresets(list);
+  if (hidden ? shown.length <= 1 : shown.length >= MAX_SHOWN_PRESETS) return null;
+  const { hidden: _h, ...bare } = p;
+  const into = hidden ? [...rest] : [...shown];
+  into.splice(Math.max(0, Math.min(to, into.length)), 0, hidden ? { ...bare, hidden: true } : bare);
+  const left = (hidden ? shown : rest).filter((x) => x.id !== id);
+  return normalizePresets(hidden ? [...left, ...into] : [...into, ...left]);
+}
+
 // `id` off the strip (to the head of the hidden ones) or onto it (to the end
 // of the shown ones); null for the last shown one, or a fifth.
 export function setPresetHidden(list, id, hidden) {

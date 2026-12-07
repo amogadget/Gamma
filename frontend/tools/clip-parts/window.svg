@@ -1,0 +1,13 @@
+<svg viewBox="0 0 128 104" xmlns="http://www.w3.org/2000/svg" focusable="false">
+  <!-- clip-parts/window.svg. A dock window (shared/ui/Widgets.jsx DockWindow): its card, the grip,
+       its title and the close button, the header's rule at y 20. 128 × 104;
+       any size on the grid: keep the header 20 tall and the × at width − 14.
+       Place it with a parent g transform="translate(x y)". -->
+  <g>
+    <rect class="m-card" x="0" y="0" width="128" height="104" rx="6" />
+    <path class="m-glyph" d="M7 7h.01M10 7h.01M7 10h.01M10 10h.01M7 13h.01M10 13h.01" />
+    <text class="m-label" x="16" y="14">Files</text>
+    <path class="m-glyph" d="M114 7l5 5M119 7l-5 5" />
+    <path class="m-rule" d="M0 20H128" />
+  </g>
+</svg>

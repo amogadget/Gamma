@@ -23,57 +23,77 @@ const sections = (table) => Object.freeze(Object.fromEntries(
 // passes its entry here as `prefs`.
 export const SECTION_PREFS = Object.freeze({
   appearance: sections({
-    Theme: ["theme"],
-    "PDF pages": ["pdfDarkPage"],
+    // The Dark PDF pages choice sits under the themes: Gamma Dark decides it.
+    Theme: ["theme", "pdfDarkPage", "pdfFollowTheme"],
+    // The pickers' groups and the groups themselves, one card.
     Colors: ["palette"],
     Library: ["recentThumbs", "fileLabels"],
   }),
   toolbars: sections({
     "Top bar": ["topbar"],
-    "Page header": ["pageExportButton"],
+    // The released builds' Export button switch has no row: it only seeds
+    // the page header's layout while none is stored.
+    "Page header": ["pageHeader", "pageExportButton"],
+    "Viewer tools": ["viewerTools"],
     // The released builds' highlighter colour has no row: it only seeds the
-    // first text highlighter.
-    "Viewer tools": ["viewerTools", "highlighterColor"],
-    "Text highlighters": ["highlightPresets"],
+    // first text highlighter, so its tag is that section's.
+    "Text highlighters": ["highlightPresets", "highlighterColor"],
   }),
   reading: sections({
-    PDFs: ["embAnnots", "pdfFlow", "smoothWheel", "oaFallback", "metaAutoFetch", "pdfSaveLocal", "openAddsToLibrary"],
-    "Replacing a PDF": ["relocateMinMatch", "relocateExactChars"],
-    Notes: ["backlinksVisible"],
+    // How search opens on a page has no row: the search panel's own expand
+    // toggle remembers it (search/SearchPanel.jsx).
+    "Viewing PDFs": ["pdfFlow", "smoothWheel", "searchDetailsPaper"],
+    // Highlight matching, its last row, is how a replaced PDF's highlights
+    // find their text.
+    "Opening & replacing PDFs": ["embAnnots", "oaFallback", "metaAutoFetch", "pdfSaveLocal", "openAddsToLibrary",
+      "relocateMinMatch", "relocateExactChars"],
+    Notes: ["enterNewBlock", "backlinksVisible"],
     Recordings: ["replayLeadIn", "recordingTranscribe"],
-    "Search opens as": ["searchDetailsHome", "searchDetailsPaper"],
   }),
   handwriting: sections({
-    "Pens & eraser": ["inkTools", "inkEraserReturn", "inkEraserFilter", "inkDrawHold", "inkScribbleErase", "inkShapeKind", "inkShapeFill"],
+    // The strip's presets, and the strip's other account choices that have
+    // no row: the eraser's Erases and Back to last tool, the Shapes tool's
+    // kind and fill.
+    "Your pens": ["inkTools", "inkEraserReturn", "inkEraserFilter", "inkShapeKind", "inkShapeFill"],
+    Gestures: ["inkDrawHold", "inkScribbleErase"],
   }),
   translation: sections({
-    Language: ["language"],
-    // Its Translation button is the strip's translate mode, a second view
-    // of Toolbars › Viewer tools.
-    "Viewer & selection": ["viewerTools", "translateLang", "selTranslate", "selTranslateAuto"],
+    // The interface's language and the one translations are made in.
+    Languages: ["language", "translateLang"],
     // "Translate with" there is the account's translation task, kept on
-    // the server with the other tasks' models (ai/useAiModels.js).
-    Service: ["translateKeep"],
-    Speed: ["translateEffort", "translateSpeed", "translateParallel"],
+    // the server with the other tasks' models (ai/useAiModels.js); the
+    // effort and the speed under it are the account's, offered as its
+    // model takes them. The selection translator's one choice ends it.
+    "Translating PDFs": ["translateEffort", "translateSpeed", "translateParallel", "selTranslate", "selTranslateAuto"],
+    "Kept translations": ["translateKeep"],
+  }),
+  citations: sections({
+    "Citation style": ["citationStyle", "citationLocale", "quickCopyFormat"],
   }),
   keyboard: sections({
+    // The list has no section head: the bar's tag, beside Reset all.
     Shortcuts: ["keybindings"],
-    "Built in": ["enterNewBlock"],
   }),
-  connections: sections({
-    "Connection check": ["aiLoginCheck"],
+  // Models: the cards are the server's (each account's connections); the
+  // section's last row, the check when Gamma opens, is the account's.
+  ai: sections({
+    Connections: ["aiLoginCheck"],
   }),
   assistant: sections({
-    // A comment's Send to {agent} tick has no row: the tick itself sets it.
-    Chat: ["chatEffort", "chatSpeed", "chatFollowUpMode", "chatImgAutoClear", "commentSendTo"],
+    // The chat's reasoning effort and Fast have no row: the composer's model
+    // chip (chat/ModelChip.jsx) is their one control. Nor has a comment's
+    // Send to {agent} tick: the tick itself sets it.
+    Sending: ["chatFollowUpMode", "chatImgAutoClear", "chatEffort", "chatSpeed", "commentSendTo"],
+    "What a message reads": ["chatContextChars", "metaContextChars", "multiContextChars", "agentReadChars", "chatPictures"],
     Prompts: ["chatSystem", "metaPrompt", "citePrompt", "agentSystem"],
-    "Context size": ["chatContextChars", "metaContextChars", "multiContextChars", "chatPictures"],
   }),
   tools: sections({
-    Tools: ["agentEnabled", "agentPerms", "fetchInBackground", "delegateReads"],
-    "Tool limits": ["toolRounds", "toolRoundsUnlimited", "agentReadChars"],
+    Tools: ["agentEnabled", "agentPerms"],
+    Web: ["fetchInBackground"],
+    Replies: ["delegateReads", "toolRounds", "toolRoundsUnlimited"],
   }),
   diagnostics: sections({
-    Tours: ["suggestTours", "tourProgress"],
+    // Show tips and Show tips again end Support
+    Support: ["suggestTours", "tourProgress", "helpSeenVersion"],
   }),
 });

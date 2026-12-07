@@ -149,13 +149,13 @@ export async function remoteAskScenarios(env) {
       await dock.waitFor();
       return dock;
     };
-    // The chat's Codex side, picked in the composer's chip unless it shows
-    // already (no AI service: the agent is the chat's own).
+    // The chat's Codex side, picked in the header's agent picker unless it
+    // shows already (no AI service: the agent is the chat's own).
     const codexSide = async (page) => {
       const dock = await openChat(page);
-      await dock.locator(".chatModelChip .uiSelectBtn").waitFor();
+      await dock.locator(".chatAgentPicker .uiSelectBtn").waitFor();
       if (!(await dock.locator(".computerStrip").count())) {
-        await dock.locator(".chatModelChip .uiSelectBtn").click();
+        await dock.locator(".chatAgentPicker .uiSelectBtn").click();
         await page.getByRole("menuitemradio", { name: /^Codex on / }).click();
       }
       await dock.locator(".computerStrip").waitFor();
@@ -346,7 +346,7 @@ export async function remoteAskScenarios(env) {
     // Step 4.1: Settings → AI → Local agents in the desktop window
     // (an Electron user agent) on the computer's own server. The shell is not
     // there to answer, so each control is seen to ask it and change nothing.
-    await step("remote-asks: Settings → AI → Local agents in the desktop window lists the NAS among the servers this computer answers, its asks off, and each control asks the shell", async () => {
+    await step("remote-asks: Settings → AI → Local agents in the desktop window lists the NAS among the other servers using these agents, its asks off under it, and each control asks the shell", async () => {
       const ctx = await owner.context(browser, { userAgent: DESKTOP_UA });
       try {
         await ctx.addInitScript(() => {
@@ -359,18 +359,19 @@ export async function remoteAskScenarios(env) {
         const page = await openPage(ctx, `${computer.base}/?settings=agents`);
         const dialog = page.getByRole("dialog", { name: "Settings", exact: true });
         await dialog.waitFor();
-        const section = dialog.locator('.setSection[data-setting="Servers this computer answers"]');
+        const section = dialog.locator('.setSection[data-setting="Other servers using these agents"]');
         await section.waitFor();
         const server = new URL(nas.base).hostname;
         const row = dialog.locator(`.setRow[data-setting="${server}: Optics lab"]`);
         await row.waitFor();
         const hint = (await row.locator(".settingDesc").innerText()).trim();
         assertEq(hint, `${nas.base} · as ra-alice · Connected`, "its address, the account there and its channel");
-        const asksLabel = `${server} may answer what the agents ask`;
-        const asks = dialog.getByRole("checkbox", { name: asksLabel, exact: true });
+        // its switch, nested under its row, says what it lets; its accessible name says the server
+        const asks = dialog.getByRole("checkbox", { name: `${server} may answer what the agents ask`, exact: true });
         assertEq(await asks.isChecked(), false, "off to begin with");
-        assertEq((await dialog.locator(`.setRow[data-setting="${asksLabel}"] .settingDesc`).innerText()).trim(),
-          `On: the agents' asks may also be allowed from ${server}`, "and what on would do");
+        const asksRow = dialog.locator(`.setRow[data-setting="${server}: Optics lab"] + .setSubRows > .setRow[data-setting="May answer what the agents ask"]`);
+        assertEq((await asksRow.locator(".settingDesc").innerText()).trim(),
+          "Its windows may then allow what an agent here asks to run", "and what on would do, under the server's row");
         const shellAsked = () => page.evaluate(() => window.shellAsks
           .filter((m) => ["link-asks", "add-server", "remove-server"].includes(m.type))
           .map(({ type, link, asks }) => ({ type, link, asks })));
@@ -411,9 +412,10 @@ export async function remoteAskScenarios(env) {
         await waitForPdf(page, 1);
         await page.getByRole("button", { name: "AI chat", exact: true }).click();
         const dock = page.locator(".phonePanel:not(.phonePanelHidden) .chatPanel");
-        await dock.locator(".chatModelChip .uiSelectBtn").waitFor();
+        const picker = page.locator(".phonePanel:not(.phonePanelHidden) .chatAgentPicker .uiSelectBtn");
+        await picker.waitFor();
         if (!(await dock.locator(".computerStrip").count())) {
-          await dock.locator(".chatModelChip .uiSelectBtn").click();
+          await picker.click();
           await page.getByRole("menuitemradio", { name: /^Codex on / }).click();
         }
         await until(async () => (await stripLine(dock)) === `Codex on ${name}`, { what: `the strip names the computer: ${await stripText(dock)}` });

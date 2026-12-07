@@ -1,0 +1,220 @@
+<svg viewBox="0 0 320 200" xmlns="http://www.w3.org/2000/svg" focusable="false" data-len="10.2" data-beats="1.15 2.6 4.5 7.4" aria-label="A project folder's files ticked in Choose files, then opened and commented on by line">
+  <!-- Working in a synced folder (docs/dev/work_folders.md; the user guide's
+       "Working in a synced folder"). A project directory, paper, opened with
+       Gamma is a synced folder still choosing its files: the Files window
+       (explorer/FilesWindow.jsx, a DockWindow titled Files) lists only the
+       folder, and Choose files (explorer/TrackDialog.jsx, a SubDialog) is
+       open over the app. Its format chips, in the app's order: PDFs (on: a
+       new synced folder starts with its PDFs and notes ticked), Notes, LaTeX
+       sources, Pictures (a chip that is on is .uiBtn.on: the selected fill and an
+       accent border, m-chip-on). The tree: directories first, build (git ignores it, unticked),
+       sections with method.tex, then main.pdf (ticked) and main.tex. LaTeX
+       sources is pressed: the .tex rows tick. Save is pressed (Cancel beside
+       it, the primary last): the dialog closes, the files ticked appear in
+       the Files window's tree under the folder, which takes its synced
+       badge (green: in step). method.tex is opened from the tree: its page
+       is the code view (documents/viewers), named by its file, lines
+       numbered in a gutter. Two lines are selected; the selection popup (TextTip.jsx:
+       the swatches, the fold, a divider, then Comment on this passage) opens
+       under the release point; the speech bubble is pressed: the passage is
+       highlighted in the first colour and the comment field opens in the
+       column at the right of the text, where a comment is typed. The
+       pointer rests in the empty foot of the Files window.
+       Beats: 1.15 LaTeX sources, 2.6 Save, 4.5 method.tex opened, 7.4 the
+       speech bubble. The accent is what you pick: the ticks, Save and the
+       selection; the highlight is a wash. -->
+
+  <!-- Gamma: the Files window, the synced folder paper -->
+  <rect class="m-card" x="12" y="12" width="112" height="176" rx="6" />
+  <path class="m-glyph" d="M19 19h.01M22 19h.01M19 22h.01M22 22h.01M19 25h.01M22 25h.01" />
+  <text class="m-label" x="28" y="26">Files</text>
+  <path class="m-glyph" d="M110 19l5 5M115 19l-5 5" />
+  <path class="m-rule" d="M12 32H124" />
+  <path class="m-glyph" d="M20 40a1 1 0 0 1 1-1h3.5l1.5 1.5h5a1 1 0 0 1 1 1V47a1 1 0 0 1-1 1H21a1 1 0 0 1-1-1Z" />
+  <text class="m-code" x="44" y="48">paper</text>
+  <!-- its badge once the files are in: in step -->
+  <g transform="translate(31 46.5)">
+    <g class="m-pop" style="--m-at: 3.35">
+      <circle class="m-card" cx="0" cy="0" r="7" />
+      <g transform="scale(0.75)">
+        <path class="m-ok" d="M-5.5 -1a5.5 5.5 0 0 1 9.8 -3M5.5 1a5.5 5.5 0 0 1 -9.8 3M4.5 -7v3.2h-3.2M-4.5 7v-3.2h3.2" />
+      </g>
+    </g>
+  </g>
+  <!-- the files ticked, directories first; method.tex lit once opened -->
+  <rect class="m-well m-light" style="--m-at: 4.3" x="16" y="68" width="104" height="16" rx="3" />
+  <g class="m-appear" style="--m-at: 2.95">
+    <path class="m-glyph" d="M28 56a1 1 0 0 1 1-1h3.5l1.5 1.5h5a1 1 0 0 1 1 1V63a1 1 0 0 1-1 1H29a1 1 0 0 1-1-1Z" />
+    <text class="m-code" x="46" y="64">sections</text>
+  </g>
+  <g class="m-appear" style="--m-at: 3.05">
+    <path class="m-glyph" d="M38 71h6l3 3v8h-9Z" />
+    <text class="m-code" x="52" y="80">method.tex</text>
+  </g>
+  <g class="m-appear" style="--m-at: 3.15">
+    <path class="m-glyph" d="M30 87h6l3 3v8h-9Z" />
+    <text class="m-code" x="46" y="96">main.pdf</text>
+  </g>
+  <g class="m-appear" style="--m-at: 3.25">
+    <path class="m-glyph" d="M30 103h6l3 3v8h-9Z" />
+    <text class="m-code" x="46" y="112">main.tex</text>
+  </g>
+
+  <!-- Gamma: the pane, empty until a file opens, then method.tex in the code view -->
+  <rect class="m-well" x="132" y="12" width="176" height="176" rx="6" />
+  <g class="m-light" style="--m-at: 4.6">
+    <rect class="m-card" x="132" y="12" width="176" height="176" rx="6" />
+    <path class="m-glyph" d="M141 19h6l3 3v8h-9Z" />
+    <text class="m-code" x="156" y="28">method.tex</text>
+    <path class="m-rule" d="M132 36H308" />
+    <!-- the line numbers' gutter (.cm-gutters: its own ground, a rule at its
+         right, the numbers right-aligned) -->
+    <path class="m-well" d="M132 36H150V188H138a6 6 0 0 1-6-6Z" />
+    <rect class="m-line-dim" x="141" y="44" width="4" height="4" rx="1" />
+    <rect class="m-line-dim" x="141" y="56" width="4" height="4" rx="1" />
+    <rect class="m-line-dim" x="141" y="68" width="4" height="4" rx="1" />
+    <rect class="m-line-dim" x="141" y="80" width="4" height="4" rx="1" />
+    <rect class="m-line-dim" x="141" y="92" width="4" height="4" rx="1" />
+    <rect class="m-line-dim" x="141" y="104" width="4" height="4" rx="1" />
+    <rect class="m-line-dim" x="141" y="116" width="4" height="4" rx="1" />
+    <rect class="m-line-dim" x="141" y="128" width="4" height="4" rx="1" />
+    <rect class="m-line-dim" x="141" y="140" width="4" height="4" rx="1" />
+    <rect class="m-line-dim" x="137" y="152" width="8" height="4" rx="1" />
+    <rect class="m-line-dim" x="137" y="164" width="8" height="4" rx="1" />
+    <rect class="m-line-dim" x="137" y="176" width="8" height="4" rx="1" />
+    <rect class="m-line" x="156" y="44" width="56" height="4" rx="2" />
+    <rect class="m-line-dim" x="156" y="56" width="68" height="4" rx="2" />
+    <rect class="m-line-dim" x="156" y="68" width="40" height="4" rx="2" />
+    <rect class="m-line-dim" x="156" y="80" width="64" height="4" rx="2" />
+    <!-- the two lines commented on -->
+    <rect class="m-line-dim" x="156" y="92" width="72" height="4" rx="2" />
+    <rect class="m-line-dim" x="156" y="104" width="56" height="4" rx="2" />
+    <rect class="m-line-dim" x="156" y="116" width="32" height="4" rx="2" />
+    <rect class="m-line" x="156" y="128" width="48" height="4" rx="2" />
+    <rect class="m-line-dim" x="164" y="140" width="64" height="4" rx="2" />
+    <rect class="m-line-dim" x="164" y="152" width="44" height="4" rx="2" />
+    <rect class="m-line-dim" x="156" y="164" width="60" height="4" rx="2" />
+    <rect class="m-line-dim" x="156" y="176" width="36" height="4" rx="2" />
+  </g>
+  <!-- the selection drawn with the drag, then the first colour's wash -->
+  <g class="m-leave" style="--m-at: 7.55">
+    <path class="m-mark m-draw m-quick" pathLength="1" style="--m-at: 5.85" d="M156 94H228" />
+    <path class="m-mark m-draw m-quick" pathLength="1" style="--m-at: 6.05" d="M156 106H212" />
+  </g>
+  <g transform="translate(156 89)">
+    <g class="m-grow-x" style="--m-at: 7.6">
+      <rect class="m-wash-yellow" x="0" y="0" width="72" height="10" rx="1" />
+    </g>
+  </g>
+  <g transform="translate(156 101)">
+    <g class="m-grow-x" style="--m-at: 7.7">
+      <rect class="m-wash-yellow" x="0" y="0" width="56" height="10" rx="1" />
+    </g>
+  </g>
+  <!-- the comment field, open in the column at the right of the text -->
+  <g transform="translate(236 86)">
+    <g class="m-pop" style="--m-at: 7.95">
+      <rect class="m-card" x="0" y="0" width="64" height="52" rx="6" />
+      <circle class="m-avatar-1" cx="11" cy="11" r="5" />
+      <rect class="m-line" x="20" y="9" width="28" height="4" rx="2" />
+      <rect class="m-well" x="6" y="22" width="52" height="24" rx="4" />
+    </g>
+  </g>
+  <rect class="m-line-dim m-type" style="--m-at: 8.4; --m-dur: 0.6" x="248" y="114" width="36" height="4" rx="2" />
+
+  <!-- the selection popup under the release point: the swatches, the fold,
+       a divider, the speech bubble pressed -->
+  <g class="m-leave" style="--m-at: 7.52">
+    <g transform="translate(204 114)">
+      <g class="m-pop" style="--m-at: 6.7">
+        <rect class="m-shadow" x="0" y="2" width="100" height="22" rx="6" />
+        <rect class="m-card" x="0" y="0" width="100" height="22" rx="6" />
+        <circle class="m-key" cx="11" cy="11" r="6.2" />
+        <circle class="m-wash-yellow" cx="11" cy="11" r="5.5" />
+        <circle class="m-key" cx="26" cy="11" r="6.2" />
+        <circle class="m-wash-green" cx="26" cy="11" r="5.5" />
+        <circle class="m-key" cx="41" cy="11" r="6.2" />
+        <circle class="m-wash-blue" cx="41" cy="11" r="5.5" />
+        <circle class="m-key" cx="56" cy="11" r="6.2" />
+        <circle class="m-wash-purple" cx="56" cy="11" r="5.5" />
+        <path class="m-glyph" d="M66 9.5l3 3 3-3" />
+        <path class="m-rule" d="M79 5V17" />
+        <circle class="m-halo m-light" style="--m-at: 7.2" cx="89" cy="11" r="9" />
+        <path class="m-glyph" d="M84 6.5h10a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-6.5l-3 2.5V14.5H84a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1Z" />
+      </g>
+    </g>
+  </g>
+
+  <!-- Choose files over the app: the format chips, the tree, Cancel and Save -->
+  <g class="m-leave" style="--m-at: 2.72">
+    <rect class="m-scrim" x="0" y="0" width="320" height="200" />
+    <rect class="m-shadow" x="40" y="19" width="240" height="168" rx="8" />
+    <rect class="m-card" x="40" y="16" width="240" height="168" rx="8" />
+    <text class="m-title" x="52" y="38">Choose files</text>
+    <rect class="m-chip-on" x="52" y="48" width="28" height="20" rx="6" />
+    <rect class="m-line-dim" x="58" y="56" width="16" height="4" rx="2" />
+    <rect class="m-chip" x="84" y="48" width="28" height="20" rx="6" />
+    <rect class="m-line-dim" x="90" y="56" width="16" height="4" rx="2" />
+    <rect class="m-chip" x="116" y="48" width="120" height="20" rx="6" />
+    <rect class="m-chip-on m-light" style="--m-at: 1.2" x="116" y="48" width="120" height="20" rx="6" />
+    <text class="m-label" x="124" y="62">LaTeX sources</text>
+    <rect class="m-chip" x="240" y="48" width="28" height="20" rx="6" />
+    <rect class="m-line-dim" x="246" y="56" width="16" height="4" rx="2" />
+    <path class="m-rule" d="M40 74H280" />
+    <!-- build: git ignores it, unticked -->
+    <rect class="m-chip" x="52" y="78" width="12" height="12" rx="3" />
+    <path class="m-glyph" d="M70 80a1 1 0 0 1 1-1h3.5l1.5 1.5h5a1 1 0 0 1 1 1V87a1 1 0 0 1-1 1H71a1 1 0 0 1-1-1Z" />
+    <text class="m-code" x="88" y="88">build</text>
+    <rect class="m-line-dim" x="128" y="82" width="44" height="4" rx="2" />
+    <!-- sections and method.tex, ticked by LaTeX sources -->
+    <rect class="m-chip" x="52" y="94" width="12" height="12" rx="3" />
+    <rect class="m-chip-on m-light" style="--m-at: 1.3" x="52" y="94" width="12" height="12" rx="3" />
+    <path class="m-glyph-on m-draw m-quick" pathLength="1" style="--m-at: 1.35" d="M55 100l2.2 2.2 4-4.4" />
+    <path class="m-glyph" d="M70 96a1 1 0 0 1 1-1h3.5l1.5 1.5h5a1 1 0 0 1 1 1V103a1 1 0 0 1-1 1H71a1 1 0 0 1-1-1Z" />
+    <text class="m-code" x="88" y="104">sections</text>
+    <rect class="m-chip" x="60" y="110" width="12" height="12" rx="3" />
+    <rect class="m-chip-on m-light" style="--m-at: 1.4" x="60" y="110" width="12" height="12" rx="3" />
+    <path class="m-glyph-on m-draw m-quick" pathLength="1" style="--m-at: 1.45" d="M63 116l2.2 2.2 4-4.4" />
+    <path class="m-glyph" d="M79 110.5h6l3 3v8h-9Z" />
+    <text class="m-code" x="94" y="120">method.tex</text>
+    <!-- main.pdf, ticked from the start; main.tex, ticked by LaTeX sources -->
+    <rect class="m-chip-on" x="52" y="126" width="12" height="12" rx="3" />
+    <path class="m-glyph-on" d="M55 132l2.2 2.2 4-4.4" />
+    <path class="m-glyph" d="M71 126.5h6l3 3v8h-9Z" />
+    <text class="m-code" x="88" y="136">main.pdf</text>
+    <rect class="m-chip" x="52" y="142" width="12" height="12" rx="3" />
+    <rect class="m-chip-on m-light" style="--m-at: 1.5" x="52" y="142" width="12" height="12" rx="3" />
+    <path class="m-glyph-on m-draw m-quick" pathLength="1" style="--m-at: 1.55" d="M55 148l2.2 2.2 4-4.4" />
+    <path class="m-glyph" d="M71 142.5h6l3 3v8h-9Z" />
+    <text class="m-code" x="88" y="152">main.tex</text>
+    <rect class="m-chip" x="148" y="158" width="64" height="20" rx="6" />
+    <text class="m-label" x="158" y="172">Cancel</text>
+    <rect class="m-chip-on" x="220" y="158" width="48" height="20" rx="6" />
+    <text class="m-label-on" x="230" y="172">Save</text>
+  </g>
+
+  <!-- the hand: LaTeX sources, Save, method.tex in the tree, a drag over two
+       lines, the speech bubble, aside -->
+  <circle class="m-ripple m-press" style="--m-at: 1.15" cx="222" cy="58" r="7" />
+  <circle class="m-ripple m-press" style="--m-at: 2.6" cx="260" cy="166" r="7" />
+  <circle class="m-ripple m-press" style="--m-at: 4.5" cx="106" cy="82" r="7" />
+  <circle class="m-ripple m-press" style="--m-at: 5.78" cx="156" cy="90" r="7" />
+  <circle class="m-ripple m-press" style="--m-at: 7.4" cx="297" cy="128" r="7" />
+  <g class="m-move" style="--m-at: 8.4; --m-dx: 233; --m-dy: -32">
+    <g class="m-move" style="--m-at: 6.62; --m-dx: -85; --m-dy: -26">
+      <g class="m-move" style="--m-at: 5.85; --m-dx: -56; --m-dy: -12">
+        <g class="m-move" style="--m-at: 5.15; --m-dx: -50; --m-dy: -8">
+          <g class="m-move" style="--m-at: 3.5; --m-dx: 154; --m-dy: 84">
+            <g class="m-move" style="--m-at: 1.75; --m-dx: -38; --m-dy: -108">
+              <g class="m-move" style="--m-at: 0.25; --m-dx: -46; --m-dy: 134">
+                <g transform="translate(62.4 158.4) scale(0.8)">
+                  <path class="m-pointer" d="M2 2 L2 20 L7 15.5 L10.5 23 L14 21.5 L10.5 14 L17 14 Z" />
+                </g>
+              </g>
+            </g>
+          </g>
+        </g>
+      </g>
+    </g>
+  </g>
+</svg>

@@ -1,0 +1,139 @@
+<svg viewBox="0 0 320 200" xmlns="http://www.w3.org/2000/svg" focusable="false" data-len="7.9" data-beats="1.15 1.9 3.1 5.2" aria-label="A comment sent to Codex: it works on it and answers in the thread">
+  <!-- A comment sent to an agent on this computer (docs/dev/comments.md
+       "Sent to an agent", docs/dev/local_agents.md "A comment sent to an
+       agent"). The PDF page with a passage highlighted in yellow (a comment
+       on a selection makes the highlight in the first colour), and beside it
+       in the margin, level with its first line, a new comment's card
+       (comments/marginLayout.js; no connector). Its field reads Write a
+       comment… with the round send button inside the box, off until there
+       is text, and under the box the tick Send to Codex
+       (CommentComposer.jsx, comments/sendTo.js). The tick is pressed: the
+       placeholder becomes Ask Codex… (tickedPlaceholder); the question is
+       typed and the send button lights; send is pressed. The field gives
+       way to the posted comment (the text moves into it under its author
+       line, Resolve at the end), and the thread's foot says Codex is
+       working… with the spinner and Stop, StopIcon's filled square
+       (comments.js turnChip, Thread.jsx commentTurn). Then the card grows and the answer comes in under the
+       agent's avatar, the bot on a neutral disc (Presence.jsx
+       AgentAvatar), named Codex with on its computer after it (agentFor),
+       Open in chat's filled sparkles on its author line (comments.openChat).
+       Beats: 1.15 tick, 1.9 typed, 3.1 send, 5.2 the answer. The accent is
+       what goes to Codex: the tick, the lit send button, the spinner. The
+       pointer rests in the empty well under the card. -->
+
+  <!-- the viewer: the page, and the margin's column to its right -->
+  <rect class="m-well" x="12" y="12" width="296" height="176" rx="6" />
+  <g transform="translate(24 36)">
+    <rect class="m-card" x="0" y="0" width="96" height="128" rx="2" />
+    <rect class="m-line" x="10" y="12" width="52" height="6" rx="3" />
+    <rect class="m-line-dim" x="10" y="22" width="36" height="4" rx="2" />
+    <rect class="m-line-dim" x="10" y="34" width="76" height="4" rx="2" />
+    <!-- the commented passage, in the first highlight colour -->
+    <rect class="m-wash-yellow" x="8" y="40" width="76" height="8" rx="1" />
+    <rect class="m-wash-yellow" x="8" y="48" width="80" height="8" rx="1" />
+    <rect class="m-line-dim" x="10" y="42" width="72" height="4" rx="2" />
+    <rect class="m-line-dim" x="10" y="50" width="76" height="4" rx="2" />
+    <rect class="m-line-dim" x="10" y="58" width="48" height="4" rx="2" />
+    <rect class="m-well" x="10" y="68" width="40" height="28" rx="2" />
+    <path class="m-glyph" d="M14 90L22 82L29 85L37 75L46 79" />
+    <rect class="m-line-dim" x="56" y="70" width="30" height="4" rx="2" />
+    <rect class="m-line-dim" x="56" y="78" width="26" height="4" rx="2" />
+    <rect class="m-line-dim" x="56" y="86" width="30" height="4" rx="2" />
+    <rect class="m-line-dim" x="10" y="104" width="76" height="4" rx="2" />
+    <rect class="m-line-dim" x="10" y="112" width="60" height="4" rx="2" />
+  </g>
+
+  <!-- the comment's card, level with the passage; it grows for the answer -->
+  <rect class="m-card" x="132" y="72" width="172" height="60" rx="6" />
+  <g transform="translate(132 116)">
+    <g class="m-grow-y" style="--m-at: 5.2">
+      <path class="m-card" d="M0 0V34a6 6 0 0 0 6 6H166a6 6 0 0 0 6-6V0" />
+    </g>
+  </g>
+
+  <!-- the new comment's field: the box, its send button, the tick under it -->
+  <g class="m-leave" style="--m-at: 3.2">
+    <rect class="m-well" x="140" y="80" width="156" height="24" rx="4" />
+    <text class="m-label-dim m-leave" style="--m-at: 1.2" x="148" y="96">Write a comment…</text>
+    <g class="m-leave" style="--m-at: 1.9">
+      <text class="m-label-dim m-light" style="--m-at: 1.25" x="148" y="96">Ask Codex…</text>
+    </g>
+    <circle class="m-chip" cx="284" cy="92" r="8" />
+    <path class="m-glyph" d="M284 96V88M280.5 91.5L284 88L287.5 91.5" />
+    <g class="m-light" style="--m-at: 2">
+      <circle class="m-chip-on" cx="284" cy="92" r="8" />
+      <path class="m-glyph-on" d="M284 96V88M280.5 91.5L284 88L287.5 91.5" />
+    </g>
+    <circle class="m-halo m-light" style="--m-at: 2.85" cx="284" cy="92" r="9" />
+    <g class="m-leave" style="--m-at: 1.95">
+      <circle class="m-halo m-light" style="--m-at: 0.95" cx="147" cy="115" r="9" />
+    </g>
+    <rect class="m-chip" x="140" y="108" width="14" height="14" rx="3" />
+    <rect class="m-chip-on m-light" style="--m-at: 1.2" x="140" y="108" width="14" height="14" rx="3" />
+    <path class="m-glyph-on m-draw m-quick" pathLength="1" style="--m-at: 1.2" d="M143.5 115.5l2.5 2.5 4.5-5" />
+    <text class="m-label" x="162" y="119">Send to Codex</text>
+  </g>
+
+  <!-- the question: typed in the box, then the posted comment's text -->
+  <g class="m-move" style="--m-at: 3.25; --m-dx: -10; --m-dy: 0">
+    <rect class="m-line-dim m-type" style="--m-at: 1.95; --m-dur: 0.9" x="158" y="90" width="88" height="4" rx="2" />
+  </g>
+  <!-- the posted comment's author line: you, the time, Resolve -->
+  <g class="m-appear" style="--m-at: 3.35">
+    <circle class="m-avatar-1" cx="146" cy="87" r="7" />
+    <rect class="m-line" x="158" y="80" width="32" height="4" rx="2" />
+    <rect class="m-line-dim" x="194" y="80" width="16" height="4" rx="2" />
+    <path class="m-glyph" d="M288 82.5l2.5 2.5 5-5" />
+  </g>
+
+  <!-- the thread's foot while Codex works: the spinner, the words, Stop -->
+  <g class="m-leave" style="--m-at: 5.2">
+    <g class="m-appear" style="--m-at: 3.55">
+      <g class="m-pulse" style="--m-at: 4.5">
+        <path class="m-glyph-on" d="M151 115a4 4 0 1 1-4-4" />
+      </g>
+      <text class="m-label" x="158" y="119">Codex is working…</text>
+      <!-- Stop: StopIcon, a filled rounded square -->
+      <rect class="m-line" x="284" y="109" width="12" height="12" rx="2.5" />
+    </g>
+  </g>
+
+  <!-- Codex's answer: its avatar (the bot on a neutral disc), its name and
+       computer, Open in chat, then its lines; the reply swells once landed -->
+  <g class="m-pulse" style="--m-at: 6.4">
+    <g transform="translate(146 113)">
+      <g class="m-pop" style="--m-at: 5.5">
+        <circle class="m-well" cx="0" cy="0" r="7" />
+        <path class="m-glyph" d="M-3.5 -1.5h7v5h-7ZM0 -1.5v-2.5h-1.6M-1.6 0.4v1M1.6 0.4v1" />
+      </g>
+    </g>
+    <g class="m-appear" style="--m-at: 5.6">
+      <text class="m-label" x="158" y="117">Codex</text>
+      <rect class="m-line-dim" x="200" y="110" width="32" height="4" rx="2" />
+      <!-- Open in chat: SparklesIcon, filled, 12 units -->
+      <g transform="translate(284 106) scale(0.5)">
+        <path class="m-line" d="M12 2l1.9 5.7 5.6 1.8-5.6 1.8L12 17l-1.9-5.7L4.5 9.5l5.6-1.8L12 2zM19 14l.9 2.6 2.6.9-2.6.9L19 21l-.9-2.6-2.6-.9 2.6-.9L19 14z" />
+      </g>
+    </g>
+    <g transform="translate(158 126)">
+      <g class="m-grow-y" style="--m-at: 5.7">
+        <rect class="m-line-dim" x="0" y="0" width="124" height="4" rx="2" />
+        <rect class="m-line-dim" x="0" y="8" width="96" height="4" rx="2" />
+        <rect class="m-line-dim" x="0" y="16" width="60" height="4" rx="2" />
+      </g>
+    </g>
+  </g>
+
+  <!-- the hand: the tick, the send button, then aside under the card -->
+  <circle class="m-ripple m-press" style="--m-at: 1.15" cx="147" cy="116" r="7" />
+  <circle class="m-ripple m-press" style="--m-at: 3.1" cx="285" cy="93" r="7" />
+  <g class="m-move" style="--m-at: 4.05; --m-dx: 45; --m-dy: -75">
+    <g class="m-move" style="--m-at: 1.95; --m-dx: -138; --m-dy: 23">
+      <g class="m-move" style="--m-at: 0.3; --m-dx: 89; --m-dy: 82">
+        <g transform="translate(238.4 166.4) scale(0.8)">
+          <path class="m-pointer" d="M2 2 L2 20 L7 15.5 L10.5 23 L14 21.5 L10.5 14 L17 14 Z" />
+        </g>
+      </g>
+    </g>
+  </g>
+</svg>

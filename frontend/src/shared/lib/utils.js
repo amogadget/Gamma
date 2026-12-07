@@ -4,7 +4,8 @@ import { useEffect, useState } from "react";
 // The one id generator, owned by the pure block model (re-exported below).
 import { makeId } from "../model/blockModel";
 import { t } from "../../shared/i18n/i18n.js";
-import { fmtBytes } from "./format.js";
+import { escapeHtml, fmtBytes } from "./format.js";
+import { canCopyImage } from "./copyImage.js";
 import { keepaliveFetch } from "./keepalive.js";
 import { dispositionName, saveBlob } from "./saveFile.js";
 import { sha256Hex } from "./sha256.js";
@@ -109,6 +110,16 @@ function noteDeletingWorkspace(status, header) {
   if (ws === null || ws === undefined) return;
   window.dispatchEvent(new CustomEvent("gamma-workspace-deleting", { detail: { workspace: ws } }));
 }
+// A change refused because the account set its page to Reading (an answer
+// with X-Gamma-Page-Reading, gamma/page_reading.py, whatever its status: a
+// batch's 423, a suggestion decided's 403, a clip's; a tab that had not heard of
+// the lock yet): the window hears gamma:page-reading {pageId}, on which the
+// page locks here too.
+const READING_HEADER = "X-Gamma-Page-Reading";
+function notePageReading(header) {
+  const pageId = header(READING_HEADER);
+  if (pageId) window.dispatchEvent(new CustomEvent("gamma:page-reading", { detail: { pageId } }));
+}
 
 const rawFetch = window.fetch.bind(window);
 // A same-origin API path, whether the caller wrote it relative or absolute —
@@ -157,6 +168,7 @@ window.fetch = function (input, options) {
       ));
     }
     noteDeletingWorkspace(r.status, (name) => r.headers.get(name));
+    notePageReading((name) => r.headers.get(name));
     if (!isApi) return;
     const elapsed = Math.round(performance.now() - started);
     if (r.ok && !AUTH_PATHS.has(path) && elapsed < 2000) return;
@@ -246,19 +258,36 @@ function usePersistedFlag(key, initial) {
 // ---- Clipboard ----------------------------------------------------------------
 // navigator.clipboard exists only in secure contexts (https / localhost); Gamma
 // is typically reached over plain-HTTP LAN, so every copy needs the legacy
-// hidden-textarea + execCommand fallback. `html` adds a text/html flavor (real
-// bold/italics for Word & PowerPoint) alongside the plain string.
-function legacyCopy(plain, html) {
+// hidden-textarea + execCommand fallback.
+
+// `plain` with other flavours beside it ({type: data}: text/html for Word
+// and PowerPoint, Gamma's own blocks, editor/blockClipboard.js), written at
+// once, in the gesture: into `dataTransfer` when the browser's own copy event
+// is being handled (Edit ▸ Copy), else through a hidden textarea whose
+// execCommand("copy") fires a copy event that takes them. Only a copy event
+// writes a type of its own (the async clipboard takes text, html and
+// images); it works over plain HTTP, in every engine, inside a keydown or a
+// click. The textarea carries data-gamma-copy, so a copy listener knows the
+// event for its own. True when the clipboard took it.
+function copyFlavours(plain, flavours = {}, dataTransfer = null) {
+  const put = (dt) => {
+    dt.setData("text/plain", plain);
+    for (const [type, data] of Object.entries(flavours)) if (data) dt.setData(type, data);
+  };
+  if (dataTransfer) {
+    put(dataTransfer);
+    return true;
+  }
   const ta = document.createElement("textarea");
   ta.value = plain;
   ta.setAttribute("readonly", "");
+  ta.setAttribute("data-gamma-copy", "");
   ta.style.cssText = "position:fixed;top:0;left:0;width:2em;height:2em;opacity:0";
   const active = document.activeElement;
   document.body.appendChild(ta);
   ta.addEventListener("copy", (e) => {
     e.preventDefault();
-    e.clipboardData.setData("text/plain", plain);
-    if (html) e.clipboardData.setData("text/html", html);
+    put(e.clipboardData);
   });
   ta.select();
   ta.setSelectionRange(0, plain.length); // iOS Safari ignores select()
@@ -269,28 +298,53 @@ function legacyCopy(plain, html) {
   return ok;
 }
 
+
 // Copy plain text; resolves true when the text made it to the clipboard.
 async function copyText(text) {
   const plain = text || "";
   if (window.isSecureContext && navigator.clipboard?.writeText) {
     try { await navigator.clipboard.writeText(plain); return true; } catch {}
   }
-  return legacyCopy(plain);
+  return copyFlavours(plain);
 }
 
-// Copy with a rich HTML flavor plus a plain-text fallback flavor.
-async function copyRich(html, plain) {
-  if (window.isSecureContext && navigator.clipboard?.write && window.ClipboardItem) {
+// Plain text as HTML that pastes the same: escaped, line breaks kept.
+const plainHtml = (text) => escapeHtml(text).replace(/\r?\n/g, "<br>");
+
+// Copy what is still being made: `payload`, a promise of {text, html?} (a
+// citation being rendered, a bibliography being fetched). Call it in the
+// click itself, before anything is awaited. With the async clipboard the
+// ClipboardItem is made at once with promised blobs, so Safari and the
+// iPad's web view keep the gesture while the payload comes (copyImage.js
+// does the same); without it (plain-HTTP LAN) the payload is awaited and
+// the legacy copy runs, which only works while the browser still counts
+// the click. `html: false` copies text/plain alone (BibTeX, a key
+// command); otherwise text/html goes too, the payload's html or, when it
+// has none, its text as HTML. Resolves true when the copy landed, false
+// when the clipboard refused (offer a Copy action for a fresh gesture);
+// rejects with the payload's own failure.
+async function copyPayload(payload, { html = true } = {}) {
+  const made = Promise.resolve(payload);
+  const htmlOf = (value) => value?.html || plainHtml(value?.text || "");
+  if (canCopyImage()) {  // the async clipboard, which takes a ClipboardItem
     try {
-      await navigator.clipboard.write([new ClipboardItem({
-        "text/html": new Blob([html], { type: "text/html" }),
-        "text/plain": new Blob([plain], { type: "text/plain" }),
-      })]);
+      const blob = (type, pick) => {
+        const promised = made.then((value) => new Blob([pick(value)], { type }));
+        promised.catch(() => {});  // a failed payload is reported below
+        return promised;
+      };
+      const flavours = { "text/plain": blob("text/plain", (value) => value?.text || "") };
+      if (html) flavours["text/html"] = blob("text/html", htmlOf);
+      await navigator.clipboard.write([new ClipboardItem(flavours)]);
       return true;
     } catch {}
   }
-  return legacyCopy(plain, html);
+  const value = await made;
+  return copyFlavours(value?.text || "", html ? { "text/html": htmlOf(value) } : {});
 }
+
+// Copy HTML with its plain-text flavour: copyPayload of what is in hand.
+const copyRich = (html, plain) => copyPayload({ html, text: plain });
 
 // FastAPI errors come as {"detail": "..."} — show the human message, not raw JSON.
 // The thrown Error carries `status` and the parsed JSON body as `data`, so
@@ -357,6 +411,12 @@ async function apiJson(url, options = {}, { keepalive } = {}) {
   return r.json();
 }
 
+// apiJson's options for a JSON request: the method, the JSON content type
+// and `body` as JSON, or, with none (a DELETE, a POST that only asks), no body.
+function jsonInit(method, body) {
+  return { method, headers: { "Content-Type": "application/json" }, ...(body ? { body: JSON.stringify(body) } : {}) };
+}
+
 async function resolvePdfUrl(rawUrl, allowOa = true, { signal } = {}) {
   // {source_url, note} — note explains e.g. that an open-access preprint was
   // substituted because the published PDF is paywalled. `signal` stops it
@@ -413,4 +473,4 @@ async function readNdjson(res, onBatch) {
   }
 }
 
-export { API, makeId, fmtBytes, sha256, getDocIdForUrl, isPdfFile, isUnverifiedPaperMeta, metaSourceInfo, apiJson, apiError, proxyRefusal, noteDeletingWorkspace, setShareView, getShareToken, withShare, withWorkspace, blockLinkUrl, assetUrl, setCurrentWorkspace, getCurrentWorkspace, setLinkName, getLinkName, resolvePdfUrl, probePdfUrl, setExpectedUser, getExpectedUser, usePersistedState, usePersistedFlag, copyText, copyRich, readNdjson, downloadFetched };
+export { API, makeId, fmtBytes, escapeHtml, sha256, getDocIdForUrl, isPdfFile, isUnverifiedPaperMeta, metaSourceInfo, apiJson, jsonInit, apiError, proxyRefusal, noteDeletingWorkspace, setShareView, getShareToken, withShare, withWorkspace, blockLinkUrl, assetUrl, setCurrentWorkspace, getCurrentWorkspace, setLinkName, getLinkName, resolvePdfUrl, probePdfUrl, setExpectedUser, getExpectedUser, usePersistedState, usePersistedFlag, copyFlavours, copyText, copyRich, copyPayload, readNdjson, downloadFetched };

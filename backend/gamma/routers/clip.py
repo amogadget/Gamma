@@ -58,7 +58,7 @@ from ..markdown_import import TooManyBlocks
 from ..net_guard import browsing_session
 from ..ops import after_commit, apply_ops, ensure_filing
 from ..server_settings import can_store
-from .. import ocr_auto, pdf_meta, storage, upload_gc
+from .. import ocr_auto, page_reading, pdf_meta, storage, upload_gc
 from ..storage import put_upload, url_filename
 from ..web_clip import MAX_HTML_CHARS, article_blocks
 from ..work_folders.filing import refusal_text
@@ -360,12 +360,16 @@ def _clip_web_page(ws: str, actor: str, conn, payload: ClipRequest, source_url: 
     article (``payload.article``), else the clipped selection as its first
     block. Re-clipping the same URL finds that page (``find_web_page``) and
     only files it / appends the new selection — looked up under the write
-    lock, so two clips at once make one page. ``reason`` says why a PDF the
-    clip named couldn't be had ("" for a page that named none), which the
-    answer's ``note`` repeats."""
+    lock, so two clips at once make one page; a selection for that page
+    is refused when the writer set it to Reading (``PageReading``, before
+    anything is written). ``reason`` says why a PDF the clip named couldn't
+    be had ("" for a page that named none), which the answer's ``note``
+    repeats."""
     write_lock(conn)
     existing = find_web_page(conn, source_url)
     if existing:
+        if (payload.selection or "").strip() and page_reading.reading(conn, actor, existing["id"]):
+            raise page_reading.PageReading(existing["id"])
         block = _file_page(conn, ws, actor, existing, folder, labels, _remembered(existing, web_meta))
         _append_selection(ws, actor, conn, block["id"], payload, source_url, title)
         _maybe_start_metadata(ws, actor, payload, block)
@@ -405,10 +409,14 @@ def _maybe_start_metadata(ws: str, actor: str, payload: ClipRequest, block: dict
     record yet and something names a work: its PDF (a library PDF the page
     owns, ``is_library_pdf``: a document of another format names no paper),
     an identifier, a DOI from the web page's text or a citation record
-    (``web_names_a_work``)."""
+    (``web_names_a_work``). Not for a page the writer set to Reading
+    (gamma/page_reading.py), whose title a record may change."""
     props = block.get("properties") or {}
     if payload.fetch_metadata and not props.get("meta") and (
             is_library_pdf(props) or web_names_a_work(props.get("web_meta"))):
+        with connect_pages_db(ws) as conn:
+            if page_reading.reading(conn, actor, block["id"]):
+                return
         _start_metadata(ws, actor, block["id"])
 
 
@@ -613,7 +621,8 @@ class ClipNoteRequest(BaseModel):
 def clip_note(payload: ClipNoteRequest, request: Request):
     """Append a quoted selection (with its source link) as the last block of
     a page — the one matching this tab, or the "Web clips" page (created on
-    first use, under the write lock so concurrent first clips make one)."""
+    first use, under the write lock so concurrent first clips make one).
+    423 ``page_reading`` for a page the account set to Reading."""
     ws = require_ws(request, write=True)
     if not (payload.text or "").strip():
         raise HTTPException(status_code=400, detail="nothing selected")
@@ -632,6 +641,8 @@ def clip_note(payload: ClipNoteRequest, request: Request):
             ).fetchone()
             page_id = row[0] if row else create_page(conn, WEB_CLIPS_TITLE, {"web_clips": 1},
                                                      actor=actor_of(request))["id"]
+        if page_reading.reading(conn, actor_of(request), page_id):
+            raise page_reading.PageReading(page_id)
         block_id = new_block_id()
         after_commit(ws, conn, apply_ops(conn, page_id, [
             {"op": "insert", "id": block_id, "parent": page_id, "content": content}],

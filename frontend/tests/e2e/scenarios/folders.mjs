@@ -175,6 +175,17 @@ export async function folderScenarios(env) {
       assert((await tree("folders")).find((f) => f.content === "Empty one").properties.pinned, "pinned on the block");
       await page.reload();
       await card.waitFor();
+      // The card's glyph stays bare once the Settings chunk's stylesheet is in
+      // (it arrives later, preloaded when the page is idle): no other
+      // surface's class gives it a chip behind it.
+      await page.getByRole("button", { name: "Account & settings", exact: true }).click();
+      await page.getByRole("menuitem", { name: "Settings…", exact: true }).click();
+      const settings = page.getByRole("dialog", { name: "Settings" });
+      await settings.waitFor();
+      await page.keyboard.press("Escape");
+      await settings.waitFor({ state: "detached" });
+      assertEq(await card.locator(".pageCardCover .tileGlyph").evaluate((el) => getComputedStyle(el).backgroundColor),
+        "rgba(0, 0, 0, 0)", "no chip behind the card's glyph");
       await card.locator(".pinBtn").click();
       await card.waitFor({ state: "detached" });
       assert(!(await tree("folders")).find((f) => f.content === "Empty one").properties.pinned, "unpinned on the block");

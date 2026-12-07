@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { t, tn } from "../shared/i18n/i18n.js";
 import { API, apiJson } from "../shared/lib/utils";
-import { DialogButtons, Empty, SubDialog } from "../settings/SettingsKit";
+import { Empty } from "../settings/SettingsKit";
+import { DialogButtons, SubDialog } from "../settings/DialogKit";
 import { FileTextIcon, Trash2Icon, UndoIcon } from "../shared/ui/Icons";
 import { Reveal } from "../shared/ui/MotionWidgets";
 import { firstFolderPath, formatFullDate, formatRelativeTime, pagePlaceLabel } from "./libraryUtils.js";

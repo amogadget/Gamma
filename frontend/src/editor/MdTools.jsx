@@ -6,10 +6,8 @@
 // a text transform on the block's markdown source — scanImages / scanTables
 // (mdScan.js) locate the nth rendered construct so the components can
 // address "their" source range without a position map from the renderer.
-import React, { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
-import { parseTable, scanImages, scanTables, serializeTable } from "./mdScan";
-import { tablePipe } from "./linkEdit.js";
-import { uploadFilesAsLines } from "../transfers/FileChip";
+import React, { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { parseTable, scanImages, scanTables, serializeTable, tablePipe } from "./mdScan";
 import { ContextMenu, MenuItem } from "../shared/ui/Menus";
 import { ObjectMenuButton, useObjectMenu } from "./MdObject";
 import { doublePress, DRAG_MIN } from "../shared/ui/press.js";
@@ -21,6 +19,7 @@ import { guideEvents } from "../guide/events.js";
 import { copyText } from "../shared/lib/utils";
 import { saveLinkClick } from "../shared/lib/saveFile.js";
 import { composing } from "../shared/lib/hotkeys.js";
+import TableCellField from "./TableCellField";
 import {
   AlignCenterIcon, AlignLeftIcon, AlignRightIcon, CaptionIcon, CopyIcon, DownloadIcon,
   GridIcon, PlusIcon, Trash2Icon, ZoomInIcon,
@@ -275,21 +274,13 @@ export function MdImage({ src, alt, width, idx, onEdit }) {
 
 // --------------------------------------------------------------- MdTableWrap
 
-// The width `text` takes on one line in the font of a computed style.
-let measureCtx = null;
-function textWidth(text, cs) {
-  measureCtx ||= document.createElement("canvas").getContext("2d");
-  measureCtx.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
-  return measureCtx.measureText(text).width;
-}
-
 // Wrapper around every rendered table: a horizontal scroller, and with onEdit
 // the Notion-style controls — "+" strips on the right/bottom edges, small
 // handles above the hovered or touched column / left of its row opening a menu
-// (insert, align, delete), and click-a-cell in-place editing (Tab/Shift-Tab
-// and the arrow keys move between cells, Enter commits, Esc cancels; every
-// commit re-serializes the table pretty-printed). Handle positions are
-// measured from the live DOM
+// (insert, align, delete), and click-a-cell in-place editing in the note's
+// own editor (TableCellField: Tab/Shift-Tab and the arrow keys move between
+// cells, Enter commits, Esc cancels; every commit re-serializes the table
+// pretty-printed). Handle positions are measured from the live DOM
 // at hover time, so the source mapping stays purely index-based. `model` is
 // the parsed source table (cells stay raw markdown, not rendered text).
 //
@@ -297,14 +288,17 @@ function textWidth(text, cs) {
 // (BlockMarkdown rebuilds its element tree per render, same as the task
 // checkboxes) — so a Tab-move records where to resume in this module-level
 // map, keyed by block id + table index, and the mount effect reopens there.
-const _tableEditSession = new Map(); // editKey → {row, col}
+// An open cell is in it too, so a rewrite from elsewhere (a collaborator's
+// edit of the note) reopens it. How the cell opens is openCell's `how`: a
+// click's `at` ({dx, dy} from the cell's corner), or a key's `select`.
+const _tableEditSession = new Map(); // editKey → {row, col, at?, select?}
 // The block editor's table widget hands a press on one of its cells here as
 // the editor closes, so the table rendered in its place opens on that cell.
 export function openTableCell(editKey, cell) { _tableEditSession.set(editKey, cell); }
 
 // Blocks that just got a table from /table or a paste, and where in the
 // block it went: when that table first renders as an editable one, the guide
-// hears "table.created" — the tables tour is offered beside the table the
+// hears "table.created" — the tables tip comes up beside the table the
 // user made, never merely for opening a page that has one. `source` is the
 // block's text before the insert at `at`; the tables starting before `at`
 // give the new table's index.
@@ -320,11 +314,16 @@ const _recentListeners = new Set();
 const subscribeRecentTable = (fn) => { _recentListeners.add(fn); return () => _recentListeners.delete(fn); };
 const recentTable = () => _recentTable;
 
-export function MdTableWrap({ idx, onEdit, model, editKey, children }) {
+export function MdTableWrap({ idx, onEdit, model, editKey, refLabels, children }) {
   const wrapRef = useRef(null);
   const [hover, setHover] = useState(null); // {col,row,colX,rowY}
   const [menu, setMenu] = useState(null); // {x,y,kind,at}
-  const [cellEdit, setCellEdit] = useState(null); // {row,col,text,rect}
+  const [cellEdit, setCellEdit] = useState(null); // {row,col,text,rect,at,select}
+  // The open cell and its text as typed, {row, col, text}: what a commit,
+  // or the table going away with the cell open, writes.
+  const open = useRef(null);
+  const live = useRef(null);
+  live.current = { model, onEdit };
   const [drag, setDrag] = useState(null); // drop-line: {kind, x|y, top/left, size}
   // The corner handle selects the whole table and opens its menu. Inside an
   // MdObject frame (the notes) that is the object menu — source, move, copy,
@@ -334,7 +333,6 @@ export function MdTableWrap({ idx, onEdit, model, editKey, children }) {
   const editable = !!onEdit;
   useEffect(() => {
     if (!editable) return;
-    guideEvents.emit("table.shown");
     const blockId = editKey?.slice(0, editKey.lastIndexOf(":"));
     if (editKey && _madeTables.get(blockId) === idx) {
       _madeTables.delete(blockId);
@@ -351,14 +349,15 @@ export function MdTableWrap({ idx, onEdit, model, editKey, children }) {
   const stop = (e) => e.stopPropagation();
   const pick = (op) => { setMenu(null); onEdit(idx, op); };
 
-  // Raw source text of a cell, \|-unescaped for editing.
-  const cellSource = (row, col) => {
-    if (!model) return "";
-    const raw = row === 0 ? model.header[col] : model.body[row - 1]?.[col];
-    return (raw || "").replace(/\\\|/g, "|");
+  // A cell's markdown in the source, and the same \|-unescaped for editing.
+  const cellRaw = (row, col) => {
+    const m = live.current.model;
+    return (m && (row === 0 ? m.header[col] : m.body[row - 1]?.[col])) || "";
   };
+  const cellSource = (row, col) => cellRaw(row, col).replace(/\\\|/g, "|");
   // Where the field goes: over the cell, and `room` the width from the
-  // cell's left edge to the right of the column the table lays out in.
+  // cell's left edge to the right of the column the table lays out in;
+  // `x` / `y` the cell's corner on the screen.
   const measureCell = (row, col) => {
     const wrap = wrapRef.current;
     const cell = wrap?.querySelector("table")?.rows[row]?.cells[col];
@@ -367,13 +366,19 @@ export function MdTableWrap({ idx, onEdit, model, editKey, children }) {
     const cr = cell.getBoundingClientRect();
     const column = (wrap.closest(".mdObject") || wrap).parentElement;
     const room = (column?.getBoundingClientRect().right ?? wr.right) - cr.left;
-    return { left: cr.left - wr.left, top: cr.top - wr.top, width: cr.width, height: cr.height, room };
+    return { left: cr.left - wr.left, top: cr.top - wr.top, width: cr.width, height: cr.height, room, x: cr.left, y: cr.top };
   };
-  const openCell = (row, col) => {
+  // Open a cell's field. `how`: {at} a click's point in the cell, the caret
+  // going there; {select: true} (a key moved here) its whole text selected;
+  // neither, the caret at its end (a rewrite reopened it under the typing).
+  const openCell = (row, col, how = {}) => {
     const rect = measureCell(row, col);
     if (!rect) return;
+    const text = cellSource(row, col);
     _tableEditSession.set(editKey, { row, col });
-    setCellEdit({ row, col, text: cellSource(row, col), rect });
+    open.current = { row, col, text };
+    const at = how.at ? { x: rect.x + how.at.dx, y: rect.y + how.at.dy } : null;
+    setCellEdit({ row, col, text, rect, at, select: !!how.select });
   };
   const nextCell = (ce, back) => {
     const nCols = model?.header.length || 1;
@@ -386,9 +391,9 @@ export function MdTableWrap({ idx, onEdit, model, editKey, children }) {
   // caret is at that end of the text or the whole text is selected, as a
   // cell opens. None past the table's edge or with a modifier, which keeps
   // the field's own (Shift selects, Ctrl / Alt / Cmd jump).
-  const arrowCell = (e, ce) => {
+  const arrowCell = (e, editor, ce) => {
     if (e.shiftKey || e.ctrlKey || e.altKey || e.metaKey) return null;
-    const { selectionStart: a, selectionEnd: b, value } = e.currentTarget;
+    const { selectionStart: a, selectionEnd: b, value } = editor;
     const all = a === 0 && b === value.length;
     const step = {
       ArrowUp: [-1, 0], ArrowDown: [1, 0],
@@ -400,67 +405,70 @@ export function MdTableWrap({ idx, onEdit, model, editKey, children }) {
     const nRows = (model?.body.length || 0) + 1, nCols = model?.header.length || 1;
     return row >= 0 && row < nRows && col >= 0 && col < nCols ? { row, col } : null;
   };
-  // A cell reached without a rewrite keeps the same field: select its text
-  // as a newly mounted one does (onFocus), so every cell opens alike.
-  const cellInput = useRef(null);
-  useEffect(() => { cellInput.current?.select(); }, [cellEdit?.row, cellEdit?.col]);
-  // The field is the cell while its text fits, then grows right with it, up
-  // to the edge of the note's column (`room`), past which the text wraps and
-  // the field grows down over the rows below: a long address or a picture's
-  // source shows whole and the table keeps its shape. A caret asked for (a
-  // paste's) goes after what came in.
-  useLayoutEffect(() => {
-    const el = cellInput.current;
-    if (!el) return;
-    const { width, room } = cellEdit.rect;
-    const cs = getComputedStyle(el);
-    const chrome = el.offsetWidth - el.clientWidth + parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight);
-    const line = Math.ceil(textWidth(cellEdit.text, cs)) + chrome + 1;
-    el.style.width = `${Math.max(width, Math.min(line, room))}px`;
-    el.style.height = "auto";
-    el.style.height = `${el.scrollHeight + el.offsetHeight - el.clientHeight}px`;
-    if (cellEdit.caret != null) el.setSelectionRange(cellEdit.caret, cellEdit.caret);
-  }, [cellEdit?.text, cellEdit?.row, cellEdit?.col, cellEdit?.caret]);
-  // A picture (or any file) pasted into the field is uploaded and goes in at
-  // the caret as its markdown, as a paste in the note's editor brings one;
-  // the field moved on or closed by then, it is left out.
-  const pasteFiles = async (e) => {
-    const files = Array.from(e.clipboardData?.files || []);
-    if (!files.length) return;
-    e.preventDefault();
-    e.stopPropagation();
-    const { selectionStart: a, selectionEnd: b } = e.currentTarget;
-    const { row, col } = cellEdit;
-    const md = (await uploadFilesAsLines(files)).join(" ");
-    if (!md) return;
-    setCellEdit((ce) => (ce && ce.row === row && ce.col === col
-      ? { ...ce, text: ce.text.slice(0, a) + md + ce.text.slice(b), caret: a + md.length } : ce));
+  // Write a cell's text into the source: one line, its pipes escaped.
+  // Whether it changed anything (the rewrite then remounts the table).
+  const writeCell = ({ row, col, text }) => {
+    const txt = text.replace(/\n/g, " ").trim().replace(/\|/g, "\\|");
+    if (txt === cellRaw(row, col)) return false;
+    live.current.onEdit(idx, { type: "setCell", row, col, text: txt });
+    return true;
   };
-  // Commit the open cell; `next` = cell to reopen after the rewrite (Tab).
+  // Commit the open cell; `next` = cell to reopen after the rewrite: a key's
+  // (Tab, an arrow), its text selected, or a press's, with its `at`.
   const commitCell = (next) => {
-    const ce = cellEdit;
-    if (!ce) return;
+    const o = open.current;
+    if (!o) return;
+    open.current = null;
     guideEvents.emit("table.edited");
     setCellEdit(null);
-    if (next) _tableEditSession.set(editKey, next);
+    const how = next?.at ? { at: next.at } : { select: true };
+    if (next) _tableEditSession.set(editKey, { row: next.row, col: next.col, ...how });
     else _tableEditSession.delete(editKey);
-    if (ce.text === cellSource(ce.row, ce.col)) {
-      // no rewrite → no remount; move on directly
-      if (next) openCell(next.row, next.col);
-      return;
-    }
-    const txt = ce.text.replace(/\n/g, " ").trim().replace(/\|/g, "\\|");
-    onEdit(idx, { type: "setCell", row: ce.row, col: ce.col, text: txt });
+    // no rewrite → no remount; move on directly
+    if (!writeCell(o) && next) openCell(next.row, next.col, how);
   };
-  // Resume an in-progress cell-editing session after a commit remounted us.
+  const cancelCell = () => {
+    open.current = null;
+    _tableEditSession.delete(editKey);
+    setCellEdit(null);
+  };
+  const cellKey = (e, editor) => {
+    if (e.key === "Enter") { e.preventDefault(); commitCell(null); }
+    else if (e.key === "Escape") { e.preventDefault(); cancelCell(); }
+    else if (e.key === "Tab") { e.preventDefault(); commitCell(nextCell(cellEdit, e.shiftKey)); }
+    else {
+      const next = arrowCell(e, editor, cellEdit);
+      if (next) { e.preventDefault(); commitCell(next); }
+    }
+  };
+  // Resume the cell a rewrite remounted the table on, or the one the block
+  // editor's table widget handed over. And a table that goes away with a
+  // cell open writes the cell all the same: the row's editor opening over
+  // it on a press in the note's text keeps the focus where it was, so the
+  // field never blurs. Its session then waits for a table mounting here at
+  // once (a rewrite's), and ends if none does.
   useEffect(() => {
-    if (!onEdit || !editKey) return;
-    const s = _tableEditSession.get(editKey);
-    if (!s) return;
-    requestAnimationFrame(() => {
-      const rect = measureCell(s.row, s.col);
-      if (rect) setCellEdit({ row: s.row, col: s.col, text: cellSource(s.row, s.col), rect });
-    });
+    if (!onEdit || !editKey) return undefined;
+    // The session this table took up, until its field opens (a frame on:
+    // the cell is measured once laid out).
+    let resuming = _tableEditSession.get(editKey);
+    if (resuming) {
+      _tableEditSession.set(editKey, { ...resuming });
+      requestAnimationFrame(() => {
+        if (resuming) openCell(resuming.row, resuming.col, resuming);
+        resuming = null;
+      });
+    }
+    return () => {
+      const typed = open.current;
+      const left = typed ? { row: typed.row, col: typed.col } : resuming && { ...resuming };
+      open.current = null;
+      resuming = null;
+      if (!left) return;
+      if (typed) writeCell(typed);
+      _tableEditSession.set(editKey, left);
+      setTimeout(() => { if (_tableEditSession.get(editKey) === left) _tableEditSession.delete(editKey); });
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -479,6 +487,11 @@ export function MdTableWrap({ idx, onEdit, model, editKey, children }) {
   // there at once: a commit's rewrite remounts the table, and the click
   // would land on the table it replaced.
   const pressAt = useRef(null); // {x, y} of the press on a cell the click ends
+  // Where in its cell a press or click is: the caret's place as it opens.
+  const pointIn = (e) => {
+    const r = e.target.closest("td,th").getBoundingClientRect();
+    return { dx: e.clientX - r.left, dy: e.clientY - r.top };
+  };
   function onCellMouseDown(e) {
     const pos = cellAt(e);
     pressAt.current = pos ? { x: e.clientX, y: e.clientY } : null;
@@ -486,14 +499,14 @@ export function MdTableWrap({ idx, onEdit, model, editKey, children }) {
     e.stopPropagation();
     if (!cellEdit) return;
     e.preventDefault();
-    commitCell(pos);
+    commitCell({ ...pos, at: pointIn(e) });
   }
   function onCellClick(e) {
     const pos = cellAt(e), at = pressAt.current;
     pressAt.current = null;
     if (!pos || !at || cellEdit || e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) return;
     if (Math.hypot(e.clientX - at.x, e.clientY - at.y) >= DRAG_MIN) return; // a drag: it selected text
-    openCell(pos.row, pos.col);
+    openCell(pos.row, pos.col, { at: pointIn(e) });
   }
   const counts = () => {
     const table = wrapRef.current?.querySelector("table");
@@ -617,33 +630,13 @@ export function MdTableWrap({ idx, onEdit, model, editKey, children }) {
         <table>{children}</table>
       </div>
       {cellEdit ? (
-        <textarea
-          ref={cellInput}
-          className="mdTableCellInput"
-          rows={1}
-          style={{ left: cellEdit.rect.left, top: cellEdit.rect.top, minHeight: cellEdit.rect.height }}
-          autoFocus
-          value={cellEdit.text}
-          onChange={(e) => setCellEdit({ ...cellEdit, text: e.target.value, caret: null })}
-          onPaste={pasteFiles}
-          onFocus={(e) => e.target.select()}
-          onMouseDown={stop}
-          onClick={stop}
-          onKeyDown={(e) => {
-            e.stopPropagation();
-            if (composing(e)) return;
-            if (e.key === "Enter") { e.preventDefault(); commitCell(null); }
-            else if (e.key === "Escape") { e.preventDefault(); _tableEditSession.delete(editKey); setCellEdit(null); }
-            else if (e.key === "Tab") { e.preventDefault(); commitCell(nextCell(cellEdit, e.shiftKey)); }
-            else {
-              const next = arrowCell(e, cellEdit);
-              if (next) { e.preventDefault(); commitCell(next); }
-            }
-          }}
-          // Window-level blur (Alt+Tab) keeps the cell session; the browser
-          // refocuses the input when the app returns.
-          onBlur={() => { if (document.hasFocus()) commitCell(null); }}
-        />
+        <TableCellField key={`${cellEdit.row}:${cellEdit.col}`} rect={cellEdit.rect} text={cellEdit.text}
+          at={cellEdit.at} select={cellEdit.select} refLabels={refLabels}
+          onText={(text) => { if (open.current) open.current.text = text; }}
+          onKey={cellKey}
+          // Its own cell only: a field removed with the focus in it blurs
+          // as it goes (Chromium), after the next cell has opened.
+          onClose={() => { if (open.current?.row === cellEdit.row && open.current?.col === cellEdit.col) commitCell(null); }} />
       ) : null}
       {onEdit ? (
         <>

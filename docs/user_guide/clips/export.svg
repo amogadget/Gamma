@@ -1,0 +1,345 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 200" width="640" height="400" role="img">
+<!-- Generated from frontend/src/help/clips/export.svg by npm run help-clips. Edit the source. -->
+<title>Exporting a page: the format, what to include, and the file is ready</title>
+<style><![CDATA[
+svg { --accent: #92620e; --accent-bg: #f4e8cf; --accent-fill: #80530a; --accent-text: #7c561a; --bg-block: #e8e5dc; --bg-card: #efeee9; --bg-page: #e6e5e0; --border: #c7c2b6; --border-hover: #a5a197; --border-subtle: #d3cec2; --danger: #b53d35; --font-mono: ui-monospace, "SF Mono", SFMono-Regular, "Cascadia Mono", Menlo, Consolas, "Liberation Mono", monospace; --font-sans: "Inter Variable", Inter, -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", system-ui, Roboto, "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif; --ok: #287956; --presence-1: #e0534f; --presence-2: #2f8f9d; --presence-3: #7a5cc7; --text-muted: #6b6a65; --text-primary: #292822; --text-secondary: #44423c; --warn: #d9822b; --wash-blue: rgba(155, 205, 255, 0.65); --wash-green: rgba(170, 235, 170, 0.65); --wash-purple: rgba(230, 180, 255, 0.65); --wash-yellow: rgba(255, 226, 143, 0.65); --m-mix-0: #dbdad5; --m-mix-1: rgba(146, 98, 14, 0.22); --m-mix-2: #e3dac9; --m-mix-3: rgba(128, 83, 10, 0.25); --m-len: 7.1; animation: m-loop 7.1s linear 2.96; }
+@media (prefers-color-scheme: dark) { svg { --accent: #e8b451; --accent-bg: #493b23; --accent-fill: #dba13b; --accent-text: #e8b451; --bg-block: #32312e; --bg-card: #272725; --bg-page: #1b1b19; --border: #45443f; --border-hover: #787264; --border-subtle: #3a3934; --danger: #f08b80; --font-mono: ui-monospace, "SF Mono", SFMono-Regular, "Cascadia Mono", Menlo, Consolas, "Liberation Mono", monospace; --font-sans: "Inter Variable", Inter, -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", system-ui, Roboto, "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif; --ok: #6fc89f; --presence-1: #e87069; --presence-2: #559fab; --presence-3: #8c75d1; --text-muted: #a9a69e; --text-primary: #f0ede6; --text-secondary: #ded9cd; --warn: #d9822b; --wash-blue: rgba(53, 154, 255, 0.3); --wash-green: rgba(58, 245, 58, 0.3); --wash-purple: rgba(190, 61, 255, 0.3); --wash-yellow: rgba(255, 200, 41, 0.3); --m-mix-0: #3b3b38; --m-mix-1: rgba(232, 180, 81, 0.22); --m-mix-2: #4d4534; --m-mix-3: rgba(219, 161, 59, 0.25); } }
+@media (prefers-reduced-motion: reduce) { svg { animation: none; } }
+.m-box { fill: var(--bg-page); stroke: var(--border-subtle); stroke-width: 1; }
+.m-fade { opacity: var(--m-o); }
+@property --m-t {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 1;
+}
+@property --m-o {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 1;
+}
+@keyframes m-loop {
+  0% { --m-t: 0; --m-o: 0; }
+  3% { --m-o: 1; }
+  97% { --m-o: 1; }
+  100% { --m-t: 1; --m-o: 0; }
+}
+.m-card { fill: var(--bg-card); stroke: var(--border); stroke-width: 1; }
+.m-well { fill: var(--m-mix-0); stroke: var(--border-subtle); stroke-width: 1; }
+.m-line { fill: var(--text-muted); }
+.m-line-dim { fill: var(--text-muted); fill-opacity: 0.7; }
+.m-rule { fill: none; stroke: var(--border); stroke-width: 1; }
+.m-chip { fill: var(--bg-block); stroke: var(--border); stroke-width: 1; }
+.m-chip-on { fill: var(--accent-bg); stroke: var(--accent); stroke-width: 1.2; }
+.m-glyph,
+.m-glyph-on,
+.m-link,
+.m-ink,
+.m-text,
+.m-ok,
+.m-warn,
+.m-err { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.m-glyph { stroke: var(--text-muted); stroke-width: 1.4; }
+.m-glyph-on { stroke: var(--accent); stroke-width: 1.4; }
+.m-link { stroke: var(--accent); stroke-width: 1.6; }
+.m-ink { stroke: var(--text-secondary); stroke-width: 1.6; }
+.m-text { stroke: var(--text-muted); stroke-opacity: 0.7; stroke-width: 4; }
+.m-ok { stroke: var(--ok); stroke-width: 1.6; }
+.m-warn { stroke: var(--warn); stroke-width: 1.6; }
+.m-err { stroke: var(--danger); stroke-width: 1.6; }
+.m-scrim { fill: black; fill-opacity: 0.32; }
+.m-shadow { fill: black; fill-opacity: 0.14; }
+.m-mark { fill: none; stroke: var(--accent); stroke-opacity: 0.3; stroke-width: 9; stroke-linecap: butt; }
+.m-wash-yellow { fill: var(--wash-yellow); stroke: var(--wash-yellow); }
+.m-wash-green { fill: var(--wash-green); stroke: var(--wash-green); }
+.m-wash-blue { fill: var(--wash-blue); stroke: var(--wash-blue); }
+.m-wash-purple { fill: var(--wash-purple); stroke: var(--wash-purple); }
+.m-wash-yellow:not(.m-mark),
+.m-wash-green:not(.m-mark),
+.m-wash-blue:not(.m-mark),
+.m-wash-purple:not(.m-mark) { stroke: none; }
+.m-mark.m-wash-yellow,
+.m-mark.m-wash-green,
+.m-mark.m-wash-blue,
+.m-mark.m-wash-purple { fill: none; stroke-opacity: 1; }
+.m-key { fill: var(--bg-block); stroke: var(--border-hover); stroke-width: 1; }
+.m-avatar-1 { fill: var(--presence-1); stroke: var(--bg-card); stroke-width: 1.5; }
+.m-avatar-2 { fill: var(--presence-2); stroke: var(--bg-card); stroke-width: 1.5; }
+.m-avatar-3 { fill: var(--presence-3); stroke: var(--bg-card); stroke-width: 1.5; }
+.m-label,
+.m-label-on,
+.m-label-dim { font-family: var(--font-sans); font-size: 12px; }
+.m-label { font-weight: 500; fill: var(--text-secondary); }
+.m-label-on { font-weight: 500; fill: var(--accent-text); }
+.m-label-dim { font-weight: 400; fill: var(--text-muted); }
+.m-title { font-family: var(--font-sans); font-size: 14px; font-weight: 600; fill: var(--text-primary); }
+.m-code { font-family: var(--font-mono); font-size: 11px; fill: var(--text-secondary); }
+.m-pointer { fill: white; stroke: black; stroke-width: 1.4; stroke-linejoin: round; }
+.m-halo { fill: var(--m-mix-1); }
+.m-ripple { fill: var(--m-mix-1); stroke: var(--accent); stroke-width: 1.4; }
+.m-ghost { fill: var(--m-mix-2); stroke: var(--accent); stroke-width: 1.2; stroke-dasharray: 3 2; }
+.m-slot { fill: none; stroke: var(--border-hover); stroke-width: 1; stroke-dasharray: 3 3; }
+.m-zone { fill: var(--m-mix-3); stroke: var(--accent-fill); stroke-width: 1.5; }
+.m-appear,
+.m-light,
+.m-leave,
+.m-dim,
+.m-blink,
+.m-draw,
+.m-type,
+.m-move,
+.m-press,
+.m-fold,
+.m-pop,
+.m-pulse,
+.m-grow-x,
+.m-grow-y,
+.m-focus {
+  --m-p: clamp(0, (var(--m-t) * var(--m-len, 4.8) - var(--m-at, 0)) / var(--m-span), 1);
+  --m-e: calc(var(--m-p) * var(--m-p) * (3 - 2 * var(--m-p)));
+}
+.m-appear {
+  --m-span: 0.45;
+  opacity: var(--m-e);
+  transform: translateY(calc((1 - var(--m-e)) * 4px));
+}
+.m-light {
+  --m-span: 0.45;
+  opacity: var(--m-e);
+}
+.m-leave {
+  --m-span: 0.4;
+  opacity: calc(1 - var(--m-e));
+}
+.m-dim {
+  --m-span: 0.45;
+  opacity: calc(1 - 0.65 * var(--m-e));
+}
+.m-blink {
+  --m-span: 0.9;
+  opacity: clamp(0, var(--m-p) * (1 - var(--m-p)) * 6, 1);
+}
+.m-draw {
+  --m-span: 1;
+  stroke-dasharray: 1px 1px;
+  stroke-dashoffset: calc((1 - var(--m-e)) * 1px);
+  opacity: clamp(0, var(--m-p) * 30, 1);
+}
+.m-quick { --m-span: 0.5; }
+.m-type {
+  --m-span: var(--m-dur, 1);
+  clip-path: inset(0 calc((1 - var(--m-p)) * 100%) 0 0);
+}
+.m-move {
+  --m-span: clamp(0.38, 0.3 + hypot(var(--m-dx), var(--m-dy)) * 0.0028, 0.9);
+  transform: translate(calc((1 - var(--m-e)) * var(--m-dx) * 1px), calc((1 - var(--m-e)) * var(--m-dy) * 1px));
+}
+.m-press {
+  --m-span: 0.52;
+  opacity: calc(var(--m-p) * (1 - var(--m-p)) * 4);
+  transform: scale(calc(0.5 + var(--m-e) * 0.8));
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.m-fold {
+  --m-span: 0.48;
+  opacity: calc(1 - var(--m-e) * 0.6);
+  transform: scaleY(calc(1 - var(--m-e)));
+  transform-box: fill-box;
+  transform-origin: top;
+}
+.m-pop {
+  --m-span: 0.45;
+  --m-q: calc(var(--m-p) - 1);
+  opacity: clamp(0, var(--m-p) * 4, 1);
+  transform: scale(calc(0.6 + 0.4 * (1 + 2.70158 * var(--m-q) * var(--m-q) * var(--m-q) + 1.70158 * var(--m-q) * var(--m-q))));
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.m-pulse {
+  --m-span: 0.6;
+  transform: scale(calc(1 + 0.32 * var(--m-p) * (1 - var(--m-p))));
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.m-grow-x {
+  --m-span: 0.6;
+  transform: scaleX(var(--m-e));
+  transform-box: fill-box;
+  transform-origin: left;
+}
+.m-grow-y {
+  --m-span: 0.6;
+  transform: scaleY(var(--m-e));
+  transform-box: fill-box;
+  transform-origin: top;
+}
+.m-focus {
+  --m-span: 0.7;
+  transform: scale(calc(1 + (var(--m-z) - 1) * var(--m-e)));
+  transform-box: view-box;
+  transform-origin: calc(var(--m-ox) * 1px) calc(var(--m-oy) * 1px);
+}
+]]></style>
+<rect class="m-box" x="0.5" y="0.5" width="319" height="199" rx="8" />
+<g class="m-fade">
+  <rect class="m-card" x="12" y="12" width="296" height="176" rx="6" />
+  <rect class="m-line" x="24" y="23" width="88" height="6" rx="3" />
+  <rect class="m-well m-light" style="--m-at: 1.1" x="120" y="16" width="20" height="20" rx="4" />
+  <path class="m-glyph" d="M137 28v3a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 123 31v-3M126 23.5l4 4 4-4M130 27.5V19" />
+  <path class="m-glyph" d="M146 21h14M158 21v10a1.5 1.5 0 0 1-1.5 1.5h-7A1.5 1.5 0 0 1 148 31V21M151 21v-1.5a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1V21" />
+  <path class="m-rule" d="M12 40H308" />
+  <rect class="m-well" x="16" y="44" width="172" height="140" rx="4" />
+  <rect class="m-card" x="40" y="48" width="96" height="136" rx="2" />
+  <rect class="m-line" x="48" y="56" width="48" height="6" rx="3" />
+  <rect class="m-line-dim" x="48" y="72" width="80" height="4" rx="2" />
+  <rect class="m-line-dim" x="48" y="80" width="76" height="4" rx="2" />
+  <rect class="m-wash-yellow" x="48" y="88" width="56" height="12" rx="1" />
+  <rect class="m-line-dim" x="48" y="92" width="56" height="4" rx="2" />
+  <rect class="m-line-dim" x="48" y="104" width="80" height="4" rx="2" />
+  <rect class="m-line-dim" x="48" y="112" width="64" height="4" rx="2" />
+  <rect class="m-line-dim" x="48" y="124" width="80" height="4" rx="2" />
+  <rect class="m-line-dim" x="48" y="132" width="52" height="4" rx="2" />
+  <rect class="m-line-dim" x="196" y="56" width="96" height="4" rx="2" />
+  <rect class="m-line-dim" x="196" y="64" width="72" height="4" rx="2" />
+  <rect class="m-line-dim" x="196" y="76" width="100" height="4" rx="2" />
+  <g class="m-light" style="--m-at: 1.35">
+    <rect class="m-scrim" x="0" y="0" width="320" height="200" />
+  </g>
+  <g class="m-pop" style="--m-at: 1.4">
+    <rect class="m-shadow" x="40" y="18" width="240" height="168" rx="8" />
+    <rect class="m-card" x="40" y="16" width="240" height="168" rx="8" />
+    <text class="m-title" x="52" y="36">Export</text>
+    <rect class="m-line-dim" x="52" y="44" width="48" height="4" rx="2" />
+    <rect class="m-line-dim" x="108" y="44" width="28" height="4" rx="2" />
+    <rect class="m-line-dim" x="144" y="44" width="28" height="4" rx="2" />
+    <g class="m-leave" style="--m-at: 3.05">
+      <rect class="m-line" x="52" y="44" width="48" height="4" rx="2" />
+    </g>
+    <g class="m-light" style="--m-at: 3.05">
+      <g class="m-leave" style="--m-at: 4.15">
+        <rect class="m-line" x="108" y="44" width="28" height="4" rx="2" />
+      </g>
+    </g>
+    <rect class="m-line m-light" style="--m-at: 4.15" x="144" y="44" width="28" height="4" rx="2" />
+    <g class="m-leave" style="--m-at: 3.05">
+      <rect class="m-line" x="52" y="56" width="64" height="6" rx="3" />
+      <rect class="m-line-dim" x="52" y="72" width="24" height="4" rx="2" />
+      <rect class="m-chip-on" x="84" y="68" width="88" height="32" rx="4" />
+      <path class="m-card" d="M100 74h-8a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V80z" />
+      <path class="m-glyph" d="M100 74v6h6" />
+      <rect class="m-line" x="94" y="86" width="8" height="4" rx="1" />
+      <rect class="m-line" x="112" y="80" width="36" height="4" rx="2" />
+      <rect class="m-line-dim" x="112" y="88" width="28" height="4" rx="2" />
+      <circle class="m-chip-on" cx="164" cy="76" r="5" />
+      <path class="m-glyph-on" d="M161.5 76l1.8 1.8 3.4-3.6" />
+      <rect class="m-chip" x="180" y="68" width="88" height="32" rx="4" />
+      <path class="m-card" d="M196 74h-8a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V80z" />
+      <path class="m-glyph" d="M196 74v6h6" />
+      <rect class="m-line" x="190" y="86" width="8" height="4" rx="1" />
+      <rect class="m-line" x="208" y="80" width="36" height="4" rx="2" />
+      <rect class="m-line-dim" x="208" y="88" width="44" height="4" rx="2" />
+      <rect class="m-line-dim" x="52" y="116" width="20" height="4" rx="2" />
+      <rect class="m-chip" x="84" y="112" width="56" height="36" rx="4" />
+      <path class="m-glyph" d="M114 116h-8a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V122zM114 116v6h6M108 126h8M108 130h8" />
+      <rect class="m-line-dim" x="92" y="140" width="16" height="4" rx="2" />
+      <rect class="m-chip" x="148" y="112" width="56" height="36" rx="4" />
+      <rect class="m-glyph" x="166" y="119" width="20" height="14" rx="2" />
+      <path class="m-glyph" d="M169 129v-6l3 3 3-3v6M181 123v6m-2-2 2 2 2-2" />
+      <rect class="m-line-dim" x="156" y="140" width="32" height="4" rx="2" />
+      <rect class="m-chip" x="212" y="112" width="56" height="36" rx="4" />
+      <rect class="m-glyph" x="233" y="119" width="14" height="14" rx="3" />
+      <path class="m-glyph" d="M237 130v-8l6 8v-8" />
+      <rect class="m-line-dim" x="220" y="140" width="24" height="4" rx="2" />
+    </g>
+    <g class="m-appear" style="--m-at: 3.1">
+      <g class="m-leave" style="--m-at: 4.1">
+        <text class="m-title" x="52" y="66">Annotated PDF</text>
+        <rect class="m-line-dim" x="52" y="72" width="96" height="4" rx="2" />
+        <rect class="m-well" x="52" y="80" width="80" height="68" rx="2" />
+        <rect class="m-card" x="58" y="84" width="44" height="60" rx="1" />
+        <rect class="m-line-dim" x="62" y="88" width="34" height="4" rx="2" />
+        <rect class="m-wash-yellow" x="62" y="96" width="30" height="12" rx="1" />
+        <rect class="m-line-dim" x="62" y="100" width="30" height="4" rx="2" />
+        <rect class="m-line-dim" x="62" y="112" width="34" height="4" rx="2" />
+        <rect class="m-line-dim" x="62" y="120" width="24" height="4" rx="2" />
+        <rect class="m-line" x="106" y="100" width="20" height="4" rx="2" />
+        <rect class="m-line" x="106" y="108" width="12" height="4" rx="2" />
+        <path class="m-glyph" d="M145 88l-2 2v1.5h1.5l2-2M147 86l2 2M148 84l3 3-4 4-3-3z" />
+        <text class="m-label" x="158" y="90">Highlights</text>
+        <rect class="m-chip-on" x="244" y="80" width="20" height="12" rx="6" />
+        <circle class="m-card" cx="258" cy="86" r="4" />
+        <path class="m-glyph" d="M144 108l6-6 2 2-6 6h-2z" />
+        <rect class="m-line-dim" x="158" y="104" width="36" height="4" rx="2" />
+        <rect class="m-chip-on" x="244" y="100" width="20" height="12" rx="6" />
+        <circle class="m-card" cx="258" cy="106" r="4" />
+        <path class="m-glyph" d="M144 122h8v8h-8zM148 122v8" />
+        <rect class="m-line-dim" x="158" y="124" width="44" height="4" rx="2" />
+        <rect class="m-well" x="228" y="120" width="36" height="12" rx="3" />
+        <rect class="m-card" x="229" y="121" width="17" height="10" rx="2.5" />
+        <path class="m-rule" d="M246 122V130" />
+        <rect class="m-line-dim" x="233" y="124" width="9" height="4" rx="2" />
+        <rect class="m-line-dim" x="250" y="124" width="9" height="4" rx="2" />
+        <path class="m-glyph" d="M144 142h8v6h-4l-3 2v-2h-1z" />
+        <rect class="m-line-dim" x="158" y="144" width="40" height="4" rx="2" />
+        <rect class="m-well" x="244" y="140" width="20" height="12" rx="6" />
+        <circle class="m-card" cx="250" cy="146" r="4" />
+      </g>
+    </g>
+    <g class="m-appear" style="--m-at: 4.2">
+      <g class="m-leave" style="--m-at: 4.95">
+        <rect class="m-line" x="52" y="56" width="64" height="6" rx="3" />
+        <rect class="m-line-dim" x="52" y="72" width="120" height="4" rx="2" />
+        <rect class="m-well" x="52" y="84" width="216" height="8" rx="4" />
+        <g transform="translate(52 84)">
+          <g class="m-grow-x" style="--m-at: 4.3">
+            <rect class="m-chip-on" x="0" y="0" width="216" height="8" rx="4" />
+          </g>
+        </g>
+        <rect class="m-line-dim" x="52" y="100" width="160" height="4" rx="2" />
+      </g>
+    </g>
+    <g class="m-appear" style="--m-at: 5.05">
+      <text class="m-title" x="52" y="66">Export ready</text>
+      <rect class="m-line-dim" x="52" y="72" width="120" height="4" rx="2" />
+      <g class="m-pulse" style="--m-at: 5.6">
+        <rect class="m-well" x="52" y="80" width="216" height="24" rx="4" />
+        <path class="m-glyph" d="M64 86h-4a1 1 0 0 0-1 1v12a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1V91zM64 86v5h5" />
+        <text class="m-code" x="76" y="96">Paper.pdf</text>
+        <rect class="m-line-dim" x="236" y="90" width="24" height="4" rx="2" />
+      </g>
+      <rect class="m-line-dim" x="52" y="112" width="108" height="4" rx="2" />
+      <rect class="m-line-dim" x="52" y="120" width="72" height="4" rx="2" />
+      <rect class="m-line-dim" x="52" y="132" width="148" height="4" rx="2" />
+      <rect class="m-chip" x="132" y="156" width="64" height="24" rx="6" />
+      <rect class="m-line-dim" x="142" y="166" width="28" height="4" rx="2" />
+      <rect class="m-chip-on" x="204" y="156" width="64" height="24" rx="6" />
+      <rect class="m-line" x="214" y="166" width="40" height="4" rx="2" />
+    </g>
+    <g class="m-leave" style="--m-at: 4.1">
+      <rect class="m-chip-on" x="204" y="156" width="64" height="24" rx="6" />
+      <g class="m-leave" style="--m-at: 3.05">
+        <text class="m-label-on" x="214" y="172">Next</text>
+      </g>
+      <text class="m-label-on m-light" style="--m-at: 3.1" x="214" y="172">Export</text>
+    </g>
+    <g class="m-light" style="--m-at: 4.15">
+      <g class="m-leave" style="--m-at: 4.95">
+        <rect class="m-chip-on" x="204" y="156" width="64" height="24" rx="6" />
+        <rect class="m-line" x="214" y="166" width="24" height="4" rx="2" />
+      </g>
+    </g>
+  </g>
+  <circle class="m-ripple m-press" style="--m-at: 1.3" cx="133" cy="29" r="7" />
+  <circle class="m-ripple m-press" style="--m-at: 2.95" cx="259" cy="170" r="7" />
+  <circle class="m-ripple m-press" style="--m-at: 4.05" cx="259" cy="170" r="7" />
+  <g class="m-move" style="--m-at: 4.95; --m-dx: -31; --m-dy: 46">
+    <g class="m-move" style="--m-at: 1.9; --m-dx: -126; --m-dy: -141">
+      <g class="m-move" style="--m-at: 0.3; --m-dx: 17; --m-dy: 167">
+        <g transform="translate(288.4 122.4) scale(0.8)">
+          <path class="m-pointer" d="M2 2 L2 20 L7 15.5 L10.5 23 L14 21.5 L10.5 14 L17 14 Z" />
+        </g>
+      </g>
+    </g>
+  </g>
+</g>
+</svg>

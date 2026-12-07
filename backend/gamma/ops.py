@@ -92,11 +92,22 @@ retry whose row was pruned from the log is applied again.
 gamma/auth.py ``actor_of``). Server-side writers (the block endpoints, AI
 tools, page rename/attach, metadata) go through ``apply_ops`` too, so
 everything a page's viewers see comes from one code path and one log.
+
+A batch a person sends from their own session names them (``Person``,
+``auth.person_of``: the ops route and the block routes; no machine, agent,
+token or share link is one). A page they set to Reading refuses it
+(``page_reading.PageReading``) but for filing the page, folding its
+notes and a recording's saves; in Reviewing each change of a block of the
+page is journaled, in the batch's transaction, as their suggestion. Every
+other batch (theirs in Editing, an agent's, a machine's) settles the
+suggestions its writes make moot in the same transaction
+(gamma/change_tracking.py).
 """
 
 import json
 import math
 import re
+from dataclasses import dataclass
 from datetime import timedelta
 from typing import Annotated, Literal, Union
 
@@ -104,16 +115,17 @@ from fastapi import HTTPException
 from fractional_indexing import BASE_62_DIGITS, FIError, generate_key_between, validate_order_key
 from pydantic import BaseModel, Field, model_validator
 
-from . import collab, comments, inbox, mentions, storage, textmerge, upload_gc
+from . import collab, comments, inbox, mentions, page_reading, storage, textmerge, upload_gc
 from . import ink as inkmod
 from .auth import DISK_CLIENT, ZOTERO_CLIENT
-from .picture import merge_picture, normalize_picture
+from .picture import merge_picture, normalize_picture, resend_picture
 from .text_box import merge_text_box, normalize_text_box
 from .blocks_store import (
-    BLOCK_COLUMNS, FOLDERS, LABELS, MAX_PAGE_DEPTH, PARENT_PAGE, TRASH, TREES, block_to_dict, delete_subtree,
-    ensure_reserved, fetch_subtree, filing, filing_ids, folder_inserts, free_position, is_file, is_op_page,
-    label_inserts, last_child_position, load_props, move_subtree_to_page, page_descendants, page_for_file, page_root_id,
-    subtree_refs, touch_page, trashed_page, valid_block_id, valid_parent_value, write_lock)
+    BLOCK_COLUMNS, FOLDERS, LABELS, MAX_PAGE_DEPTH, PARENT_PAGE, TRASH, TREES, block_kind, block_to_dict,
+    delete_subtree, ensure_reserved, fetch_subtree, filing, filing_ids, folder_inserts, free_position, is_file,
+    is_op_page, label_inserts, last_child_position, load_props, move_subtree_to_page, page_descendants,
+    page_for_file, page_root_id, subtree_refs, touch_page, trashed_page, valid_block_id, valid_parent_value,
+    write_lock)
 from .db import connect_pages_db, format_stamp, page_now, parse_stamp
 from .documents.model import document_props, own_hash, page_document
 from .logbuf import log
@@ -153,6 +165,25 @@ _SURROGATE = re.compile(r"[\ud800-\udfff]")
 # (gamma/sync_tree.py, sync_engine.py) read the same table, and the client
 # its twin (frontend/src/shared/model/blockOps.js PLACED).
 PLACED_KEYS = {"text_box": (normalize_text_box, merge_text_box), "picture": (normalize_picture, merge_picture)}
+# An ink group's drawing and what is derived from it (gamma/ink.py): they
+# change together, so a mirror's resend sends them together and a person's
+# change is journaled with all three (gamma/change_tracking.py).
+INK_KEYS = ("ink_url", "ink_strokes", "pdf_position")
+# The properties a person's change is never journaled for: a fold
+# (``collapsed``, a view choice), a new object's stamp no one sees (``t0``)
+# and a recording's own state (``recording``: its segments, written by the
+# recorder as they are uploaded, gamma/recording.py). A set of these alone
+# also passes on a page its writer set to Reading, so a recording under
+# way keeps saving.
+UNTRACKED_PROPS = frozenset({"collapsed", "t0", "recording"})
+# What a page's root may still be set to on a page its writer set to Reading
+# (gamma/page_reading.py), by the library: its filing, its pin and a work
+# folder's file put in the library or taken out.
+READING_FILING = frozenset({FOLDERS, LABELS, PARENT_PAGE, "pinned", "library"})
+# The op client of the agents' writes (gamma/ai_tools/): a deletion of
+# theirs is a suggestion in Reviewing, so the registry closes what it makes
+# moot once it is journaled kept (change_tracking.close_deleted).
+AGENT_CLIENT = "ai"
 
 # Conflict codes: the page changed under the batch, so an op no longer applies.
 MISSING = "missing"  # the block or the parent is gone
@@ -160,6 +191,7 @@ MOVED = "moved"      # it lives in another page now
 CYCLE = "cycle"      # the move would put a block inside itself
 STALE = "stale"      # the page moved past the seq a plan was made at (``commit_plan``)
 LOCKED = "locked"    # a work folder's file or directory is its vault's (gamma/work_folders/filing.py)
+UNTRACKABLE = "untrackable"  # a person's change too large to journal as a suggestion (gamma/change_tracking.py)
 
 # What the vault adds to the stamps of a page it sends to Recently deleted:
 # its file was deleted or untracked, so only the file brings it back.
@@ -175,7 +207,9 @@ class OpError(Exception):
     ``conflict`` (MISSING / MOVED / CYCLE / STALE): refused because someone else
     changed the page meanwhile, not because the batch is malformed; LOCKED,
     a 403: the work-folder rule refuses that op (its words in ``detail``), so
-    a client drops it alone and sends the rest, as for the others.
+    a client drops it alone and sends the rest, as for the others;
+    UNTRACKABLE, a 403: a person's change in Reviewing too large to keep as
+    a suggestion (gamma/change_tracking.py), dropped alone the same way.
     ``index`` is the refused op's place in the batch."""
 
     def __init__(self, status: int, detail: str, missing: str = "", conflict: str = ""):
@@ -192,6 +226,96 @@ def locked(refused: work_filing.Refused) -> OpError:
     the ``LOCKED`` conflict, never a 409 (the ops route retries a 409, and a
     refusal without a conflict drops a collab batch whole)."""
     return OpError(403, refused.detail, conflict=LOCKED)
+
+
+@dataclass(frozen=True)
+class Person:
+    """The person a batch is from: an account writing from its own session
+    (``auth.person_of``; never a machine, an agent, a token or a share
+    link). ``tracked``: the account was Reviewing when the request came, so
+    the batch's changes are journaled as its suggestions
+    (gamma/change_tracking.py); else it is Editing, and its writes settle
+    the suggestions they make moot. A page the account set to Reading
+    refuses its batches (``page_reading.PageReading``) but for filing and
+    folds (``READING_FILING``)."""
+    account: str   # users.id
+    tracked: bool  # agent_changes.reviewing(account) when the request came
+
+
+def placed_again(key, mine, base, now):
+    """A change ``base`` → ``mine`` of a placed object (a text box's
+    ``text_box``, a picture's ``picture``, the property ``key``) against
+    the value ``now`` stored: the value to write (``now`` with the keys of
+    ours it still shows as they were), None when it shows each of them as
+    ours or changed since, False when one of them is no such object (the
+    plain rule). A picture's frame goes as merge_picture merges it, its
+    size key by key and its centre as one (picture.py ``resend_picture``).
+    What a mirror's push sends again (gamma/sync_engine.py ``_unlanded``)
+    and a Reject of a person's frame change writes back
+    (gamma/ai_revert.py ``_plan_props``)."""
+    if key == "picture":
+        return resend_picture(mine, base, now)
+    normalize, _merge = PLACED_KEYS[key]
+    m, b, n = normalize(mine), normalize(base), normalize(now)
+    if m is None or b is None or n is None:
+        return False
+    pending = {k: v for k, v in m.items() if v != b[k] and n[k] == b[k]}
+    return {**n, **pending} if pending else None
+
+
+def merged_ink(ws: str, new, base, now: str, base_ids=None):
+    """The ink group's drawing a write of the file ``new`` (``""``: the
+    drawing erased), made from the file ``base``, stores over the file
+    ``now`` when they differ: the writer's change merged into the stored
+    drawing stroke by stroke (gamma/ink.py ``merge_ink``), as
+    ``(url, the InkFile, the merge's report)``; the url is "" when an
+    erased drawing's merge leaves nothing. ``base_ids`` (the base file's
+    stroke ids as the writer loaded it) lets a base that is gone merge by
+    deletions instead of a blind union. None when there is nothing to
+    merge (``now`` is the base or the new file), a file cannot be read, the
+    result cannot be stored, or it is over the file budgets: the write
+    goes as sent. A merged file is written only when it is new; one stored
+    already stays (the purge deletes only under the write lock its caller
+    holds, so it is still there when the caller commits the reference)."""
+    if not (isinstance(new, str) and isinstance(base, str)) or not (new or base) or now in (base, new) or not ws:
+        return None
+    stored = storage.files(ws)
+    ours = inkmod.read_upload(stored, new) if new else None
+    theirs = inkmod.read_upload(stored, now) if now else None
+    base_file = inkmod.read_upload(stored, base) if base else None
+    if (new and ours is None) or (now and theirs is None):
+        return None
+    space = next((f.space for f in (ours, base_file, theirs) if f is not None), None)
+    if space is None:
+        return None
+
+    def empty():
+        return inkmod.InkFile(format=inkmod.FORMAT, version=inkmod.VERSION, space=space, strokes=[])
+
+    ours = ours or empty()
+    ids = [i for i in base_ids if isinstance(i, str)] if isinstance(base_ids, list) else None
+    try:
+        result = inkmod.merge_ink(base_file if base else empty(), ours, theirs or empty(), ids)
+    except ValueError:
+        return None
+    merged = result.ink
+    if merged is ours and new:
+        url = new
+    elif merged is theirs:
+        url = now
+    elif not merged.strokes and not new:
+        url = ""
+    else:
+        data = inkmod.dumps(merged)
+        name = f"{content_digest(data)}.ink"
+        if not stored(name):
+            try:
+                store_file(ws, data, ".ink")
+            except Exception as e:  # noqa: BLE001 — storage full: the writer's file as sent
+                log.warning(f"[ops] ink merge in {ws} not stored: {e}")
+                return None
+        url = f"/api/uploads/{name}"
+    return url, merged, result.report()
 
 
 def _work_rule(rule, conn, props: dict, writer: str, memo: dict | None = None):
@@ -349,7 +473,7 @@ class _Batch:
     """One apply_ops call: the page, the timestamp, an ancestry cache."""
 
     def __init__(self, conn, page_id: str, now: str, share_scoped: bool, cursor: dict | None = None,
-                 merges: dict | None = None, client: str = ""):
+                 merges: dict | None = None, client: str = "", person: Person | None = None):
         self.conn = conn
         # who writes, by the op client (gamma/work_folders/filing.py): the mirror, the vault or a person
         self.writer = work_filing.writer_of(client)
@@ -367,6 +491,8 @@ class _Batch:
         self.applied: list[dict] = []
         self.ink_conflicts: dict[str, dict] = {}  # each ink merge's {clean, lost_ours, returned}, by block
         self.deleted: list[str] = []
+        self.inserted: list[str] = []  # the blocks a real insert made (not a create-if-absent echo)
+        self.joined: set[str] = set()  # the blocks a merge joined into another
         # upload names the ops stopped / started referencing (gamma/upload_gc.py)
         self.dropped: set[str] = set()
         self.added: set[str] = set()
@@ -375,6 +501,16 @@ class _Batch:
         # block id → (the people its text named before the batch, and names now), for the Inbox
         self.people: dict[str, tuple[set, set]] = {}
         self.texts: dict[str, str] = {}  # and the text now
+        # A person's batch (gamma/change_tracking.py): Reviewing journals each
+        # change of a block of the page as a step, with its before and after,
+        # at the index of the op it came from; Editing keeps the blocks
+        # whose text it changed, for the suggestions that makes moot (every
+        # other batch closes those its deletions and inserts make moot).
+        self.person = person
+        self.tracked = bool(person and person.tracked and not self.tree)
+        self.steps: list[dict] = []
+        self.typed: set[str] = set()
+        self.index = 0  # the op being applied
 
     def note_mentions(self, block_id: str, old: str, new: str) -> None:
         """A block's text went from ``old`` to ``new`` (``""`` for a block
@@ -561,6 +697,9 @@ class _Batch:
             for key, (_normalize, merge) in PLACED_KEYS.items():
                 if key in patch and key in base_props:
                     patch = {**patch, key: merge(props.get(key), patch[key], base_props[key])}
+        tracked = self.tracked and block_id != self.page_id
+        # the values the patch replaces, read before the loop below writes it into ``props``
+        was = {k: props.get(k) for k in (*(patch or ()), *INK_KEYS)} if tracked else None
         echo = {"op": "set", "id": block_id}
         sets, values = ([], []) if quiet else (["updated_at = ?"], [self.now])
         if content is not None:
@@ -587,63 +726,52 @@ class _Batch:
         new_props = (row[1] or "{}") if patch is None else props
         self.refs_changed(upload_refs(row[0] or "", row[1] or "{}"), upload_refs(new_content, new_props))
         self.applied.append(echo)
+        if tracked:
+            self.track_set(block_id, row[0] or "", new_content, was, patch or {}, props)
+        elif self.person and new_content != (row[0] or "") and block_id != self.page_id:
+            self.typed.add(block_id)
+
+    def track_set(self, block_id: str, before: str, after: str, was: dict, patch: dict, props: dict) -> None:
+        """A Reviewing person's ``set`` as a step: the text before and after
+        when it changed, the values of the keys it changed before and after
+        (an ink group's ``INK_KEYS`` all together) and, apart (``quiet``),
+        the new values of the keys no person reviews (``UNTRACKED_PROPS``);
+        none when it changed nothing."""
+        step = {"op": "set", "id": block_id, "index": self.index, "kind": block_kind("", self.page_id, props)}
+        if after != before:
+            step["before"], step["after"] = before, after
+        changed = {k for k in patch if k in was and was[k] != props.get(k)}
+        quiet = changed & UNTRACKED_PROPS
+        changed -= quiet
+        if changed & set(INK_KEYS):
+            changed |= {k for k in INK_KEYS if was[k] is not None or props.get(k) is not None}
+        if changed:
+            step["old"] = {k: was[k] for k in changed}
+            step["new"] = {k: props.get(k) for k in changed}
+        if quiet:
+            step["quiet"] = {k: props.get(k) for k in quiet}
+        if "before" in step or "old" in step or "quiet" in step:
+            self.steps.append(step)
 
     def merge_ink(self, block_id: str, props: dict, patch: dict, base_props: dict, base_ids=None) -> dict:
         """``patch`` for the ink group ``block_id`` whose drawing changed
         since the writer read it (its base ``ink_url`` is not the stored
-        one): the writer's file merged into the stored one stroke by stroke
-        (gamma/ink.py ``merge_ink``), and the patch naming the result with
-        its stroke count and box. ``base_ids`` (the base file's stroke ids
-        as the writer loaded it) lets a base that is gone merge by
-        deletions instead of a blind union. As sent when there is nothing to
-        merge, a file cannot be read or the result is over the file budgets.
-        What the merge dropped or brought back goes into the batch result,
-        under the block's id in ``ink_conflicts``: never into the echo, so
-        the op log and a catch-up never carry it, and a retry answered from
-        the log (``_replayed``) has none; a mirror reads it off the answer
-        to its own push.
-
-        A merged file is written only when it is new. One that is stored
-        already stays: the purge deletes only under the write lock this
-        batch holds, so it is still there when the batch commits the
-        reference."""
-        new, base, now = patch.get("ink_url"), base_props.get("ink_url"), props.get("ink_url") or ""
-        if not (isinstance(new, str) and new and isinstance(base, str)) or now in (base, new) or not self.ws:
+        one): the writer's file merged into the stored one (``merged_ink``),
+        and the patch naming the result with its stroke count and box; as
+        sent when there is nothing to merge. What the merge dropped or
+        brought back goes into the batch result, under the block's id in
+        ``ink_conflicts``: never into the echo, so the op log and a catch-up
+        never carry it, and a retry answered from the log (``_replayed``)
+        has none; a mirror reads it off the answer to its own push, and a
+        Reject of a person's strokes (gamma/ai_revert.py) off its batch's."""
+        merged = merged_ink(self.ws, patch.get("ink_url"), base_props.get("ink_url"), props.get("ink_url") or "",
+                            base_ids)
+        if merged is None:
             return patch
-        stored = storage.files(self.ws)
-        ours = inkmod.read_upload(stored, new)
-        theirs = inkmod.read_upload(stored, now) if now else None
-        if ours is None or (now and theirs is None):
-            return patch
-
-        def empty():
-            return inkmod.InkFile(format=inkmod.FORMAT, version=inkmod.VERSION, space=ours.space, strokes=[])
-
-        base_file = inkmod.read_upload(stored, base) if base else empty()
-        ids = [i for i in base_ids if isinstance(i, str)] if isinstance(base_ids, list) else None
-        try:
-            result = inkmod.merge_ink(base_file, ours, theirs or empty(), ids)
-        except ValueError:
-            return patch
-        merged = result.ink
-        self.ink_conflicts[block_id] = result.report()
-        if merged is ours:
-            url = new
-        elif merged is theirs:
-            url = now
-        else:
-            data = inkmod.dumps(merged)
-            name = f"{content_digest(data)}.ink"
-            if not stored(name):
-                try:
-                    store_file(self.ws, data, ".ink")
-                except Exception as e:  # noqa: BLE001 — storage full: the writer's file as sent
-                    log.warning(f"[ops] ink merge in {self.page_id} not stored: {e}")
-                    return patch
-            url = f"/api/uploads/{name}"
-        out = {**patch, "ink_url": url, "ink_strokes": len(merged.strokes)}
+        url, ink, self.ink_conflicts[block_id] = merged
+        out = {**patch, "ink_url": url, "ink_strokes": len(ink.strokes)}
         if "pdf_position" in patch:
-            out["pdf_position"] = inkmod.pdf_position(merged)
+            out["pdf_position"] = inkmod.pdf_position(ink)
         return out
 
     def insert(self, op: dict) -> None:
@@ -696,6 +824,11 @@ class _Batch:
         self.refs_changed(set(), upload_refs(content, props))
         self.applied.append({"op": "insert", "id": block_id, "parent": parent,
                              "position": position, "content": content, "props": props})
+        self.inserted.append(block_id)
+        if self.tracked:
+            self.steps.append({"op": "insert", "id": block_id, "index": self.index, "parent": parent,
+                               "position": position, "content": content, "props": props,
+                               "kind": block_kind(parent, self.page_id, props)})
 
     def keep_stamps(self, rows) -> None:
         """The stamps (``properties.agent``, agents.stamp) of the deleted
@@ -738,10 +871,15 @@ class _Batch:
             self.tree_rule({"op": "move", "id": block_id, "parent": parent})
         self.check_parent(parent, block_id)
         position = self.free_position(parent, op.get("position"), block_id)
+        was = self.conn.execute("SELECT parent_id, position, kind FROM unified_blocks WHERE id = ?",
+                                (block_id,)).fetchone() if self.tracked else None
         self.conn.execute(
             "UPDATE unified_blocks SET parent_id = ?, position = ?, updated_at = ? WHERE id = ?",
             (parent, position, self.now, block_id))
         self.applied.append({"op": "move", "id": block_id, "parent": parent, "position": position})
+        if was and (was[0], was[1]) != (parent, position):
+            self.steps.append({"op": "move", "id": block_id, "index": self.index, "parent": was[0],
+                               "position": was[1], "to_parent": parent, "to_position": position, "kind": was[2]})
 
     def delete(self, op: dict) -> None:
         block_id = op["id"]
@@ -756,6 +894,15 @@ class _Batch:
             self.tree_rule({"op": "delete", "id": block_id})
         rows = fetch_subtree(self.conn, block_id)
         delete_subtree(self.conn, block_id)
+        if self.tracked:
+            # whether someone's comment thread is on it: a deletion that takes one is never withdrawn
+            threads = self.conn.execute(
+                "SELECT 1 FROM comments WHERE id = thread_id AND deleted_at IS NULL AND orphaned_at IS NULL "
+                "AND block_id IN (SELECT value FROM json_each(?)) LIMIT 1", (json.dumps([r[0] for r in rows]),)
+            ).fetchone() is not None
+            self.steps.append({"op": "delete", "id": block_id, "index": self.index, "threads": threads,
+                               "rows": [[r[0], r[1], r[2], r[3] or "", r[4] or "{}"] for r in rows],
+                               "kind": block_kind(rows[0][1], self.page_id, load_props(rows[0][4]))})
         comments.orphan(self.conn, [r[0] for r in rows], self.now)  # hidden, and swept unless the blocks return
         self.keep_stamps(rows)
         for r in rows:
@@ -810,6 +957,7 @@ class _Batch:
             self.move({"id": row[0], "parent": into, "position": low})
         self.set({"id": into, "content": (stored or "") + text})
         self.delete({"id": block_id})
+        self.joined.add(block_id)  # its words stand in ``into``: the open rows on it close as kept (``_journal``)
 
 
 def _memo(memo: dict, fn, *args):
@@ -1048,15 +1196,25 @@ def _replayed(conn, page_id: str, client: str, batch_id: str) -> dict | None:
 
 
 def apply_ops(conn, page_id: str, ops: list[dict], *, actor: str, client: str = "",
-              share_scoped: bool = False, cursor: dict | None = None, batch_id: str = "") -> dict:
+              share_scoped: bool = False, cursor: dict | None = None, batch_id: str = "",
+              person: Person | None = None) -> dict:
     """Apply one batch inside one transaction (committed here) and log it.
     Returns ``{page_id, seq, at, actor, client, ops (as applied), deleted_ids,
     dropped_uploads, doc_deleted, chats_filed, mentions_added, mentions_moved,
-    mentions_dropped, cursor?, ink_conflicts?}`` — hand it to ``after_commit``
-    for the derived-data work and the room fan-out. The ``mentions_*`` are the
-    batch's person mentions (``@name`` outside code; an insert counts every
-    one it has) diffed across the whole batch, for the Inbox
-    (``_Batch.mention_changes``).
+    mentions_dropped, cursor?, ink_conflicts?, changes?, nudge?}`` — hand it
+    to ``after_commit`` for the derived-data work and the room fan-out. The
+    ``mentions_*`` are the batch's person mentions (``@name`` outside code;
+    an insert counts every one it has) diffed across the whole batch, for
+    the Inbox (``_Batch.mention_changes``). ``person``: the person the batch
+    is from (``auth.person_of``; None for every other writer): a page they
+    set to Reading refuses the batch (``page_reading.PageReading``, 423)
+    unless it only files the page or folds its notes; in Reviewing its
+    changes are journaled as their suggestions; any other batch settles the
+    suggestions its writes make moot, in the same transaction
+    (gamma/change_tracking.py). ``changes`` is the journal's rows the batch
+    made or updated, the ids it dropped and the ones it closed, for the
+    page's editors; ``nudge`` says a row was made, dropped or closed, which
+    the page's watchers hear (``after_commit``).
     ``chats_filed``: the folder conversations a tree delete filed into the
     library chat's history, ``{history id: folder}`` (``after_commit`` adds
     ``shares_stopped``). ``dropped_uploads``: the
@@ -1084,7 +1242,7 @@ def apply_ops(conn, page_id: str, ops: list[dict], *, actor: str, client: str = 
             conn.rollback()
             return replay
         result = _apply(conn, page_id, ops, actor=actor, client=client, share_scoped=share_scoped,
-                        cursor=dict(cursor) if cursor else None, batch_id=batch_id, merges=merges)
+                        cursor=dict(cursor) if cursor else None, batch_id=batch_id, merges=merges, person=person)
         conn.commit()
     except BaseException:
         conn.rollback()
@@ -1145,16 +1303,20 @@ def _checked(ops: list[dict]) -> list[dict]:
 
 def _apply(conn, page_id: str, ops: list[dict], *, actor: str, client: str = "",
            share_scoped: bool = False, cursor: dict | None = None, batch_id: str = "",
-           merges: dict | None = None) -> dict:
+           merges: dict | None = None, person: Person | None = None) -> dict:
     """One checked batch on ``page_id`` inside the caller's transaction,
-    under its write lock: the ops applied, the page touched, the batch
-    logged (under ``batch_id``, with the caret as stored). ``merges``: the
-    text merges ``_premerge`` computed before the lock. Returns
-    ``apply_ops``' result; commits nothing."""
+    under its write lock: the ops applied, the person's changes journaled,
+    the page touched, the batch logged (under ``batch_id``, with the caret
+    as stored). ``merges``: the text merges ``_premerge`` computed before
+    the lock. Returns ``apply_ops``' result; commits nothing."""
+    if person and page_id not in TREES and page_reading.reading(conn, person.account, page_id) \
+            and not all(_reading_allows(op, page_id) for op in ops):
+        raise page_reading.PageReading(page_id)
     now = page_now()
-    batch = _Batch(conn, page_id, now, share_scoped, cursor, merges, client=client)
+    batch = _Batch(conn, page_id, now, share_scoped, cursor, merges, client=client, person=person)
     for i, op in enumerate(ops):
         kind = op.get("op")
+        batch.index = i
         try:
             if kind == "set":
                 batch.set(op)
@@ -1171,6 +1333,7 @@ def _apply(conn, page_id: str, ops: list[dict], *, actor: str, client: str = "",
         except OpError as e:
             e.index = i
             raise
+    changes = _journal(conn, batch, now, client)
     # a name one op dropped and another took up (a cut and paste within
     # the batch) changed nothing
     dropped = batch.dropped - batch.added
@@ -1185,7 +1348,42 @@ def _apply(conn, page_id: str, ops: list[dict], *, actor: str, client: str = "",
         result["cursor"] = cursor
     if batch.ink_conflicts:
         result["ink_conflicts"] = batch.ink_conflicts
+    if changes:
+        made = changes.pop("made")
+        result["changes"] = changes
+        result["nudge"] = bool(made or changes["dropped"] or changes["closed"])
     return result
+
+
+def _journal(conn, batch: _Batch, now: str, client: str) -> dict:
+    """The batch in the journal of suggestions, on its connection
+    (gamma/change_tracking.py): a Reviewing person's steps journaled; any
+    other batch closes the suggestions its writes make moot (an Editing
+    person's text, a deletion — but an agent's, which the registry settles
+    once it is journaled, ``AGENT_CLIENT`` — a join, an insert that puts a
+    deletion back). ``{rows, dropped, closed, made}``, or {} when nothing
+    moved. The folder and label trees have none."""
+    if batch.tree:
+        return {}
+    from . import change_tracking  # local: change_tracking builds on this module and on the journal's
+
+    if batch.tracked:
+        return change_tracking.track(conn, person=batch.person, page_id=batch.page_id, steps=batch.steps, now=now)
+    return change_tracking.settle(conn, person=batch.person, page_id=batch.page_id, typed=batch.typed,
+                                  deleted=() if client == AGENT_CLIENT else batch.deleted, inserted=batch.inserted,
+                                  joined=batch.joined, now=now)
+
+
+def _reading_allows(op: dict, page_id: str) -> bool:
+    """Whether a person's ``op`` leaves alone a page they set to Reading:
+    filing it (a ``set`` of the root with no text, whose keys are all
+    ``READING_FILING``), a ``set`` of a note's properties no person reviews
+    alone (``UNTRACKED_PROPS``: folding it, a recording under way saving),
+    or a ``set`` of nothing."""
+    if op.get("op") != "set" or op.get("content") is not None:
+        return False
+    keys = set(op.get("props") or ())
+    return keys <= READING_FILING if op.get("id") == page_id else keys <= UNTRACKED_PROPS
 
 
 # Called after every committed write with ``(ws, client, page_id)``: an
@@ -1221,8 +1419,14 @@ def after_commit(ws: str, conn, result: dict, *, via: str = "", shares: bool = T
     raises; ``via``: the share token the writer came through, the one way
     in such an item may hand a non-member beside a share that names them).
     ``shares`` False leaves the folder-share check to the caller
-    (``after_commits``)."""
+    (``after_commits``). The batch's suggestions (``changes``) ride on the
+    fan-out, and when it made, dropped or closed one (``nudge``) every tab
+    that may draw the page hears so, content-free (``ai_changes``)."""
     collab.publish_ops(ws, result)
+    if result.get("nudge"):
+        from . import agent_changes  # local: the journal builds on this module
+
+        agent_changes.nudge("", ws, result["page_id"])
     if shares and _refiles(result):
         collab.revalidate_shares(ws)
     if result["page_id"] == FOLDERS and result["deleted_ids"]:
@@ -1262,17 +1466,18 @@ def after_commits(ws: str, conn, results: list[dict]) -> None:
 
 def commit_ops(ws: str, page_id: str, ops: list[dict], *, actor: str, client: str = "",
                share_scoped: bool = False, cursor: dict | None = None, batch_id: str = "",
-               via: str = "") -> dict:
+               via: str = "", person: Person | None = None) -> dict:
     """``apply_ops`` + ``after_commit`` on a fresh connection. ``cursor``
     (``{block, anchor, head}``): the writer's caret in the text the batch
     produces, fanned out with the batch so peers place it against the same
     text (a standalone presence message would reach them first, in
-    offsets their copy doesn't have yet). A replayed batch (``batch_id``
+    offsets their copy doesn't have yet). ``person``: the person the batch
+    is from, as ``apply_ops`` takes it. A replayed batch (``batch_id``
     found in the page's log) was fanned out the first time and is only
     answered."""
     with connect_pages_db(ws) as conn:
         result = apply_ops(conn, page_id, ops, actor=actor, client=client,
-                           share_scoped=share_scoped, cursor=cursor, batch_id=batch_id)
+                           share_scoped=share_scoped, cursor=cursor, batch_id=batch_id, person=person)
         if result.get("replayed"):
             return result
         return after_commit(ws, conn, result, via=via)
@@ -1435,15 +1640,20 @@ def _purged(ws: str, conn, pages: list[str], rows: list, *, client: str, sweep: 
 
 def _purge(conn, page_id: str, actor: str) -> list:
     """``delete_page``'s part for one page, in the caller's transaction:
-    its subtree, comments, followers, op log and chats (its computer chats
-    too) go, and a page that
-    was not in Recently deleted is touched ``deleted``. Returns the
-    subtree's ``fetch_subtree`` rows."""
+    its subtree, comments, followers, Reading locks (gamma/page_reading.py),
+    its changes in the journal (``agent_changes``: none can be taken back or
+    redone with the page gone, and their records would keep its files from
+    the orphan check, gamma/upload_gc.py; a chat's action whose row is gone
+    keeps the mark it was saved with), op log and chats (its computer chats
+    too) go, and a page that was not in Recently deleted is touched
+    ``deleted``. Returns the subtree's ``fetch_subtree`` rows."""
     rows = fetch_subtree(conn, page_id)
     trashed = any(r[0] == page_id and r[1] == TRASH for r in rows)
     delete_subtree(conn, page_id)
     comments.purge(conn, page_id, [r[0] for r in rows])
     conn.execute("DELETE FROM page_follows WHERE page_id = ?", (page_id,))
+    conn.execute("DELETE FROM page_reading WHERE page_id = ?", (page_id,))
+    conn.execute("DELETE FROM agent_changes WHERE page_id = ?", (page_id,))
     conn.execute("DELETE FROM page_ops WHERE page_id = ?", (page_id,))
     conn.execute("DELETE FROM chats WHERE bucket = ?", (page_id,))
     conn.execute("DELETE FROM chat_history WHERE bucket = ?", (page_id,))
@@ -1753,19 +1963,41 @@ def record_ops(ws: str, conn, page_id: str, ops: list[dict], *, actor: str, clie
 
 
 def move_across_pages(ws: str, conn, block_id: str, parent_id: str, position: str,
-                      src_page_id: str, page_id: str, *, actor: str, client: str = "") -> None:
+                      src_page_id: str, page_id: str, *, actor: str, client: str = "",
+                      person: Person | None = None) -> None:
     """Move a block with its subtree under ``parent_id`` on another page.
     The op vocabulary is per page, so this is its own SQL: the subtree's
     rows take the page's id, a delete is logged on the page it leaves and a
     reload on the page it joins (each touching its page, both under
-    ``client``); the subtree's comments follow it (``comments.place``).
-    Commits."""
+    ``client``); the subtree's comments follow it (``comments.place``), and
+    so do the open suggestions on its blocks (``change_tracking.carry``).
+    ``person``: the person moving it (routers/blocks.py); in Reviewing the
+    move is journaled as their suggestion on the page it went to, after the
+    carry, so it folds into their own new note or move there
+    (``change_tracking.track``). Commits; when a suggestion moved, both
+    pages' watchers hear so (``agent_changes.nudge``). Raises ``OpError``
+    (``UNTRACKABLE``) with nothing written for a move too large to keep."""
+    from . import agent_changes, change_tracking  # local: the journal builds on this module
+
+    was = conn.execute("SELECT parent_id, position, kind FROM unified_blocks WHERE id = ?", (block_id,)).fetchone()
+    now = page_now()
     conn.execute("UPDATE unified_blocks SET parent_id = ?, position = ?, updated_at = ? WHERE id = ?",
-                 (parent_id, position, page_now(), block_id))
+                 (parent_id, position, now, block_id))
     move_subtree_to_page(conn, block_id, page_id)
-    comments.place(conn, [r[0] for r in fetch_subtree(conn, block_id)], page_id)
+    ids = [r[0] for r in fetch_subtree(conn, block_id)]
+    comments.place(conn, ids, page_id)
+    moved = change_tracking.carry(conn, ids, src_page_id, page_id)
+    changes = {}
+    if person and person.tracked and was:
+        step = {"op": "move", "id": block_id, "index": 0, "parent": was[0], "position": was[1],
+                "to_parent": parent_id, "to_position": position, "kind": was[2]}
+        changes = change_tracking.track(conn, person=person, page_id=page_id, steps=[step], now=now,
+                                        also=src_page_id)
     record_ops(ws, conn, src_page_id, [{"op": "delete", "id": block_id}], actor=actor, client=client)
     note_reload(ws, conn, page_id, actor, client=client)
+    if moved or changes:
+        for page in (src_page_id, page_id):
+            agent_changes.nudge("", ws, page)
 
 
 def note_reload(ws: str, conn, page_id: str, actor: str, *, client: str = "") -> int:

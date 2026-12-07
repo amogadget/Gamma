@@ -1,0 +1,101 @@
+<svg viewBox="0 0 320 200" xmlns="http://www.w3.org/2000/svg" focusable="false" data-len="9.2" data-beats="1.25 2.25 4.15 5 7" aria-label="Markdown typed in notes renders as a heading, a callout and a to-do">
+  <!-- Notes render as you write (docs/user_guide/user_guide.md "Notes";
+       editor/BlockCmEditor.jsx). The Notes window with a note in it. A
+       click under the notes starts a new one (.notesTail, editTail), its
+       row lit as the note being edited (.blockRow.focused). "## Results"
+       is typed and Enter (the default) starts the next note, plain, since
+       a heading's Enter carries nothing on (mdLines.newBlockPlan): the
+       heading renders as the caret leaves it (its "## " hidden). "> [!tip]
+       Key result" is typed: once "> [!tip] " is in, the line is a callout
+       box with the tip colour on its left edge while it is still typed
+       (.cmCalloutLine). A click under the notes again (Enter here would
+       start a "> " note inside the quote) starts another note, and the
+       callout renders, its marker hidden and its title bold in the tip
+       colour (.calloutTitle). "- [ ]" is typed and stays text a moment;
+       the space after it turns it into a checkbox (TaskCheckboxWidget:
+       the task pattern needs that space, and the box shows once the caret
+       is past the marker), then "Rerun the fit" is typed beside it. A click on the box
+       ticks it, in the note still being edited (accent-color: the
+       accent), and the line goes muted (.cmTaskDone). The pointer rests
+       in the empty foot of Notes.
+       Beats: 1.25 the click to write, 2.25 Enter (the heading renders),
+       4.15 the click under the notes (the callout renders), 5 the typed
+       "- [ ]" held before its space, 7 the tick.
+       The accent is the ticked box. -->
+
+  <!-- the Notes window, a note already in it -->
+  <rect class="m-card" x="12" y="12" width="296" height="176" rx="6" />
+  <path class="m-glyph" d="M19 19h.01M22 19h.01M19 22h.01M22 22h.01M19 25h.01M22 25h.01" />
+  <text class="m-label" x="28" y="26">Notes</text>
+  <path class="m-glyph" d="M291 19l5 5M296 19l-5 5" />
+  <path class="m-rule" d="M12 32H308" />
+  <rect class="m-line-dim" x="28" y="44" width="168" height="4" rx="2" />
+  <rect class="m-line-dim" x="28" y="52" width="112" height="4" rx="2" />
+
+  <!-- the note being edited, lit in turn; the to-do stays being edited -->
+  <g class="m-leave" style="--m-at: 2.35">
+    <rect class="m-well m-light" style="--m-at: 1.3" x="20" y="64" width="280" height="24" rx="4" />
+  </g>
+  <g class="m-leave" style="--m-at: 4.2">
+    <rect class="m-well m-light" style="--m-at: 2.35" x="20" y="92" width="280" height="24" rx="4" />
+  </g>
+  <rect class="m-well m-light" style="--m-at: 4.2" x="20" y="120" width="280" height="24" rx="4" />
+
+  <!-- the heading: typed with its marker, rendered once the caret leaves -->
+  <g class="m-leave" style="--m-at: 2.35">
+    <text class="m-code m-type" style="--m-at: 1.4; --m-dur: 0.6" x="28" y="80">## Results</text>
+  </g>
+  <rect class="m-line m-light" style="--m-at: 2.35" x="28" y="72" width="92" height="8" rx="4" />
+
+  <!-- the callout: its box and tip edge as soon as the marker is in, then
+       the marker hidden and the title bold in the tip colour -->
+  <g class="m-light" style="--m-at: 2.95">
+    <rect class="m-chip" x="24" y="94" width="272" height="20" rx="2" />
+    <path class="m-ok" d="M25.5 95V113" />
+  </g>
+  <g class="m-leave" style="--m-at: 4.2">
+    <text class="m-code m-type" style="--m-at: 2.55; --m-dur: 0.8" x="36" y="108">&gt; [!tip] Key result</text>
+  </g>
+  <path class="m-ok m-light" style="--m-at: 4.2" d="M38 102.8H102M38 104H102M38 105.2H102" />
+
+  <!-- the to-do: the marker typed, held, then its space turns it into the
+       box; its text typed beside it; ticked -->
+  <g class="m-leave" style="--m-at: 5.15">
+    <text class="m-code m-type" style="--m-at: 4.45; --m-dur: 0.45" x="28" y="136">- [ ]</text>
+  </g>
+  <rect class="m-key m-light" style="--m-at: 5.15" x="28" y="124" width="14" height="14" rx="3" />
+  <g class="m-dim" style="--m-at: 7.05">
+    <text class="m-code m-type" style="--m-at: 5.4; --m-dur: 0.5" x="48" y="136">Rerun the fit</text>
+  </g>
+  <rect class="m-chip-on m-light" style="--m-at: 7.05" x="28" y="124" width="14" height="14" rx="3" />
+  <path class="m-glyph-on m-draw m-quick" pathLength="1" style="--m-at: 7.1" d="M31.5 131.5l2.5 2.5 4.5-5" />
+
+  <!-- Enter, at the end of the heading's line -->
+  <g class="m-leave" style="--m-at: 2.8">
+    <g transform="translate(124 64)">
+      <g class="m-pop" style="--m-at: 2.25">
+        <rect class="m-key" x="0" y="0" width="42" height="20" rx="4" />
+        <text class="m-code" x="6" y="14">Enter</text>
+      </g>
+    </g>
+  </g>
+
+  <!-- the hand: a click under the notes, aside while typing, under the
+       notes again, the box, aside -->
+  <circle class="m-ripple m-press" style="--m-at: 1.25" cx="148" cy="78" r="7" />
+  <circle class="m-ripple m-press" style="--m-at: 4.15" cx="208" cy="136" r="7" />
+  <circle class="m-ripple m-press" style="--m-at: 7" cx="40" cy="136" r="7" />
+  <g class="m-move" style="--m-at: 7.65; --m-dx: -120; --m-dy: -30">
+    <g class="m-move" style="--m-at: 6; --m-dx: 168; --m-dy: 0">
+      <g class="m-move" style="--m-at: 3.45; --m-dx: 56; --m-dy: 32">
+        <g class="m-move" style="--m-at: 1.5; --m-dx: -116; --m-dy: -90">
+          <g class="m-move" style="--m-at: 0.3; --m-dx: 88; --m-dy: 118">
+            <g transform="translate(158.4 164.4) scale(0.8)">
+              <path class="m-pointer" d="M2 2 L2 20 L7 15.5 L10.5 23 L14 21.5 L10.5 14 L17 14 Z" />
+            </g>
+          </g>
+        </g>
+      </g>
+    </g>
+  </g>
+</svg>

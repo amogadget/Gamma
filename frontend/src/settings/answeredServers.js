@@ -1,5 +1,5 @@
-// The rows of Settings → AI → Local agents → Servers this computer answers
-// (SettingsAgents.jsx AnsweredServers; step 4.1 of
+// The rows of Settings → AI → Local agents → Other servers using these
+// agents (SettingsAgents.jsx AnsweredServers; step 4.1 of
 // docs/research/agents-as-participants-plan.md), pure: what each link to
 // another server (GET /api/computer-links) says and which shell ask each of
 // its controls sends (desktop/preload.js PAGE_ASKS: `add-server`,
@@ -33,11 +33,13 @@ export function linkState(status) {
 }
 
 // A link's row: `{server, label, hint, reconnect, remove, asks: {label,
-// hint, title, on, set}}`, `label` its host and the workspace there, `hint` its
+// name, hint, title, on, set}}`, `label` its host and the workspace there, `hint` its
 // address, the account there and how its channel stands; `reconnect` the
 // shell ask that hands a server that refused this computer's token a new one
-// (null otherwise), `remove` the one that stops answering it, `asks.set(on)`
-// the one that turns its switch on or off.
+// (null otherwise), `remove` the one that stops answering it. `asks` is
+// its switch, nested under the row: `label` what it lets, the server
+// being the row's above it, `name` the switch's accessible name, which
+// says the server; `set(on)` the ask that turns it on or off.
 export function linkRow(link) {
   const server = hostOf(link.remote_url);
   const who = link.username ? t("as {account}", { account: link.username }) : "";
@@ -48,8 +50,9 @@ export function linkRow(link) {
     reconnect: link.status?.state === "refused" ? ["add-server", { link: link.id }] : null,
     remove: ["remove-server", { link: link.id }],
     asks: {
-      label: t("{server} may answer what the agents ask", { server }),
-      hint: t("On: the agents' asks may also be allowed from {server}", { server }),
+      label: t("May answer what the agents ask"),
+      name: t("{server} may answer what the agents ask", { server }),
+      hint: t("Its windows may then allow what an agent here asks to run"),
       title: t("Off, what an agent here asks to run is answered on this computer only. On, it can also be allowed in any window signed in to {server} as you, and once by a person you let use the agent, for their own turn.", { server }),
       on: Boolean(link.asks),
       set: (on) => ["link-asks", { link: link.id, asks: on }],

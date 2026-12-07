@@ -146,7 +146,7 @@ rules: `index.html` for any path that is no file, `/assets/*` cached
 
 ### Text recognition
 
-Recognize text in this PDF ([documents.md](documents.md#recognized-text))
+Run OCR on this PDF ([documents.md](documents.md#recognized-text))
 needs nothing beyond `requirements.txt`: the `tesserocr` wheel carries
 Tesseract and Leptonica, and the models are in `backend/tessdata`. The
 wheels exist for Linux (amd64, arm64), Windows and macOS 15 or later. On
@@ -161,10 +161,10 @@ it out). Where recognition is on and the
 models are there, a server without the engine leaves the reading to the
 window that asks (tesseract.js, `ocr.where` `window` in
 `/api/server-config`); without the models it reports no `ocr` and offers
-no Recognize text. Read when asked:
+no Run OCR on this PDF. Read when asked:
 
 - `GAMMA_OCR`: `on` or `off` (also 1/0, true/false, yes/no), over the
-  admin's switch (Settings → Server → Text recognition, the server option
+  admin's switch (Settings → Maintenance › OCR, the server option
   `ocr`, on by default). Unset, recognition is off on a hosted container
   and in demo mode whatever the switch says.
 - `GAMMA_OCR_ENGINE=window`: a server with the engine reads no text itself
@@ -191,311 +191,20 @@ engine calls `ocr_engine.reset()`, which waits for that check. The desktop bundl
 `gamma-server --check-ocr`
 ([desktop/docs/architecture.md](../../desktop/docs/architecture.md)).
 
-### Snapshots and copies in a bucket
+### Off-site copies in a bucket
 
-Gamma always works on the files in its data directory. An S3-compatible
-bucket (AWS S3, Cloudflare R2, MinIO, Backblaze B2) can hold copies of it,
-so a lost disk does not take the library with it (`gamma/s3.py`). The
-bucket is a backup target only: nothing reads from it except a restore. It
-is filled in one of two ways:
-
-- **By backup tasks** (`gamma/snapshot_copies.py`): an admin sets up the
-  bucket in Settings → Backups → Backup destinations, and each backup task
-  that copies to it (the Bucket chip under *Copy off this server*) sends it
-  the workspace snapshots it takes. The bucket has no schedule of its own.
-- **By the off-site rounds** (`gamma/offsite.py`): when the server's
-  environment sets the bucket (`GAMMA_S3_BUCKET`), the server also copies
-  every database and uploaded file to it every interval, with no account
-  and no task. This is how an operator or a hosted container backs up the
-  whole server.
-
-Google Drive and OneDrive can take the backup tasks' snapshots too, beside
-the bucket or in its place ([Cloud destinations](#cloud-destinations)
-below); the off-site rounds go to the bucket only.
+The backup destinations (an S3-compatible bucket, Google Drive, OneDrive),
+their settings, the backup tasks' copies there and the clouds' sign-ins
+are in [backups.md](backups.md). The off-site rounds below copy every
+database and uploaded file to the bucket the server's environment names
+(`GAMMA_S3_BUCKET` and the variables beside it,
+[backups.md](backups.md#snapshots-and-copies-in-a-bucket)).
 
 The bucket needs boto3: the Docker image and the desktop app's frozen
 backend (`desktop.yml`, with `build_backend.py` collecting botocore's and
 boto3's data) install `requirements-s3.txt` beside `requirements.txt`
 (about 23 MB, most of it botocore's service models), and a checkout runs
 `pip install -r requirements-s3.txt`.
-
-**Settings.** Admins set up the bucket in Settings → Backups → Backup destinations
-([settings.md](settings.md)): the bucket, the endpoint (empty for AWS; R2's
-`https://<account>.r2.cloudflarestorage.com`, MinIO's address; a bucket
-behind its own endpoint is addressed by path, and an endpoint pasted with
-the bucket's name on its end, as R2's dashboard shows its S3 API, has it
-taken off), the region (R2: `auto`), the access key and secret key (both
-empty: boto3's own chain, the `AWS_*` variables or an instance role) and
-the prefix (put before every key, for a bucket several servers share).
-Test lists the bucket once with the form's values, saved or not. The
-settings are stored in users.db under the `settings` key `offsite`, the
-secret key encrypted with the data directory's key like the shared AI
-provider keys. A task reads them as it copies.
-
-**From the environment.** When `GAMMA_S3_BUCKET` is set, every setting
-comes from the environment and the pane shows them read-only:
-`GAMMA_S3_BUCKET`, `GAMMA_S3_ENDPOINT`, `GAMMA_S3_REGION`,
-`GAMMA_S3_ACCESS_KEY`, `GAMMA_S3_SECRET_KEY`, `GAMMA_S3_PREFIX`,
-`GAMMA_OFFSITE` (the rounds, on unless `0`, `false`, `no` or `off`),
-`GAMMA_OFFSITE_INTERVAL` (seconds, default 3600, at least 60) and
-`GAMMA_OFFSITE_KEEP` (default 7). Backup tasks copy to that bucket too.
-
-#### The backup tasks' snapshots
-
-A task that copies to the bucket (only an admin's: the bucket is the
-server's) uploads each snapshot it takes, whole, to
-`<prefix>snapshots/<workspace>/<name>.zip`, the snapshot's own name, and
-writes `<prefix>snapshots/<workspace>/workspace.json` (`{id, name, kind}`)
-beside it, which names a workspace a new server does not have. The task's
-retention then prunes its copies in the bucket as it prunes its snapshots
-on the server (`snapshot_copies.prune`): the newest are kept, the copies
-of other tasks are never touched. A copy that fails (the bucket refuses,
-or no bucket is set up any more) leaves the snapshots on the server and
-fails the run with the reason (`last_error`, the `backup-failed` notice);
-the task keeps its schedule rather than retrying an hour later, since the
-snapshots were taken.
-
-Settings → Backups › Saved snapshots lists what the bucket holds for an
-admin (`GET /api/admin/offsite/snapshots`, one listing of `snapshots/`): a
-snapshot also in the bucket is tagged *in the bucket*, and a copy only the
-bucket holds (its snapshot deleted or pruned here) is a row of its own,
-which is downloaded (the `bucket-download` job), restored into its
-workspace (`bucket-restore`, replace or merge, as a stored snapshot
-restores) or deleted from the bucket. Backups › Cloud copies
-(`CloudCopies.jsx`) lists what each store holds and the workspaces this
-server does not have, under the name `workspace.json` recorded; each comes
-back as a new workspace (`bucket-restore` with `into: "new"`): the copy's
-own id when it is free, its name and kind from the copy's manifest, the
-admin its owner. Restore all… brings back the ones picked, each from its
-newest copy, in one job (`bucket-restore-many`, kind `copies-restore`):
-one after another, a copy that fails reported while the rest go on (its
-workspace removed again), a stop taking effect between workspaces, never
-inside one. That is the way back after a lost disk: set up the same
-destination (the bucket, Google Drive, OneDrive) on the new server and
-restore all; members are
-invited again. Its Browse… lists every copy by workspace, by store and
-found by name. Deleting a task, or a workspace, leaves its copies in the
-bucket.
-
-#### Cloud destinations
-
-The backup tasks' snapshots can also go to Google Drive and to OneDrive
-(why each is built so, and why iCloud Drive cannot take them:
-[google-drive-backup.md](../research/google-drive-backup.md),
-[onedrive-icloud-backup.md](../research/onedrive-icloud-backup.md)). A task
-copies to either as it copies to the bucket, and to several at once.
-Every store's client is a backup store (`gamma/backup_store.py`: the
-`Store` interface of seven methods, `StoreError` for a call refused or
-unanswered, `StoreConfigError` for none that can work, the rule for a key),
-and `snapshot_copies.DESTINATIONS` names them (`bucket`, `drive`,
-`onedrive`) with what a message calls each, why nothing can be
-copied there while it is not set up, whether it is and its client. The
-scheduler, the routes and the jobs read a store from there; a task has one
-switch per store (`TaskInput`), each checked when it is saved and copied
-to in turn when it runs. A copy that fails fails the run with
-`last_error` naming that store, after the other stores were tried. The
-pane's words for each store are `frontend/src/settings/backupStores.js`:
-one entry per store (its name as a label, inside a sentence and at a
-sentence's start; the read that says how it is set up; where that puts
-its copies), and every sentence about a store written once with its name
-in it. The off-site rounds go to the bucket only.
-
-Google Drive and OneDrive are signed in to with OAuth, and share all of it:
-
-- `gamma/cloud_http.py`: the one transport (plain urllib on the server's
-  network route, [network_proxy.md](network_proxy.md); `_request`, which
-  the tests replace), how a refusal reads (Google's, Graph's and OAuth's
-  error shapes), and the retries: a 429, a 5xx, a rate-limit refusal or no
-  answer is tried again after an exponential pause with jitter, or the
-  service's `Retry-After`, at most 5 times (Test: once). A redirect to
-  another host drops the Authorization header. `call` renews the access
-  token once on a 401. A refusal raises `CloudError` (an OSError), no
-  connection that can work `CloudConfigError` (a ValueError), as the
-  bucket's errors are.
-- `gamma/cloud_oauth.py`: a provider is a `Service` (its endpoints, the
-  scopes asked for and the one a grant must hold, whether its client sends
-  a secret, whether it can revoke). The device flow (RFC 8628), the
-  authorization page with PKCE for a browser on the server's own computer,
-  the refresh (a new refresh token kept where the service rotates them)
-  and the revocation are written once for both.
-- `gamma/cloud_account.py`: one `CloudAccount` per cloud (`CLOUDS`
-  describes each, `ACCOUNTS` holds them by store key) keeps the connection:
-  connect, poll, the folder, browse, Test, disconnect, the server's own
-  client from `manage.py cloud-client`. The routes are one set for every
-  cloud, `/api/admin/clouds/{store}` (`routers/admin.py`).
-
-**Connecting.** Only an admin connects a cloud, in Settings → Backups →
-Backup destinations, and only an admin's tasks copy to it, as with the
-bucket. Copies go to the folder `Gamma backups` (Edit… chooses another).
-Where Gamma is opened on its own computer — the desktop app, or any server
-opened at a loopback address over plain HTTP — Connect… opens the service's
-authorization page (`POST /api/admin/clouds/{store}/authorize`, PKCE): the
-person signs in, allows, and the service sends the browser back to
-`/api/admin/clouds/{store}/callback` at a loopback address (Google: the one
-Gamma was opened at; Microsoft: `localhost`, the address its app
-registers, on the same port), which needs no session (the desktop app's
-system browser has none): the state, used once within 10 minutes, names
-the sign-in, and the code is traded with its verifier. The dialog reads
-the row again every 2 s until the connection is there. Anywhere else a
-service sends a sign-in back only to an address registered in advance, so
-Connect… starts its device flow: the service answers a code and its
-address (`google.com/device`, `microsoft.com/devicelogin`), which the
-dialog shows with one button that copies the code and opens the page. The
-person enters the code there on any device, signed in to the account to
-back up to, and allows access. While the dialog is open it posts
-`/api/admin/clouds/{store}/poll`, which asks the service at most once per
-the interval it gave (5 s, 5 more on each `slow_down`). No answer or a 5xx
-waits for the next interval. A refusal, a grant without the scope needed
-or an expired code ends the attempt with the reason. Closing the dialog
-stops waiting. The code in progress is kept in memory only, so a restart
-forgets it.
-
-**What is saved.** Once the service says yes, the account's address is
-read and the connection is stored in users.db under the cloud's
-`settings` key (`gdrive`, `onedrive`): the refresh token, encrypted with
-the data directory's key as the bucket's secret key is; the address and
-name; the folder; when it was made; and the OAuth client's ID. An access
-token lasts an hour; one is kept in memory per cloud and renewed when
-under a minute is left. A new connection replaces the old one and revokes
-its token where the service can. Edit… changes the folder new copies go to
-(copies already in the old folder stay there) or disconnects, which
-revokes the token where the service can and forgets it. The copies stay.
-
-**The OAuth clients.** Gamma ships its own app for each cloud, so an admin
-only signs in and allows it; a build without one reads *Not available*. A
-server may use its own instead, given on the command line (`manage.py
-cloud-client drive [--desktop] <id> <secret>`, `manage.py cloud-client
-onedrive <id>`, `--remove` to go back; users.db `settings` keys
-`gdrive_client`, `gdrive_desktop_client` and `onedrive_client`, a secret
-encrypted as the token is), which the browser suite does for its stand-in
-services. A refresh token works only with the client that made it, so a
-connection made through another client reads "connected through another
-OAuth client" and must be made again; a change of client disconnects at
-once and ends a code waiting.
-
-**The folder.** A cloud's folder is a path of names from its top (`Gamma
-backups`, or `Backups/Gamma` for a folder in a folder;
-`CloudAccount.check_folder`: names trimmed, none `.`, `..` or holding a
-backslash or (OneDrive) one of `" * : < > ? |` or a dot at the end, at
-most 16 deep, never the top itself). A key's path is a folder path under
-it: `snapshots/<ws>/<name>.zip` is `Gamma backups/snapshots/<ws>/<name>.zip`,
-so the person can find and download a copy there. Folders are made as a
-write needs them. The Edit dialog's folder browser lists a folder from the
-top (`GET /api/admin/clouds/{store}/browse`, `Client.browse`: one page) and
-makes one (`POST /api/admin/clouds/{store}/folders`, `Client.make_folder`).
-A bucket's prefix is chosen the same way (`POST
-/api/admin/offsite/browse`, `s3.Client.browse`: one listing split at `/`
-from the bucket's top, with the dialog's settings, saved or not); a bucket
-has no folders of its own, so a new one is only drawn until a copy is
-saved under it.
-
-**Tests.** `tests/test_gdrive.py` (Google, and what every cloud does
-alike) and `tests/test_onedrive.py` (what Microsoft does differently),
-against in-memory services
-(`tests/gdrive_fake.py`, `tests/onedrive_fake.py`) that
-`tests/cloud_fake.py` routes the transport to by address. The transport
-itself is tested against a local HTTP server. The browser suite runs the
-same stand-ins over HTTP: Google's code on a server served over HTTPS, as a
-NAS opened from another computer is; Google's page and Microsoft's page
-(back at `localhost`) on one at 127.0.0.1; a task copying to OneDrive.
-
-#### Google Drive
-
-A folder in a Google account's My Drive (`gamma/gdrive.py`). The scope is
-`drive.file` alone: Gamma sees and changes only the files it made, never
-the rest of the Drive. Gamma ships two clients of one registration:
-`config.GOOGLE_DRIVE_CLIENT`, of Google's "TVs and Limited Input devices"
-type, for the code, and `config.GOOGLE_DRIVE_DESKTOP_CLIENT`, a "Desktop
-app" one, for Google's page. Gamma's developer registered them once, in the
-Google Cloud project Gamma Cloud's Google sign-in uses, whose consent
-screen shows Gamma PDF, its logo, and gammapdf.com's privacy policy and
-terms. Google does not treat either secret as secret; each is two literals
-in the source so secret scanners pass it by. The client's Google Cloud
-project must be *In production*: one still in *Testing* gets refresh tokens
-that expire after 7 days. A project without the Drive API enabled is
-refused with Google's own message, which links the page that enables it.
-`GAMMA_GOOGLE_ACCOUNTS_BASE`, `GAMMA_GOOGLE_OAUTH_BASE` and
-`GAMMA_GOOGLE_API_BASE` point at stand-ins for a test.
-
-Drive reaches a file by id, not by path, so folders are walked a name at a
-time and their ids kept for the client's life (one task run or one
-listing). Drive names are not unique, so a write first looks for its name
-in its folder and replaces that file's content (the oldest of several);
-the folder browser shows the oldest of several folders of one name. With
-`drive.file`, a folder of the same name the person made is not seen, and
-one they trashed is not used: a new one is made; the folder browser lists
-only what Gamma made. An upload is a resumable session sent in 8 MiB
-chunks; after a chunk got no answer or a 5xx, Drive is asked how much it
-holds and the upload resumes there, and a session Drive forgot starts over
-once. Deleting a copy deletes it for good, not to the trash, which would
-still count against the account's storage. A full Drive fails the copy
-with "the Google account's storage is full"; a token Google no longer
-honours (revoked by the person, or unused for six months) fails with
-"connect Google Drive again". Because `drive.file` reaches only the
-client's own files, a new server finds the copies (the way back after a
-lost disk) only when connected through the same client. Against Google
-itself, Gamma's clients were tried once by hand: Google gave a code for the
-TV client; connecting on Google's page at 127.0.0.1 worked, and a backup
-task's copy went to Drive, was listed, restored as a new workspace,
-deleted, and the access revoked.
-
-#### OneDrive
-
-A folder in a Microsoft account's OneDrive, personal or work and school
-(`gamma/onedrive.py`, through Microsoft Graph). Gamma's app,
-`config.ONEDRIVE_CLIENT_ID`, is one public client of the Microsoft
-identity platform, which has no secret and does both ways of connecting
-(the `common` tenant). Gamma's developer registered it once, as *Gamma
-PDF*, in the Microsoft Entra admin center of a directory of their own
-(Entra ID → App registrations → New registration): any Entra ID tenant
-and personal Microsoft accounts; a "Public client/native (mobile &
-desktop)" redirect URI `http://localhost/api/admin/clouds/onedrive/callback`
-(the port is not matched; the path is); Authentication → Settings →
-*Allow public client flows* on, for the code; API permissions, delegated:
-`Files.ReadWrite`, `User.Read`, `offline_access`, no admin consent; no
-secret. A build without it reads *Not available*, and a server may use its
-own app (`manage.py cloud-client onedrive <id>`). `GAMMA_MICROSOFT_LOGIN_BASE` and
-`GAMMA_MICROSOFT_GRAPH_BASE` point at stand-ins for a test.
-
-The scope is `Files.ReadWrite`, the person's OneDrive, of which Gamma
-touches only the folder chosen: `Files.ReadWrite.AppFolder` (an
-`Apps/Gamma` folder of its own) is documented for personal accounts alone,
-and Microsoft warns against large files in it. So the folder browser lists
-every folder, and the copies may go in one the person made. Microsoft
-renews a refresh token on every use, the old one still good: the new one
-is saved in place of the old as it comes. It has no endpoint an app may
-revoke a token at, so Disconnect forgets the token and its question says
-to remove Gamma from the account's apps to revoke it too (the read's
-`revokes` is false).
-
-Graph reaches a file by its path (`/me/drive/root:/Gamma
-backups/snapshots/<ws>/x.zip`), and a folder's names are unique ignoring
-case, so a write replaces what is there (`conflictBehavior=replace`).
-Folders are made a name at a time before a write (Microsoft does not say
-that a write by path makes them), one in the way that is a file refused.
-A file up to 4 MiB goes in one PUT; a larger one in an upload session, in
-10 MiB chunks (a multiple of the 320 KiB Graph asks for), sent to the
-session's address without the token; after a chunk got no answer, a 5xx or
-a 416, the session is asked which byte it expects next, and a session
-Graph forgot starts over once. A download is redirected to a pre-signed
-address on another host, reached without the token. Deleting a copy asks
-for a permanent delete (`permanentDelete`); a drive that does not take it
-(Graph answers 400, 403, 405 or 501) gets a plain delete instead, to the
-recycle bin, which empties itself, and the client asks no more for the
-rest of its run. A personal OneDrive refuses it (400), so there a copy the
-retention prunes sits in the recycle bin until it empties. Retries honour
-Graph's `Retry-After`. A full OneDrive fails the copy with "the Microsoft
-account's storage is full"; a token Microsoft no longer honours
-(`invalid_grant`, `interaction_required`: the app removed, unused for 90
-days, a password reset) fails with "connect OneDrive again".
-
-Against Microsoft itself, with a personal account, on 2026-11-22: Gamma's
-app gave a code and its polling answered "pending"; connecting on
-Microsoft's page at 127.0.0.1 came back to `localhost` and connected; Test
-read the OneDrive; a backup task's copy went there, was listed, downloaded
-whole and restored as a new workspace; 23 MiB went up in three 10 MiB
-chunks and came back whole; deletes fell back to the recycle bin as above;
-Disconnect forgot the token. A work or school account was not tried.
 
 #### The off-site rounds
 
@@ -579,7 +288,8 @@ prefix each.
   `offsite/<id>/` and `uploads/<id>/` by hand or with a lifecycle rule.
 - **What is not copied.** The job artifacts and the server snapshots stay
   on the node's disk, and so do the workspace snapshot zips but for those a
-  backup task copies to the bucket (above). `publisher-sessions.key`
+  backup task copies to the bucket
+  ([backups.md](backups.md#the-backup-tasks-snapshots)). `publisher-sessions.key`
   in the data directory (or `GAMMA_PUBLISHER_SESSION_KEY`) is not copied.
   It encrypts the shared AI entries' keys and sign-ins (an account's own
   are stored unencrypted), the Gamma Cloud grants, the mirrors' tokens, the
@@ -589,7 +299,8 @@ prefix each.
   and the proxy's password can be typed in again).
 
 **Restore** of the rounds' copies, with the server stopped (a backup
-task's snapshots come back from Settings → Backups, above). The command
+task's snapshots come back from Settings → Backups,
+[backups.md](backups.md#the-backup-tasks-snapshots)). The command
 uses the bucket the
 settings name. After a lost disk the saved settings went with users.db, so
 give the bucket in the `GAMMA_S3_*` variables for the command; the restored
@@ -642,7 +353,8 @@ thing: whole-directory snapshots on the node's own disk.
 #### Litestream
 
 Litestream streams each database's WAL to a bucket within seconds of a
-write. The off-site rounds and the backup tasks above are the simpler
+write. The off-site rounds and the backup tasks
+([backups.md](backups.md)) are the simpler
 default; choose Litestream when seconds of loss matter. It copies no
 uploaded files, so keep the rounds (or tasks with their files) on for
 those. It runs beside Gamma, not in the image.
@@ -998,6 +710,12 @@ run by `backend/tests/test_shared_fixtures.py` and the matching node tests.
 So are a block's kind (`blockkind.json`: the `kind` column and
 `blocks_store.block_kind` ↔ `editor/blockProps.js`), item types
 (`itemtypes.json`: `gamma/item_types.py` ↔ `shared/lib/itemTypes.js`),
+a record's date beside its year (`citationdates.json`:
+`meta_fields.date_agrees` ↔ `itemTypes.js` `metaDate`, with the server's
+`parse_date`),
+the bundled citation styles (`citationstyles.json`:
+`routers/citations.py` `BUNDLED` ↔ `citations/bundledStyles.js`;
+[citations.md](citations.md#styles-and-locales)),
 colours (`colors.json`: `gamma/colors.py` ↔ `shared/model/palette.js`),
 share-link names (`linkname.json`: `auth.link_name` ↔
 `collaboration/linkName.js`), person colours (`personcolor.json`:
@@ -1015,7 +733,7 @@ code-point and UTF-16 columns; [api.md](api.md) "The highlight shape"),
 sibling keys
 (`fractionalkeys.json`: the npm and PyPI fractional-indexing libraries),
 the AI models (`ai_models.json`: each task's model, `roles`, with
-`without` for the remove confirm, `ai_settings.resolve_roles` ↔
+`without` for the remove confirm, `ai_roles.resolve_roles` ↔
 `ai/aiModels.js` `resolveRoles` and `tasksAffectedBy`; a reply's usage
 sum, `sums`, `ai_client.add_usage` ↔ `chat/tokenUsage.js` `addUsage`; a
 keyless connection, `keyless`, `ai_settings.key_optional` ↔
@@ -1054,9 +772,12 @@ retries, presence, the caret throttle), `sessionState`, `settings`
 above), `mdMarks` (the formatting hotkeys' toggle), `logseqPdfModel` (tree
 ops), `blockHistory` (the undo classifier), `menuAim` (the safe-triangle
 geometry), `themes` (the design tokens: the desktop copy, the pre-paint's
-theme lists, every theme resolving, the contrast ratchet),
-`designTokens` (the raw-value ratchet on the stylesheets, and no
-`(pointer: coarse)` rule sizing a control but the text box's handle),
+theme lists, every theme resolving, the contrast ratchet and the hint's
+and the tone words' 4.5:1 floor),
+`designTokens` (the raw-value ratchet on the stylesheets, spacing
+included and none of it raw under `settings/`; the scaled tokens declared
+again on the control reset; and no `(pointer: coarse)` rule sizing a
+control but the text box's handle),
 `inert` (no string given to the `inert` prop in `src`, and React writing
 the attribute for true and removing it for false), `uiConventions` (the
 conventions ratchet over `src/`: the press helpers, pointer.js,
@@ -1083,17 +804,12 @@ them out as workers free up), and a CI runner is slower than this machine,
 so a test that depends on either passes here and fails there now and then.
 Run unpinned, this machine gives each worker several times a runner's CPU
 (32 fast threads for 32 pytest workers or 6 browser workers, where a runner
-has 4 slower vCPU for 4 or 3), and from 13 to 19 November 2026 every merge
-to `main` but one met at least one race CI lost and this machine never
-showed, each a PR round of 30-40 minutes. `tools/ci_local.sh` runs the
-slow jobs at CI's pace instead: the backend suite on both Pythons with
-`-n 4` and the browser suite's three shards at `--jobs 3`, each job pinned
-to one core and its SMT sibling (`taskset`), which times them about as a
-runner does, all five at once in about ten minutes. Its first runs here,
-and the pinned reruns after them, turned up six failures CI can meet, the
-causes of two Known flakes among them, and one of those a real bug (a
-collaborator's screen left on stale text, [collab.md](collab.md) "The
-client"). The `merge` skill's local step runs it; a fix of a race is rerun
+has 4 slower vCPU for 4 or 3), so a race CI loses may never show here.
+`tools/ci_local.sh` runs the slow jobs at CI's pace instead: the backend
+suite on both Pythons with `-n 4` and the browser suite's three shards at
+`--jobs 3`, each job pinned to one core and its SMT sibling (`taskset`),
+which times them about as a runner does, all five at once in about ten
+minutes. The `merge` skill's local step runs it; a fix of a race is rerun
 at the same pace (`taskset -c <core>,<sibling>`, several runs side by
 side).
 
@@ -1103,7 +819,7 @@ bash tools/ci_local.sh e2e             # the three browser shards
 GAMMA_CI_CPUS=4 bash tools/ci_local.sh # two cores a job: faster than CI
 ```
 
-What releasing 0.4.0 and the merges after it met, and what each needs:
+The races CI has met, and what each needs:
 
 - **A token on the shared client.** `client` carries the last login's
   cookie, and `auth.py` takes a session cookie before a bearer, so a token
@@ -1533,6 +1249,12 @@ a change to touch editing. It is still no iPad:
 - A step that cannot check something there says so in its result line. This
   build has no `overscroll-behavior`, and with no `clipboard-write` the PDF
   popup's Copy runs but its text is not read back.
+- On Windows its clipboard is the system's: a run overwrites (or empties)
+  yours. A `ClipboardItem` of promised blobs was refused there at random
+  (`NotAllowedError`, a payload ready within 1 ms as often as one that
+  took 600 ms, the same step passing on the run before), and the legacy
+  copy after it too. So the `citations` group's copy steps put a stand-in
+  clipboard there that keeps what the app writes, and say so.
 - WebKit rejects the fetches a page still has open as it navigates, in the
   words of a CORS failure, and they show as unhandled rejections on the page
   being left. Logged against a run's navigations, each fell between the
@@ -1651,7 +1373,10 @@ the interpreter there, so run the suite in one with `GAMMA_E2E_PYTHON`
 naming the main checkout's (`<checkout>/backend/venv/Scripts/python.exe`
 on Windows, `bin/python` elsewhere). The group ids are the kebab-case ones
 `--list` prints (`sub-pages`, `notes-pdf-share`, `quick-open`), not the
-scenario files' names.
+scenario files' names. The suite serves the worktree's own build. On Windows,
+with `frontend/node_modules` a junction to the checkout's, run
+`npm run build` from PowerShell: from Git Bash, Vite stops at the inline
+style of `index.html` ("No matching HTML proxy module found").
 
 The run is split into groups (`GROUPS` in `tests/e2e/select.mjs`, one per
 scenario file except `notes-pdf-share`, whose scenarios hand data along;
@@ -1725,7 +1450,7 @@ scenario goes through
 (`src/app/`, `src/shared/`, the home library, the page's live session, the
 backend core: auth, db, blocks, ops, uploads) to all of them. A changed
 scenario file also selects every scenario that imports its helpers, and a
-changed line naming a `data-guide` / `data-tour` anchor selects the tours
+changed line naming a `data-guide` anchor selects the tours
 whatever file it is in. The run prints each selected group with the files
 behind it. `tests/e2eSelect.test.mjs` fails when a file under
 `frontend/src`, `frontend/public` or `backend/gamma` reaches only the
@@ -1780,12 +1505,15 @@ The scenarios live in `tests/e2e/scenarios/`:
   [diagrams.md](diagrams.md).
 - `mentions.mjs`: paper search, keyboard and touch selection, reference limits,
   persistence, PDF receipts and textarea shrink after clearing context. Run with `--only mentions`.
-- `chatSkills.mjs`: the chat's "/" skills menu, a send carrying its skill with
-  the chip and its copy, dismissal and an unmatched `/word` sent as text,
+- `chatSkills.mjs`: the chat's "/" skills menu at the start and mid-message, a
+  send of one skill and of two with their mentions marked and the copy,
+  dismissal, an unmatched `/word` sent as text and a path mid-message
+  opening nothing,
   *Manage skills…* opening Settings → AI → Chat at Your skills, a skill
   made there and a built-in turned off reaching the menu without a reload,
-  a vanished skill restoring the draft, Retry and an unchanged edit posting
-  the skill again, the edit bubble's × dropping it ([skills.md](skills.md)).
+  a vanished skill restoring the draft, Retry and edits posting the skill
+  again, with new arguments or without it once its mention is gone, and a
+  message from before several shown and edited ([skills.md](skills.md)).
   Run with `--group chat-skills`.
 - `noteMentions.mjs`: the note editor's @ menu, its chips, Invite… and a reminder's
   card ([mentions.md](mentions.md)). Run with `--group note-mentions`.
@@ -1826,9 +1554,9 @@ The scenarios live in `tests/e2e/scenarios/`:
   from Settings, and publishes a page with a page inside it (the hint
   counting it, the page inside read as published with its parent, Leave
   out keeping it off the share host). `--only publish`.
-- `mirror.mjs`: Settings → Workspaces → Clones and Zotero links — the server clones one of
+- `mirror.mjs`: Settings → Workspaces → New → Clone a remote workspace… — the server clones one of
   its own workspaces through the dialog with a write token made via the
-  API: Sync, the empty conflicts list, opening the clone, the sync pill's
+  API: Sync, no Conflicts button while none waits, opening the clone, the sync pill's
   log and settings (cadence, detach, reattach), a same-block conflict
   resolved on its row chip, Remove origin ([mirror.md](mirror.md)).
   `--only mirror`.
@@ -1861,9 +1589,10 @@ The scenarios live in `tests/e2e/scenarios/`:
   HTTP, serving `zotero_fixtures.standard_library`) through
   `GAMMA_ZOTERO_API_BASE` / `GAMMA_ZOTERO_WEB_BASE`, and to a stream
   address that refuses connections (`GAMMA_ZOTERO_STREAM_URL`), so nothing
-  reaches zotero.org. An account connects with a pasted API key (Account &
-  sync → Zotero), links My Library into a new workspace from Workspaces →
-  Clones and Zotero links, which closes Settings and opens that workspace,
+  reaches zotero.org. An account connects with a pasted API key (Settings →
+  Workspaces › Zotero, its Zotero account row, *Not connected* and one
+  *Connect…*), links My Library into a new workspace from that section's
+  *Link a Zotero library…*, which closes Settings and opens that workspace,
   its pill showing the first sync from its first read (running or done,
   never "Not synced yet"), then syncs it from its row (a Zotero row, no
   "clone of", tagged open); the pill reads
@@ -1964,15 +1693,15 @@ The scenarios live in `tests/e2e/scenarios/`:
   with the real engine ([documents.md](documents.md#recognized-text)), on
   a printed scan under a garbled layer (`printed_scan_pdf` of
   `backend/tests/ocr_fixtures.py`, built through the backend Python): the
-  Document menu's Recognize text in this PDF, its Background tasks row and
+  Document menu's Run OCR on this PDF, its Background tasks row and
   summary, and the job's result; the text layer of recognized words, each
   over its printed word; Ctrl+F finding a word only the recognition read;
   a highlight made before the run taking the recognized line as its quote
   and a heavily garbled one keeping its own, both in place; the metadata
   popover's text cell after the run, the menu row gone then; Forget the
-  recognized text…, asked first (Cancel forgets nothing), its summary and
+  OCR text…, asked first (Cancel forgets nothing), its summary and
   row, then the garbled layer and the old quote back, the highlights in
-  place, Ctrl+F finding the garbled word and Recognize text offered again;
+  place, Ctrl+F finding the garbled word and Run OCR on this PDF offered again;
   and the row and the popover's prompt for a scan with no layer. Then a
   second account's tab open on a shared workspace's scan reading the
   recognized words, and later its own layer again, from the page socket's
@@ -1982,7 +1711,7 @@ The scenarios live in `tests/e2e/scenarios/`:
   that server, the spans over their printed words, Ctrl+F); and on a
   server with the option `ocr_auto` on a 40-page picture-only scan
   recognized by itself (the workspace's job, its row, its summary on the
-  page shown) and Settings → Server → Text recognition's rows, its
+  page shown) and Settings → Maintenance › OCR's rows, its
   automatic switch saved off and on. The harness starts every other
   server with `ocr_auto` off.
 - `translation.mjs`: a two-column page whose paragraph runs over the column
@@ -2227,12 +1956,13 @@ The scenarios live in `tests/e2e/scenarios/`:
     as they were, one step to undo and redo; Cut is one step; a paste on
     another paper names the same upload and shows it.
 - `guide.mjs`: the first-run guide ([onboarding.md](onboarding.md)),
-  started from the account menu's Tours — every registered home-view anchor
+  started from Help (F1 or the account menu's Help, then *Start here*'s
+  Your first paper and Take the tour) — every registered home-view anchor
   is present once, the demo step adds a paper by itself (pointed at an
   uploaded PDF through `gamma-guide-vars`, so no network), the user's
-  highlight checks the next step off, finishing records "done", the menu
+  highlight checks the next step off, finishing records "done", Help
   restarts it, and Esc leaves a replay. `contextualGuide.mjs` (the AI chat
-  tour, and each step's card opening beside its own anchor) and `triggeredGuide.mjs` (offers and hints): onboarding.md "Files".
+  tour, and each step's card opening beside its own anchor) and `triggeredGuide.mjs` (offers and tips): onboarding.md "Files".
 - `ipad.mjs`: the installed web app ([ipad.md](ipad.md)): the manifest
   and its icons, `theme-color` following the theme, the standalone-mode
   block in the bundled stylesheet (`display-mode` cannot be emulated in
@@ -2384,7 +2114,7 @@ The scenarios live in `tests/e2e/scenarios/`:
   nothing) until the mail's link lands her on the page with the
   invitation's role; a request to join approved in the Share popover; a
   namesake of the owner who asks to join and lands as `lab-owner-2`; and
-  a request from the login page approved under Users → Sign-in
+  a request from the login page approved under Users › Waiting to join
   (`--only "cloud sign-in: a page shared"`). The other invites by e-mail
   from Settings → Users (one sent, one withdrawn), from a shared
   workspace's Manage page (its role changed, mailed again, withdrawn) and
@@ -2446,10 +2176,12 @@ Bash, `gradlew.bat` from PowerShell. What each test covers:
 
 ## Debugging surfaces
 
-- **Server log** — Settings → Server → "Server log" (admin only): the
-  in-memory ring buffer behind `GET /api/admin/logs`, filterable to
-  warnings / errors; the Dashboard above it counts them since startup and
-  shows the build and the update check. Backend code must log through
+- **Server log** — Settings → Server → Log (admin only; Help & diagnostics links it): the
+  in-memory ring buffer behind `GET /api/admin/logs` (the latest warnings and
+  errors kept past it), filtered by level and text in its head; the Overview's
+  Log tile counts them since startup and opens it at the worst level it holds,
+  and its Version tile shows the build (the update check is This server's Latest
+  version row, where one runs). Backend code must log through
   `gamma/logbuf.py`'s `log` (never `print()`); use `log.warning` for what an
   admin should notice. Secrets are masked at insert time. Gone on restart.
 - **"Invalid HTTP request received from <peer>: …"** is uvicorn's warning for
@@ -2542,8 +2274,8 @@ Bash, `gradlew.bat` from PowerShell. What each test covers:
   `bad-token`, `session-mismatch`, or `request-rejected` for the rest.
   `request=<id>` is the `X-Gamma-Request-ID` header the answer carried, so a
   browser failure and its server line can be matched up.
-- **Session log + debug tracing** — Settings → Help & diagnostics: browser-side event
-  log; the "Debug logging" toggle traces reading-position/restore/sync
+- **Session log + debug tracing** — Settings → Help & diagnostics → This browser's log: browser-side event
+  log; the "Trace reading position and sync" switch traces reading-position/restore/sync
   events into it and the console. Every PDF load phase lands here as
   `pdf <phase> +<ms>` (ms since the viewer started opening that url) and as
   a `performance.mark("pdf-<phase>")` for devtools' Performance panel — the
@@ -2563,7 +2295,7 @@ Bash, `gradlew.bat` from PowerShell. What each test covers:
   row reads "stopped" and ignores the work's own late reports.
 - **Status bar** — Settings → Appearance turns the floating status pill into a
   persistent bar under the tabs.
-- **Report a problem** — account menu → "Report a problem…", or the Help
+- **Report a problem** — account menu → "Report a problem…", or the Support
   section of Settings → Help & diagnostics. `src/support/ReportProblem.jsx` asks
   what happened and how to reproduce it; `src/support/problemReport.js`
   (pure, tested by `tests/problemReport.test.mjs`) builds the report. It
@@ -2586,12 +2318,15 @@ Bash, `gradlew.bat` from PowerShell. What each test covers:
     (or opening the form) downloads it, the steps name it, and the reporter
     drops it into the form. The e2e step stubs the picker with a canvas
     stream, so the recorder itself runs.
-- **Library health** — Settings → Maintenance lists, per paper:
-  metadata state, extracted-text chars, and search-index coverage, with
-  per-row retry/reindex buttons plus batch actions: Fetch needed / Refetch
-  all for metadata, and Reindex needed (only papers the index is missing,
-  holds stale, or hasn't visited — a targeted `/api/search-reindex` with
-  `doc_ids`, unlike the Index section's full Rebuild).
+- **Library health** — Settings → Maintenance lists, per paper of the
+  open workspace: metadata state, extracted-text chars, and search-index
+  coverage, its tiles counting what something can be done for and
+  filtering the table to it, with a per-row reindex button plus batch
+  actions in the table's foot: Fetch {n} records for
+  metadata, and Index {n} papers (only papers the index is missing, holds
+  stale, or hasn't visited — a targeted `/api/search-reindex` with
+  `doc_ids`, unlike the ⋯ menu's full *Rebuild the whole index*, beside
+  *Look up every paper again…*).
 
 ## Gotchas worth knowing
 

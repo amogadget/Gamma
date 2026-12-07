@@ -7,7 +7,7 @@ access step's ``oauth_token_secret`` *is* the key. The steps are
 ``authorize_url``, then ``access_token`` with the verifier Zotero sent to
 the callback. The consumer is this server's own Zotero application
 (``app``), which an admin registers at zotero.org and saves in Settings →
-Server → Zotero sign-in (users.db ``settings`` key ``zotero_app``, the
+Server → Online services → Zotero app (users.db ``settings`` key ``zotero_app``, the
 secret encrypted); without one, Gamma Cloud's broker runs the same steps
 with its own (cloud/gammacloud/zotero.py; the two ask for the same access
 in ``authorize_url``). Calls go to ``config.zotero_web_base()`` through

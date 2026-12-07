@@ -7,7 +7,6 @@
 // true for the armed tool's, "ruler" for the ruler's); and the pen preset
 // a stylus writes with (the last pen armed).
 import { toolStyle } from "./ink.js";
-import { RESERVED_TOOLS } from "./pencilActions.js";
 
 // A tool armed (pickInkTool), the strip open. A pen preset becomes the
 // stylus pen: its `kind` as the caller gives it (a preset not in the list
@@ -36,10 +35,6 @@ export const pencilUiApplied = (s, ui) => ({ ...s, ...ui });
 export const disarmedForReplay = (s) => (s.tool ? { ...s, tool: null, options: false } : s);
 // Leaving a page: the tool disarms; the strip and its row stay.
 export const disarmedForPage = (s) => (s.tool ? { ...s, tool: null } : s);
-// The handwriting tour's end (the guide's restore("pen")): the pen last
-// armed again, when the tour left a tool that is no preset armed in the
-// open strip.
-export const penRestored = (s) => (s.open && s.pen && RESERVED_TOOLS.includes(s.tool) ? { ...s, tool: s.pen, options: false } : s);
 // A removed or hidden preset armed: the hand instead, its row closed.
 export const hiddenDropped = (s) => ({ ...s, tool: null, options: false });
 

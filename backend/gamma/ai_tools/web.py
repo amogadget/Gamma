@@ -136,7 +136,7 @@ def _run_search_web(conn, ws: str, scope: dict, args: dict):
         return "error: empty query", None
     engine = scope.get("web_engine") or ""
     if not engine:
-        return "error: general web search is not set up (Settings → AI → Tool usage → Online search)", None
+        return "error: general web search is not set up (Settings → AI → Tools & permissions → Web)", None
     recency = str(args.get("recency") or "").strip().lower()
     if recency and recency not in search_services.RECENCY:
         return f"error: recency must be one of {', '.join(search_services.RECENCY)}", None

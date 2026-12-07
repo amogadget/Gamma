@@ -64,6 +64,46 @@ def test_label_set_during_fetch_survives(guest, label_during_lookup):
     assert props["doc"]["url"]                     # nor is anything else
 
 
+def _hand_edit(block_id, title):
+    """What POST /api/metadata/update leaves on the page: the record typed
+    in the popover."""
+    from gamma.db import ws_db_path
+
+    with sqlite3.connect(ws_db_path(workspace_of(guest_name()), "pages.db")) as conn:
+        register_functions(conn)  # the notes index's triggers call textnorm
+        row = conn.execute("SELECT properties FROM unified_blocks WHERE id = ?", (block_id,)).fetchone()
+        props = {**json.loads(row[0] or "{}"), "meta": {"title": title, "authors": ["Zhaoli Guo"], "source": "manual"}}
+        conn.execute("UPDATE unified_blocks SET properties = ? WHERE id = ?", (json.dumps(props), block_id))
+        conn.commit()
+
+
+@pytest.mark.parametrize("found", [ARXIV_META, None], ids=["found", "nothing-found"])
+def test_a_hand_edit_saved_during_a_lookup_stands(guest, monkeypatch, found):
+    """The lookup the app starts as a paper opens takes seconds; a record
+    typed and saved in the popover meanwhile is what the page keeps, and
+    what the lookup answers with, found or not (no "nothing found" mark
+    beside it). The ↻ refresh, asked for, still replaces it."""
+    from gamma.routers import metadata
+
+    page = make_page(guest, "Slow lookup", properties=doc_props(url="https://arxiv.org/abs/2601.00001"))
+
+    def typed_meanwhile(_arxiv_id):
+        _hand_edit(page["id"], "Typed by hand")
+        return found
+    monkeypatch.setattr(metadata, "_fetch_arxiv", typed_meanwhile)
+
+    r = guest.post("/api/metadata/fetch", json={"block_id": page["id"]})
+    assert r.status_code == 200, r.text
+    assert r.json()["cached"] is True and r.json()["meta"]["title"] == "Typed by hand"
+    props = guest.get(f"/api/blocks/{page['id']}").json()["properties"]
+    assert props["meta"]["title"] == "Typed by hand" and "meta_error" not in props
+
+    if found:
+        monkeypatch.setattr(metadata, "_fetch_arxiv", lambda _arxiv_id: found)
+        r = guest.post("/api/metadata/fetch", json={"block_id": page["id"], "force": True})
+        assert r.json()["meta"]["title"] == "Fetched Title"
+
+
 def test_label_set_during_failed_fetch_survives(guest, label_during_lookup):
     """The negative-cache write is the same read-modify-write hazard."""
     page = make_page(guest, "Racy failing page",

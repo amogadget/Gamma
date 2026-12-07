@@ -1,0 +1,18 @@
+<svg viewBox="0 0 196 20" xmlns="http://www.w3.org/2000/svg" focusable="false">
+  <!-- clip-parts/chip.svg. Chips (library/): a label chip (the tag glyph), a folder chip (the folder
+       glyph) and the chip the clip is about (m-chip-on, m-label-on). 20 tall,
+       rx 10; the text at x + 20 after the glyph, a third free after it. Place
+       one with a parent g transform="translate(x y)"; a new one comes in with
+       m-pop. -->
+  <g>
+    <rect class="m-chip" x="0" y="0" width="60" height="20" rx="10" />
+    <path class="m-glyph" d="M7 7v4.5l5 5 4.5-4.5-5-5Z" />
+    <text class="m-label-dim" x="20" y="14">lukin</text>
+    <rect class="m-chip" x="66" y="0" width="64" height="20" rx="10" />
+    <path class="m-glyph" d="M73 7.5a1 1 0 0 1 1-1h3l1.5 1.5H83a1 1 0 0 1 1 1V13a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1Z" />
+    <text class="m-label-dim" x="88" y="14">Topic</text>
+    <rect class="m-chip-on" x="136" y="0" width="60" height="20" rx="10" />
+    <path class="m-glyph-on" d="M143 7v4.5l5 5 4.5-4.5-5-5Z" />
+    <text class="m-label-on" x="160" y="14">ML</text>
+  </g>
+</svg>

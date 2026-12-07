@@ -1,0 +1,16 @@
+<svg viewBox="-12 -12 36 36" xmlns="http://www.w3.org/2000/svg" focusable="false">
+  <!-- clip-parts/pointer.svg. The pointer (scene.js POINTER_PATH), its tip at
+       the origin, scaled 0.8: 14 × 17 units. Place it with a parent g
+       transform="translate(x y)" at the tip's point, inside the m-move groups
+       of its path (node tools/clip-parts/pointer.mjs writes them). The halo
+       (m-halo, r 9) under it is the hand resting on a control; a press is an
+       m-ripple m-press circle, r 7, at the tip, drawn before the pointer and
+       timed to its arrival. -->
+  <g>
+    <circle class="m-halo" cx="0" cy="0" r="9" />
+    <circle class="m-ripple m-press" style="--m-at: 0.25" cx="0" cy="0" r="7" />
+    <g transform="translate(-1.6 -1.6) scale(0.8)">
+      <path class="m-pointer" d="M2 2 L2 20 L7 15.5 L10.5 23 L14 21.5 L10.5 14 L17 14 Z" />
+    </g>
+  </g>
+</svg>

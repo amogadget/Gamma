@@ -2,12 +2,13 @@
 // S3-compatible bucket (AWS S3, Cloudflare R2, MinIO, …) that backup tasks
 // copy their snapshots to (BackupTasks.jsx, "Copy off this server"). The
 // bucket has no schedule of its own: it holds what the tasks send it, and
-// Saved snapshots lists what it holds (SettingsBackups.jsx). Its row is the
-// bucket's summary with Set up… / Edit…, which opens the editor dialog
-// (BackupDestinations.jsx lists it with the other stores). GET/PUT /api/admin/offsite (the
+// Saved snapshots shows what it holds (SnapshotBrowser.jsx). Once saved its
+// row says where it is and what it holds, with Test and Edit…, which opens
+// the editor dialog; before that the button on the row that adds
+// destinations opens it (BackupDestinations.jsx). GET/PUT /api/admin/offsite (the
 // secret is write-only: `secret_set` says one is stored, and a PUT without
 // `secret_key` keeps it), POST /api/admin/offsite/test with the unsaved
-// fields. When the server's environment sets the bucket (GAMMA_S3_BUCKET,
+// fields (none: the settings in force). When the server's environment sets the bucket (GAMMA_S3_BUCKET,
 // `from_env`), the summary is read-only, its Test tries the environment's
 // bucket, and the environment's own rounds (whole databases and files,
 // gamma/offsite.py) show their status with Copy now (POST
@@ -16,20 +17,23 @@
 // settings, saved or not (POST /api/admin/offsite/browse).
 // docs/dev/settings.md.
 import React from "react";
-import { API, apiJson } from "../shared/lib/utils";
-import { DialogButtons, Field, FormNotice, PasswordInput, Row, SubDialog, TestResult } from "./SettingsKit";
+import { API, apiJson, jsonInit } from "../shared/lib/utils";
+import { FormNotice, PasswordInput, Row } from "./SettingsKit";
+import { DialogButtons, Field, SubDialog } from "./DialogKit";
+import { TestResult } from "./SettingsPaneKit";
 import { FolderBrowserDialog } from "../explorer/FolderBrowser.jsx";
-import { fmtWhen } from "./SettingsBackups";
+import { fmtWhen } from "./snapshotTimeline.js";
 import { useSettingsRead } from "./settingsReads.js";
 import { offsiteProgressText } from "./offsiteRound.js";
-import { STORE, bucketWhere } from "./backupStores.js";
-import { CloudIcon, DatabaseIcon, RefreshIcon } from "../shared/ui/Icons";
+import { STORE, bucketWhere, holdingsText, storeText } from "./backupStores.js";
+import { ArchiveIcon, CloudIcon, RefreshIcon } from "../shared/ui/Icons";
 import { MorphText } from "../shared/ui/MotionWidgets";
 import { t, tn } from "../shared/i18n/i18n.js";
 
 const BUCKET_READ = STORE.bucket.read;
 const ENDPOINT = `${API}${BUCKET_READ}`;
-const json = (method, body) => ({ method, headers: { "Content-Type": "application/json" }, ...(body ? { body: JSON.stringify(body) } : {}) });
+// What a bucket is, before one is set up (its button's title).
+export const BUCKET_IDLE = () => t("AWS S3, Cloudflare R2, MinIO or another S3-compatible store");
 
 // The dialog's copy of the saved settings. The secret starts empty: empty
 // keeps the stored one.
@@ -54,14 +58,14 @@ const prefixPath = (prefix) => prefix.trim().replace(/^\/+|\/+$/g, "");
 // dialog's settings (`fields`, payload's): its prefix left out, which is
 // what the browser chooses.
 function bucketSource({ prefix: _prefix, ...fields }) {
-  return { name: fields.bucket, icon: CloudIcon, list: (path) => apiJson(`${ENDPOINT}/browse`, json("POST", { ...fields, path })) };
+  return { name: fields.bucket, icon: CloudIcon, list: (path) => apiJson(`${ENDPOINT}/browse`, jsonInit("POST", { ...fields, path })) };
 }
 
 // One listing of the bucket: `body` the unsaved fields, null the settings in
-// force (the environment's). Never throws: {ok, message}.
+// force (saved, or the environment's). Never throws: {ok, message}.
 async function tryBucket(body) {
   try {
-    const value = await apiJson(`${ENDPOINT}/test`, json("POST", body));
+    const value = await apiJson(`${ENDPOINT}/test`, jsonInit("POST", body));
     return { ok: !!value.ok, message: value.message || (value.ok ? t("Connected") : t("Could not connect")) };
   } catch (err) { return { ok: false, message: err.message }; }
 }
@@ -103,7 +107,7 @@ function BucketDialog({ settings, onClose, onSaved }) {
     if (busy) return;
     setBusy(true); setError("");
     try {
-      onSaved(await apiJson(ENDPOINT, json("PUT", payload(draft))));
+      onSaved(await apiJson(ENDPOINT, jsonInit("PUT", payload(draft))));
     } catch (err) { setError(err.message); setBusy(false); }
   }
   async function runTest() {
@@ -115,7 +119,7 @@ function BucketDialog({ settings, onClose, onSaved }) {
     <SubDialog title={first ? t("Set up a bucket") : t("Edit the bucket")} onClose={onClose} draft={draft}>
       {/* noValidate: the server says what is wrong with an endpoint, in its words. */}
       <form className="settingsForm" noValidate onSubmit={save}>
-        <Field label={t("Bucket")} hint={t("AWS S3, Cloudflare R2, MinIO or another S3-compatible store")}>
+        <Field label={t("Bucket")} hint={BUCKET_IDLE()}>
           <input className="aiKeyInput" placeholder="gamma-backups" {...text("bucket", t("Bucket"))} />
         </Field>
         <Field label={t("Endpoint")} hint={t("Empty for AWS S3")}>
@@ -163,32 +167,40 @@ function BucketDialog({ settings, onClose, onSaved }) {
 
 // The settings and the rounds' status are the Backups pane's read
 // (settingsReads.js). While an environment's round runs it is read again
-// every few seconds, else twice a minute.
-export function BucketRow({ setStatus }) {
+// every few seconds, else twice a minute. The row shows once the bucket is
+// set up (`shown`); `asked` opens the editor from the row that adds
+// destinations (then `onAsked`); `held` is what the bucket holds (its
+// listing read), `onReload` reads it again.
+export function BucketRow({ shown, asked, onAsked, held, onReload, setStatus }) {
   const [running, setRunning] = React.useState(false);
   const offsite = useSettingsRead(BUCKET_READ, { poll: running ? 3000 : 30000 });
   const saved = offsite.data; // GET's {settings, from_env, status}
   const round = saved?.status || null;
   if (!!round?.running !== running) setRunning(!!round?.running);
   const [editing, setEditing] = React.useState(false);
-  const [test, setTest] = React.useState(null);   // the environment's Test
+  const [test, setTest] = React.useState(null);   // the row's Test, of the settings in force
   const [ownError, setError] = React.useState("");
   const error = ownError || (!saved ? offsite.error : "");
   const [starting, setStarting] = React.useState(false);
   const setRound = (next) => offsite.set((value) => ({ ...value, status: next(value?.status) }));
+  React.useEffect(() => {
+    if (!asked) return;
+    setEditing(true);
+    onAsked();
+  }, [asked]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const settings = saved?.settings;
   const managed = !!saved?.from_env;
   async function copyNow() {
     setStarting(true); setError("");
     try {
-      const value = await apiJson(`${ENDPOINT}/run`, json("POST"));
+      const value = await apiJson(`${ENDPOINT}/run`, jsonInit("POST"));
       if (value.started) { setRound((r) => ({ ...r, running: true })); setStatus?.(t("Copying to the bucket now.")); }
       else setError(value.message || t("No round started."));
     } catch (err) { setError(err.message); }
     finally { setStarting(false); }
   }
-  async function testEnvironment() {
+  async function testSaved() {
     setTest({ busy: true });
     setTest(await tryBucket(null));
   }
@@ -200,37 +212,45 @@ export function BucketRow({ setStatus }) {
       {!saved ? <>{" "}<button type="button" className="uiBtn sm" onClick={() => offsite.reload().catch(() => {})}>{t("Try again")}</button></> : null}
     </FormNotice>
   ) : null;
-  // The summary's hint: where the bucket is and what it is for; for the
-  // environment's, where and the variable that sets it. Its Test answers
-  // beside the button, as the dialog's does.
-  const summaryHint = !saved ? null : managed
+  // The row's hint: where the bucket is (for the environment's, and the
+  // variable that sets it), then what it holds. Its Test answers beside the
+  // button, as the dialog's does.
+  const summaryHint = !saved ? null : [managed
     ? t("{where} · set by {name}", { where: bucketWhere(settings), name: "GAMMA_S3_BUCKET" })
-    : settings.bucket ? bucketWhere(settings) : t("AWS S3, Cloudflare R2, MinIO or another S3-compatible store");
+    : bucketWhere(settings), holdingsText(held)].filter(Boolean).join(" · ");
   return <>
-      {!saved ? errorLine || <Row icon={DatabaseIcon} label={STORE.bucket.title()} hint={t("Loading…")} /> : <>
-        <Row icon={DatabaseIcon} label={STORE.bucket.title()} hint={summaryHint}
+      {!saved ? (shown ? errorLine : null) : shown ? <>
+        <Row icon={ArchiveIcon} label={STORE.bucket.title()} hint={summaryHint}
           title={managed ? t("Set by {name} in the server's environment", { name: "GAMMA_S3_BUCKET" }) : undefined}>
-          {managed ? (
-            <span className="setRowControls">
-              <TestResult test={test} />
-              <button className="uiBtn sm" disabled={!!test?.busy} onClick={testEnvironment}>{t("Test")}</button>
-            </span>
-          ) : <button className="uiBtn sm" onClick={() => { setError(""); setEditing(true); }}><MorphText>{settings.bucket ? t("Edit…") : t("Set up…")}</MorphText></button>}
+          <span className="setRowControls">
+            <TestResult test={test} />
+            <button className="uiBtn sm" disabled={!!test?.busy} onClick={testSaved}>{t("Test")}</button>
+            {managed ? null : <button className="uiBtn sm" onClick={() => { setError(""); setEditing(true); }}>{t("Edit…")}</button>}
+          </span>
         </Row>
-        {managed && (round?.enabled || round?.last_round_at) ? <div className="setSubRows">
-          <Row icon={RefreshIcon} label={t("Off-site rounds")} hint={roundHint(round)}
-            title={t("Set by the server's environment: every database and uploaded file, copied each round.")}>
-            <button className="uiBtn sm" disabled={running || starting || !round.enabled} onClick={copyNow}>
-              <MorphText>{running ? t("Copying…") : t("Copy now")}</MorphText>
-            </button>
-          </Row>
+        {held?.error ? (
+          <FormNotice>
+            {storeText.unreadable("bucket", held.error)}{" "}
+            <button type="button" className="uiBtn sm" onClick={onReload}>{t("Try again")}</button>
+          </FormNotice>
+        ) : null}
+        {managed && (round?.enabled || round?.last_round_at) ? <>
+          <div className="setSubRows">
+            <Row icon={RefreshIcon} label={t("Off-site rounds")} hint={roundHint(round)}
+              title={t("Set by the server's environment: every database and uploaded file, copied each round.")}>
+              <button className="uiBtn sm" disabled={running || starting || !round.enabled} onClick={copyNow}>
+                <MorphText>{running ? t("Copying…") : t("Copy now")}</MorphText>
+              </button>
+            </Row>
+          </div>
+          {/* a note of the card's, on its S1 as every note in a card is */}
           {round.error ? <FormNotice>{round.error}</FormNotice> : null}
-        </div> : null}
+        </> : null}
         {errorLine}
-      </>}
+      </> : null}
     {editing ? (
       <BucketDialog settings={settings} onClose={() => setEditing(false)}
-        onSaved={(value) => { offsite.set(value); setEditing(false); setStatus?.(t("Bucket saved.")); }} />
+        onSaved={(value) => { offsite.set(value); setEditing(false); setTest(null); setStatus?.(t("Bucket saved.")); }} />
     ) : null}
   </>;
 }

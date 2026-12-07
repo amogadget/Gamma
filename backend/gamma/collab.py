@@ -12,8 +12,9 @@ cursor; ``publish`` sends a message to every peer and is safe to call from
 the event loop AND from threadpool code (the sync AI chat endpoint runs the
 agent's tools there): sends are always scheduled on the loop the sockets
 live on. ``publish_account`` sends to one account's sockets in every room
-(the Inbox's content-free nudge), ``publish_file`` to the tabs that may
-show a stored file (its recognized text changed).
+(the Inbox's content-free nudge), ``publish_page`` to the tabs that may
+draw a page (its suggestions moved on) and ``publish_file`` to those that
+may show a stored file (its recognized text changed).
 
 Presence is never persisted. Document changes never travel over the socket
 towards the server — writes are ``POST /api/pages/{id}/ops`` (gamma/ops.py),
@@ -61,6 +62,12 @@ class Peer:
         return {"client": self.client, "user": self.user, "name": self.name, "can_edit": self.can_edit,
                 "block": self.block, "anchor": self.anchor, "head": self.head}
 
+    @property
+    def reviews(self) -> bool:
+        """Whether the tab may see a page's suggestions (gamma/agent_changes.py):
+        a member's who edits, never through a share link."""
+        return not self.token and self.can_edit and bool(self.account)
+
 
 @dataclass
 class Room:
@@ -70,12 +77,15 @@ class Room:
     def presence(self) -> list[dict]:
         return [p.public() for p in self.peers.values()]
 
-    async def broadcast(self, text: str, exclude: str = "") -> None:
+    async def broadcast(self, text: str, exclude: str = "", reviewed: str = "") -> None:
+        """Send ``text`` to every peer but ``exclude``'s, and ``reviewed``,
+        when given, instead to the peers that see suggestions
+        (``Peer.reviews``)."""
         targets = await live_sessions([(self, p) for p in list(self.peers.values()) if p.client != exclude])
         if not targets:
             return
-        results = await asyncio.gather(*(p.ws.send_text(text) for _, p in targets),
-                                       return_exceptions=True)
+        results = await asyncio.gather(*(p.ws.send_text(reviewed if reviewed and p.reviews else text)
+                                         for _, p in targets), return_exceptions=True)
         for (_, peer), res in zip(targets, results):
             # A dead socket leaves now, not when its handler notices, to keep
             # it out of the next send. Its handler's teardown then finds
@@ -155,13 +165,15 @@ def _schedule(coro) -> None:
         asyncio.run_coroutine_threadsafe(coro, _loop)
 
 
-def publish(ws: str, page_id: str, message: dict, exclude: str = "") -> None:
-    """Send ``message`` to everyone in the page's room (no room → no-op)."""
+def publish(ws: str, page_id: str, message: dict, exclude: str = "", *, reviewed: dict | None = None) -> None:
+    """Send ``message`` to everyone in the page's room (no room → no-op);
+    ``reviewed``, when given, instead to the peers that see suggestions
+    (``Peer.reviews``)."""
     room = _rooms.get((ws, page_id))
     if not room or not room.peers:
         return
     try:
-        _schedule(room.broadcast(json.dumps(message), exclude))
+        _schedule(room.broadcast(json.dumps(message), exclude, json.dumps(reviewed) if reviewed is not None else ""))
     except Exception as e:  # never let a fan-out failure break the write
         log.warning(f"[collab] publish failed: {e}")
 
@@ -185,26 +197,37 @@ def publish_account(user_id: str, message: dict) -> None:
         log.warning(f"[collab] account nudge failed: {e}")
 
 
-def publish_file(ws: str, page_ids, message: dict) -> None:
-    """Send ``message`` about a stored file of workspace ``ws`` to the tabs
-    that may show it: everyone in the rooms of ``page_ids`` (the pages
-    showing the file, highlight_relocate ``pages_showing``), share visitors
+def publish_page(ws: str, page_ids, message: dict, *, accounts=()) -> None:
+    """Send ``message`` about pages of workspace ``ws`` to the tabs that may
+    draw them: everyone in the rooms of ``page_ids``, share visitors
     included, and the members' peers in the workspace's other rooms (a
-    member's tab shows the file in a split pane or a dock, with one socket,
-    its focused page's). A share visitor of another page hears nothing: a
-    socket learns nothing of a page its share does not reach. Content-free
-    (the recognized text's ``{t: "ocr", doc_id, stamp}``): a tab reads what
-    changed over HTTP by the file's own rule. Sent as ``publish_account``
-    sends; safe from anywhere, a no-op without targets."""
-    pages = set(page_ids)
-    targets = [(room, peer) for key, room in list(_rooms.items()) if key[0] == ws
-               for peer in list(room.peers.values()) if key[1] in pages or not peer.token]
+    member's tab draws a page in a split pane or a dock, with one socket,
+    its focused page's); and every socket of ``accounts`` in any room, as
+    ``publish_account`` reaches it; each peer once. A share visitor of
+    another page hears nothing: a socket learns nothing of a page its share
+    does not reach. Content-free (the journal's ``{t: "ai_changes", ws,
+    page_id}``, gamma/agent_changes.py): a tab reads what changed over HTTP
+    by the page's own rule. Sent as ``publish_account`` sends; safe from
+    anywhere, a no-op without targets."""
+    pages, wanted = set(page_ids), {a for a in accounts if a}
+    targets = [(room, peer) for key, room in list(_rooms.items()) for peer in list(room.peers.values())
+               if (key[0] == ws and (key[1] in pages or not peer.token)) or peer.account in wanted]
     if not targets:
         return
     try:
         _schedule(_send_each(targets, json.dumps(message)))
     except Exception as e:  # never let a nudge break the work that sent it
-        log.warning(f"[collab] file nudge failed: {e}")
+        log.warning(f"[collab] page nudge failed: {e}")
+
+
+def publish_file(ws: str, page_ids, message: dict) -> None:
+    """Send ``message`` about a stored file of workspace ``ws`` to the tabs
+    that may show it (``publish_page``'s): the rooms of ``page_ids``, the
+    pages showing the file (blocks_store ``pages_showing``), and the
+    members' tabs of the workspace. Content-free (the recognized text's
+    ``{t: "ocr", doc_id, stamp}``): a tab reads what changed over HTTP by
+    the file's own rule."""
+    publish_page(ws, page_ids, message)
 
 
 async def _send_each(targets: list, text: str) -> None:
@@ -273,7 +296,9 @@ def publish_ops(ws: str, result: dict) -> None:
     """Fan out an applied batch (the dict ``ops.apply_ops`` returns). A
     ``cursor`` on the result (the writer's caret after the batch) rides
     along and becomes the writer's stored presence, so a later joiner's
-    ``hello`` shows it too."""
+    ``hello`` shows it too. The suggestions the batch made, changed or
+    settled (``changes``, gamma/change_tracking.py) ride along to the peers
+    that see suggestions (``Peer.reviews``) alone."""
     msg = {
         "t": "ops", "seq": result["seq"], "at": result["at"],
         "actor": result["actor"], "client": result["client"], "ops": result["ops"],
@@ -287,7 +312,8 @@ def publish_ops(ws: str, result: dict) -> None:
             peer.block = str(cursor.get("block") or "")[:64]
             peer.anchor = int(cursor.get("anchor", -1))
             peer.head = int(cursor.get("head", -1))
-    publish(ws, result["page_id"], msg)
+    changes = result.get("changes")
+    publish(ws, result["page_id"], msg, reviewed={**msg, "changes": changes} if changes else None)
 
 
 def publish_reload(ws: str, page_id: str, seq: int | None = None) -> None:

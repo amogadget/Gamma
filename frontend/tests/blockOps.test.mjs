@@ -5,8 +5,9 @@ import { test } from "node:test";
 import { generateKeyBetween, generateNKeysBetween } from "fractional-indexing";
 import { PLACED, applyOps, diffTrees, displacedRow, propsPatch, pushOp, seedPositions, withMerges } from "../src/shared/model/blockOps.js";
 import { POSITION_KEY, TEXT_QUOTE_MAX, acceptedPosition, anchorOf, blockPage, blockPosition, blocksToHighlights, closestPlacement,
-  freshCopy, isHighlightBlock, isPlaceBlock, isRegionBlock, isTextRangeBlock, linesLabel, pdfAnchorOf, placeKeyOf, positionKeyOf,
+  isHighlightBlock, isPlaceBlock, isRegionBlock, isTextRangeBlock, linesLabel, pdfAnchorOf, placeKeyOf, positionKeyOf,
   rangePending, roughMatchPercent, textSpan } from "../src/shared/model/blockModel.js";
+import { SAME_PLACE, copyFor } from "../src/shared/model/blockCopy.js";
 import { mergePicture } from "../src/markup/picture.js";
 import { mergeTextBox } from "../src/markup/textBox.js";
 
@@ -308,7 +309,7 @@ test("a region of a picture: a block placed by image_position that no other kind
   assert.equal(anchorOf(N("h", "", [], { pdf_position: pos }), "image_position"), null);
   assert.deepEqual(anchorOf(N("h", "", [], { pdf_position: pos })), pdfAnchorOf(N("h", "", [], { pdf_position: pos })));
   // Duplicate leaves the region with the original, as it does the PDF place
-  const copy = freshCopy({ ...r, children: [] });
+  const copy = copyFor({ ...r, children: [] }, SAME_PLACE);
   assert.deepEqual(copy.properties, { color: "#ffe066aa" });
   assert.notEqual(copy.id, "r");
 });
@@ -362,8 +363,8 @@ test("a range of a text file: a block placed by text_position that no other kind
   assert.equal(anchorOf(t, "image_position"), null);
   assert.equal(anchorOf(N("h", "", [], { pdf_position: pos }), "text_position"), null);
   // Duplicate leaves the range with the original, and the agent that made it: the copy is the person's
-  const copy = freshCopy({ ...t, properties: { ...t.properties, agent: { id: "gamma", name: "Gamma AI", for: "tim" } },
-    children: [] });
+  const copy = copyFor({ ...t, properties: { ...t.properties, agent: { id: "gamma", name: "Gamma AI", for: "tim" } },
+    children: [] }, SAME_PLACE);
   assert.deepEqual(copy.properties, { quote: "Weight decay is the oldest remedy", color: "#ffe066aa", style: "underline" });
 });
 

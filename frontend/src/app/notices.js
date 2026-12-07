@@ -78,6 +78,27 @@ const ACTIONS = {
 };
 export const noticeAction = (notice) => t(ACTIONS[notice?.id] || T("Open settings"));
 
+// Where that link lands: a section entry point (settings/settingsNavigation.js
+// SECTIONS) for a notice about one section of its pane, else the pane. The
+// notice's `pane` stays what its dot and its markSeen go by.
+const TARGETS = {
+  update: "updates",
+  "log-errors": "server-log",
+  "db-damage": "databases",
+  "publish-conflicts": "publishing",
+  "mirror-conflicts": "synced-workspaces",
+  "zotero-conflicts": "synced-workspaces",
+  "cloud-sync": "cloud",
+  "cloud-sync-choice": "cloud",
+  "cloud-link": "cloud",
+  "cloud-setup": "cloud-setup",
+  "join-requests": "join-requests",
+  reports: "reports",
+  storage: "storage",
+  "backup-failed": "backup-tasks",
+};
+export const noticeTarget = (notice) => TARGETS[notice?.id] || notice?.pane;
+
 const RANK = { info: 0, warn: 1, error: 2 };
 const strongest = (a, b) => ((RANK[b] || 0) > (RANK[a] || 0) ? b : a);
 

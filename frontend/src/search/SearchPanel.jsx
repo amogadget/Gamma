@@ -35,7 +35,7 @@
 // route of a chat's line link).
 
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { API, apiJson } from "../shared/lib/utils";
+import { API, apiJson, jsonInit } from "../shared/lib/utils";
 import {
   BanIcon, BookIcon, CalendarIcon, ChevronDownIcon, ChevronUpIcon, ClockIcon, FileIcon, FolderIcon, HistoryIcon,
   LabelIcon, SearchIcon, TextSearchIcon, UserIcon, XIcon,
@@ -69,8 +69,6 @@ const QUALIFIER_ICONS = {
 const KEY_LIST = "label: folder: is: no: author: venue: year: created: updated: in:"; // i18n-ignore: syntax
 const HINT_EXAMPLE = "-label:read year:>=2020 is:pdf,pinned"; // i18n-ignore: syntax
 const PLACEHOLDER_EXAMPLE = "label: is:pdf…"; // i18n-ignore: syntax
-// A POST of a search page's body (searchPages.searchBody).
-const postJson = (body) => ({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 
 // `text` with the query's matches marked (search/snippets.js markedParts):
 // a result row here, a row of the Ctrl+P palette (library/QuickOpen.jsx).
@@ -94,7 +92,7 @@ export default function SearchPanel({
   focusedBlockId, homeBlocks, tree,
   openBlock, openPageLink,
   pdfSearchRef, scrollToRef, cancelCoarseRestoreRef, setPdfHidden, docNonce,
-  onFindMarks, detailsDefault, wakeTasks, indexed = "", initialQuery = "",
+  onFindMarks, detailsDefault, onDetailsChange, wakeTasks, indexed = "", initialQuery = "",
 }) {
   const [query, setQuery] = useState("");
   const [caret, setCaret] = useState(0); // where the caret is in the box: the dropdown completes the token there
@@ -259,14 +257,14 @@ export default function SearchPanel({
   // label ids, and the page ids the predicates keep), so the server ranks
   // and limits inside it; the run keeps that scope, and its "Show more"
   // pages the same one.
-  const notesPage = (cursor, ask) => apiJson(`${API}/block-search`, postJson(searchBody(q, {
+  const notesPage = (cursor, ask) => apiJson(`${API}/block-search`, jsonInit("POST", searchBody(q, {
     limit: NOTES_PAGE, cursor, scope: ask.scope, pages: ask.pages, kinds: filters.kinds, case: caseSensitive, whole: wholeWord,
   })));
   // Full-text over the documents' text (server-side FTS index; normalized
   // word matching — the Aa/ab toggles only apply to notes and the open
   // PDF, whose matches pdf.js lists: the server leaves its document out).
   // The open file stays in: its hits are listed with the others'.
-  const libPage = (cursor, ask) => apiJson(`${API}/document-search`, postJson(searchBody(q, {
+  const libPage = (cursor, ask) => apiJson(`${API}/document-search`, jsonInit("POST", searchBody(q, {
     limit: DOC_PAGE, cursor, scope: ask.scope, pages: ask.pages, exclude: ask.exclude, formats: filters.formats,
   })));
   // Whether the open page shows a PDF: the listing's document, or the PDF
@@ -297,7 +295,7 @@ export default function SearchPanel({
     }
     const timer = setTimeout(() => {
       setBusy(true);
-      let pdfText = 0; // hits inside PDFs, this one's or the library's, for the guide's search tour
+      let pdfText = 0; // hits inside PDFs, this one's or the library's: the search.results event's `pdf`
       let fileText = 0; // hits inside text files
       // `partial`: the server's scan ran out of time, so the notes found
       // are only some of them (the notes group says so).
@@ -464,16 +462,21 @@ export default function SearchPanel({
   const listed = titleMatches.length + titlesExtra.length + notesHere.length + notesElsewhere.length
     + linkHits.length + filterMatches.length + libElsewhere.length + fileHits.length;
 
-  // One switch for the whole detail area (all the result lists). Its default
-  // comes from Settings → Search via the detailsDefault prop (App owns the
-  // per-place preference: home expanded unless turned off, paper view
-  // compact unless turned on). Compact, the bar keeps the open PDF's match
-  // count and one line counting the rest, which expands the details.
-  // Re-applied each time the panel opens; the toggle button then only affects
-  // the current panel session.
+  // One switch for the whole detail area (all the result lists). Each open
+  // starts from `detailsDefault` (App's: the home page always expanded, a
+  // page as the account's searchDetailsPaper says, compact at first).
+  // Compact, the bar keeps the open PDF's match count and one line counting
+  // the rest, which expands the details for this search alone. The toggle
+  // button is the choice itself: onDetailsChange(on) (App's, on a page)
+  // stores it, so the next search opens the way this one was left.
   const [showDetails, setShowDetails] = useState(detailsDefault);
   // (Before paint: the popover never shows last session's state first.)
   useLayoutEffect(() => { if (open) setShowDetails(detailsDefault); }, [open]);
+  const toggleDetails = () => {
+    const next = !showDetails;
+    setShowDetails(next);
+    onDetailsChange?.(next);
+  };
 
   // Result rows: the page's kind glyph and title (a sub-page's as "Parent ›
   // Child", the pages above it muted; a work folder's file's after its
@@ -591,9 +594,9 @@ export default function SearchPanel({
           <div className="searchRow">
             <button
               className={`searchToggle ${showDetails ? "on" : ""}`}
-              onClick={() => setShowDetails((v) => !v)}
+              onClick={toggleDetails} aria-expanded={showDetails}
               title={showDetails
-                ? t("Collapse result details (compact find — the default is in Settings → Search)") : t("Expand result details: titles, notes, and other pages")}
+                ? t("Collapse result details: the compact find bar") : t("Expand result details: titles, notes, and other pages")}
               aria-label={t("Toggle result details")}
             >
               <Chevron open={showDetails} dir="right" size={14} />

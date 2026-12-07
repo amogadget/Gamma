@@ -1,0 +1,182 @@
+<svg viewBox="0 0 320 200" xmlns="http://www.w3.org/2000/svg" focusable="false" data-len="9.6" data-beats="1.3 2.3 3.35 5.8 7.25" aria-label="Codex, picked in the chat, edits a file of your synced folder on this computer">
+  <!-- An agent on this computer in the chat (docs/dev/local_agents.md "The
+       chat's computer side"; the desktop app only). On the left the Chat
+       window (ChatDock's DockWindow "Chat"); its header leads its buttons
+       with the agent picker (chat/AgentPicker.jsx), Gamma AI's sparkles at
+       first. On the right the synced folder's directory on this computer,
+       named as the strip names it, with its drive glyph: main.tex open,
+       refs.bib, main.pdf, and main.tex's lines under them.
+       The picker is pressed; its menu (heading Agent, Gamma AI ticked, Codex,
+       Claude Code, a rule, Manage agents...) opens under it; Codex is
+       pressed and the picker shows the bot and Codex (chat/agentIcons.js).
+       The strip (chat/computer/ComputerStrip.jsx stripLine: Codex on this
+       computer, then the synced folder's name) grows under the header, and a
+       link with the agent's badge joins it to the directory: the agent works
+       in the folder's directory, on this computer. A request is typed into
+       the composer and sent: the bubble posts, and the turn's steps pill
+       (chat/StepsPill.jsx, ChatTranscript.jsx AgentSteps) comes, one element
+       for the whole turn: a spinner, "Codex is working: Editing main.tex"
+       (computerChat.js turnLabel, stepNow) and its chevron. A packet runs to
+       the directory, the file's row blinks and one line of it is rewritten
+       and stays lit. The reply's words land; the turn ends, so the pill's
+       spinner turns to a check and its words to the summary ("1 step ·
+       edited 1 file", agentSteps.js stepsSummary), its step chips folded
+       away; under the reply the card of what it changed (AgentChanges.jsx
+       FileChanges: its accent edge, "Changed in the synced folder · 1", a
+       pencil and main.tex). The pointer rests in the gap between the windows.
+       Beats: 1.3 the picker pressed, 2.3 Codex pressed, 3.35 the composer clicked, 5.8 the
+       packet leaves, 7.25 the reply. The accent is your request and what it
+       does: the bubble, the send button, the link, the packet, the line it
+       rewrote, the edge of the card of what it changed. -->
+
+  <!-- the Chat window -->
+  <rect class="m-card" x="12" y="12" width="144" height="176" rx="6" />
+  <path class="m-glyph" d="M19 17h.01M22 17h.01M19 20h.01M22 20h.01M19 23h.01M22 23h.01" />
+  <text class="m-label" x="28" y="26">Chat</text>
+  <path class="m-glyph" d="M142 19l5 5M147 19l-5 5" />
+  <path class="m-glyph" d="M126 21l3 3 3-3" />
+  <g class="m-leave" style="--m-at: 2.45">
+    <path class="m-glyph" d="M80 17l1.4 3.6 3.6 1.4-3.6 1.4-1.4 3.6-1.4-3.6-3.6-1.4 3.6-1.4Z" />
+    <rect class="m-line-dim" x="88" y="20" width="30" height="4" rx="2" />
+  </g>
+  <g class="m-light" style="--m-at: 2.45">
+    <path class="m-glyph" d="M79.2 19.8V17.4H76.8M75.6 19.8h7.2a1.2 1.2 0 0 1 1.2 1.2v4.8a1.2 1.2 0 0 1-1.2 1.2h-7.2a1.2 1.2 0 0 1-1.2-1.2v-4.8a1.2 1.2 0 0 1 1.2-1.2ZM73.2 23.4h1.2M84 23.4h1.2M81 22.8v1.2M77.4 22.8v1.2" />
+    <text class="m-label" x="90" y="26">Codex</text>
+  </g>
+  <path class="m-rule" d="M12 32H156" />
+
+  <!-- the strip: the agent and where it works, the synced folder -->
+  <rect class="m-well m-grow-y" style="--m-at: 2.6" x="16" y="35" width="136" height="16" rx="3" />
+  <g class="m-appear" style="--m-at: 2.8">
+    <rect class="m-line-dim" x="22" y="41" width="56" height="4" rx="2" />
+    <text class="m-code" x="84" y="47">Thesis</text>
+  </g>
+
+  <!-- the conversation: the request, the turn's steps pill (one element
+       from the turn's start to its end), the reply, the files it changed -->
+  <g class="m-pop" style="--m-at: 4.95">
+    <rect class="m-chip-on" x="56" y="56" width="92" height="16" rx="8" />
+    <rect class="m-line" x="64" y="62" width="64" height="4" rx="2" />
+  </g>
+  <g class="m-appear" style="--m-at: 5.3">
+    <rect class="m-chip" x="16" y="78" width="128" height="16" rx="8" />
+    <path class="m-glyph" d="M131 84.5l3 3 3-3" />
+  </g>
+  <g class="m-leave" style="--m-at: 7.4">
+    <g class="m-appear" style="--m-at: 5.3">
+      <path class="m-glyph-on" d="M22 86a4 4 0 1 1 4 4" />
+      <rect class="m-line-dim" x="36" y="84" width="32" height="4" rx="2" />
+      <text class="m-code" x="72" y="90">main.tex</text>
+    </g>
+  </g>
+  <g class="m-light" style="--m-at: 7.4">
+    <path class="m-glyph" d="M22.4 86.4l2.4 2.4 4.8-4.8" />
+    <rect class="m-line-dim" x="36" y="84" width="80" height="4" rx="2" />
+  </g>
+  <g class="m-appear" style="--m-at: 7.25">
+    <rect class="m-line-dim" x="18" y="100" width="120" height="4" rx="2" />
+    <rect class="m-line-dim" x="18" y="108" width="92" height="4" rx="2" />
+  </g>
+  <g class="m-pulse" style="--m-at: 8.05">
+    <g class="m-appear" style="--m-at: 7.6">
+      <path class="m-link" d="M19 117V139" />
+      <rect class="m-line-dim" x="26" y="118" width="72" height="4" rx="2" />
+      <path class="m-glyph" d="M26 136l1-3.4 6-6 2.4 2.4-6 6Z" />
+      <text class="m-code" x="40" y="136">main.tex</text>
+    </g>
+  </g>
+
+  <!-- the composer: the + button, the field, the send button -->
+  <path class="m-rule" d="M12 144H156" />
+  <circle class="m-chip" cx="28" cy="166" r="8" />
+  <path class="m-glyph" d="M24.5 166h7M28 162.5v7" />
+  <rect class="m-well" x="40" y="156" width="84" height="20" rx="6" />
+  <rect class="m-line-dim m-leave" style="--m-at: 3.4" x="48" y="164" width="32" height="4" rx="2" />
+  <rect class="m-line-dim m-light" style="--m-at: 5" x="48" y="164" width="32" height="4" rx="2" />
+  <g class="m-leave" style="--m-at: 4.9">
+    <rect class="m-line m-type" style="--m-at: 3.5; --m-dur: 0.6" x="48" y="164" width="56" height="4" rx="2" />
+  </g>
+  <circle class="m-chip-on" cx="140" cy="166" r="8" />
+  <path class="m-glyph-on" d="M140 170v-8M136.5 165.5l3.5-3.5 3.5 3.5" />
+
+  <!-- this computer: the synced folder's directory -->
+  <rect class="m-card" x="204" y="12" width="104" height="176" rx="6" />
+  <path class="m-glyph" d="M212 21h12M214.6 16h6.8a1 1 0 0 1 .9.55L224 20v4a1 1 0 0 1-1 1H213a1 1 0 0 1-1-1v-4l1.7-3.45a1 1 0 0 1 .9-.55ZM215 23h.01M217.5 23h.01" />
+  <text class="m-code" x="230" y="26">Thesis</text>
+  <path class="m-rule" d="M204 32H308" />
+  <rect class="m-well" x="208" y="36" width="96" height="16" rx="3" />
+  <rect class="m-chip-on m-blink" style="--m-at: 6.25" x="208" y="36" width="96" height="16" rx="3" />
+  <path class="m-glyph" d="M213 39h5l3 3v7h-8Z" />
+  <text class="m-code" x="226" y="48">main.tex</text>
+  <path class="m-glyph" d="M213 57h5l3 3v7h-8Z" />
+  <text class="m-code" x="226" y="66">refs.bib</text>
+  <path class="m-glyph" d="M213 75h5l3 3v7h-8Z" />
+  <text class="m-code" x="226" y="84">main.pdf</text>
+  <path class="m-rule" d="M204 92H308" />
+  <text class="m-code" x="212" y="108">\section</text>
+  <rect class="m-line-dim" x="212" y="116" width="84" height="4" rx="2" />
+  <rect class="m-line-dim" x="212" y="124" width="72" height="4" rx="2" />
+  <rect class="m-chip-on m-light" style="--m-at: 6.4" x="208" y="128" width="96" height="12" rx="3" />
+  <rect class="m-line-dim m-leave" style="--m-at: 6.45" x="212" y="132" width="80" height="4" rx="2" />
+  <rect class="m-line-dim m-type" style="--m-at: 6.5; --m-dur: 0.6" x="212" y="132" width="64" height="4" rx="2" />
+  <rect class="m-line-dim" x="212" y="144" width="88" height="4" rx="2" />
+  <rect class="m-line-dim" x="212" y="152" width="56" height="4" rx="2" />
+  <rect class="m-line-dim" x="212" y="164" width="80" height="4" rx="2" />
+  <rect class="m-line-dim" x="212" y="172" width="60" height="4" rx="2" />
+
+  <!-- the link: the conversation works in that directory, the agent's badge on it -->
+  <g transform="translate(180 43)">
+    <g class="m-pop" style="--m-at: 3">
+      <circle class="m-card" cx="0" cy="0" r="9" />
+      <path class="m-glyph" d="M0 -2.8V-5.2H-2.4M-3.6 -2.8h7.2a1.2 1.2 0 0 1 1.2 1.2v4.8a1.2 1.2 0 0 1-1.2 1.2h-7.2a1.2 1.2 0 0 1-1.2-1.2v-4.8a1.2 1.2 0 0 1 1.2-1.2ZM-6 0.8h1.2M4.8 0.8h1.2M1.8 0.2v1.2M-1.8 0.2v1.2" />
+    </g>
+  </g>
+  <path class="m-link m-draw m-quick" pathLength="1" style="--m-at: 3.1" d="M157 43H171M189 43H203" />
+  <g class="m-blink" style="--m-at: 5.8">
+    <g class="m-move" style="--m-at: 5.9; --m-dx: -36; --m-dy: 0">
+      <circle class="m-chip-on" cx="198" cy="43" r="4.5" />
+    </g>
+  </g>
+
+  <!-- the picker's menu: Agent, Gamma AI (ticked), Codex, Claude Code, Manage agents... -->
+  <g class="m-leave" style="--m-at: 2.4">
+    <g transform="translate(60 34)">
+      <g class="m-pop" style="--m-at: 1.4">
+        <rect class="m-shadow" x="0" y="3" width="92" height="104" rx="6" />
+        <rect class="m-card" x="0" y="0" width="92" height="104" rx="6" />
+        <rect class="m-line-dim" x="10" y="8" width="28" height="4" rx="2" />
+        <path class="m-glyph" d="M14 20l1.4 3.6 3.6 1.4-3.6 1.4-1.4 3.6-1.4-3.6-3.6-1.4 3.6-1.4Z" />
+        <rect class="m-line-dim" x="24" y="23" width="40" height="4" rx="2" />
+        <path class="m-glyph" d="M72 25l2.4 2.4 4.8-4.8" />
+        <rect class="m-well m-light" style="--m-at: 1.95" x="4" y="34" width="84" height="18" rx="4" />
+        <path class="m-glyph" d="M14.2 40.8V38.4H11.8M10.6 40.8h7.2a1.2 1.2 0 0 1 1.2 1.2v4.8a1.2 1.2 0 0 1-1.2 1.2h-7.2a1.2 1.2 0 0 1-1.2-1.2v-4.8a1.2 1.2 0 0 1 1.2-1.2ZM8.2 44.4h1.2M19 44.4h1.2M16 43.8v1.2M12.4 43.8v1.2" />
+        <text class="m-label" x="24" y="47">Codex</text>
+        <path class="m-glyph" d="M14.2 58.8V56.4H11.8M10.6 58.8h7.2a1.2 1.2 0 0 1 1.2 1.2v4.8a1.2 1.2 0 0 1-1.2 1.2h-7.2a1.2 1.2 0 0 1-1.2-1.2v-4.8a1.2 1.2 0 0 1 1.2-1.2ZM8.2 62.4h1.2M19 62.4h1.2M16 61.8v1.2M12.4 61.8v1.2" />
+        <rect class="m-line-dim" x="24" y="59" width="52" height="4" rx="2" />
+        <path class="m-rule" d="M6 76H86" />
+        <circle class="m-glyph" cx="14" cy="89" r="1.8" />
+        <circle class="m-glyph" cx="14" cy="89" r="4.6" />
+        <rect class="m-line-dim" x="24" y="87" width="56" height="4" rx="2" />
+      </g>
+    </g>
+  </g>
+
+  <!-- the hand: the picker, Codex, the field, Send, aside into the gap -->
+  <circle class="m-ripple m-press" style="--m-at: 1.3" cx="132" cy="24" r="7" />
+  <circle class="m-ripple m-press" style="--m-at: 2.3" cx="136" cy="78" r="7" />
+  <circle class="m-ripple m-press" style="--m-at: 3.35" cx="108" cy="170" r="7" />
+  <circle class="m-ripple m-press" style="--m-at: 4.8" cx="143" cy="169" r="7" />
+  <g class="m-move" style="--m-at: 6.8; --m-dx: -35; --m-dy: 19">
+    <g class="m-move" style="--m-at: 4.2; --m-dx: -35; --m-dy: 1">
+      <g class="m-move" style="--m-at: 2.55; --m-dx: 28; --m-dy: -92">
+        <g class="m-move" style="--m-at: 1.6; --m-dx: -4; --m-dy: -54">
+          <g class="m-move" style="--m-at: 0.25; --m-dx: -12; --m-dy: 190">
+            <g transform="translate(176.4 148.4) scale(0.8)">
+              <path class="m-pointer" d="M2 2 L2 20 L7 15.5 L10.5 23 L14 21.5 L10.5 14 L17 14 Z" />
+            </g>
+          </g>
+        </g>
+      </g>
+    </g>
+  </g>
+</svg>

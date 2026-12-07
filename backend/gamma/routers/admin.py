@@ -37,7 +37,7 @@ from .. import (ai_settings, backups, cloud_account, cloud_auth, email_invites, 
 from ..backup_store import StoreConfigError, StoreError
 from ..auth import require_admin
 from .ai import (AIProviderRequest, SignInComplete, SignInStart, SignInStatus, begin_signin, new_signin_entry,
-                 reconnect_signin_entry, redeem_signin, seeded_signin_models, signin_status)
+                 reconnect_signin_entry, redeem_signin, seeded_signin_models, signin_fields, signin_status)
 from .zotero import CALLBACK_PATH as ZOTERO_CALLBACK_PATH, oauth_base as zotero_oauth_base
 from ..db import account_name, account_names, connect_users_db
 from ..logbuf import tail as _log_tail
@@ -107,7 +107,7 @@ def _check_password(password: str) -> str:
 
 @router.get("/server-info")
 def server_info(request: Request, refresh: bool = False):
-    """The Settings → Server dashboard: build, uptime, log counts by level,
+    """The Settings → Server pane's Overview: build, uptime, log counts by level,
     the latest GitHub release, for a ``-dev`` build its branch's newest
     build, and whether either is newer (``update``, ``update_available``:
     True/False, or None for an unversioned build). ``refresh=1`` bypasses
@@ -118,9 +118,11 @@ def server_info(request: Request, refresh: bool = False):
 
 @router.get("/logs")
 async def get_logs(request: Request, after: int = 0):
-    """Scrubbed in-memory server log (see gamma.logbuf) for the Settings →
-    Diagnostics panel. `after` is the last seq the client has seen, so the UI
-    polls incrementally. Admin-only: log lines reveal other users' activity."""
+    """Scrubbed in-memory server log (see gamma.logbuf) for Settings →
+    Server › Log: the latest lines, after the latest warnings and errors
+    from before them. `after` is the last seq the client has seen, so the
+    UI polls incrementally. Admin-only: log lines reveal other users'
+    activity."""
     require_admin(request)
     return {"entries": _log_tail(after)}
 
@@ -241,7 +243,7 @@ def _text_recognition_on(changes: dict) -> None:
 
 def _cloud() -> dict:
     """The cloud sign-in settings, with whether this server still has to be
-    connected (Settings → Users → Sign-in's Connect button)."""
+    connected (Settings → Users › Sign-in's Connect button)."""
     return {**cloud_auth.settings(), "needs_connect": cloud_auth.needs_connect()}
 
 
@@ -338,7 +340,8 @@ def shared_signin_complete(protocol: str, payload: SignInComplete, request: Requ
     ``provider_id``, new tokens on an existing one (reconnect)."""
     require_admin(request)
     me = request.state.user_id
-    oauth = redeem_signin(protocol, ("server", me), payload.state, payload.callback)
+    oauth = redeem_signin(protocol, ("server", me), payload.state, payload.callback,
+                          **signin_fields(protocol, payload))
     if payload.provider_id:
         def reconnect(config):
             entry = _shared_entry(config, payload.provider_id)
@@ -402,7 +405,7 @@ def list_workspaces(request: Request):
 
 
 # --- the bucket (gamma/offsite.py, gamma/snapshot_copies.py) ----------------
-# Settings → Backups → Bucket. The secret key is write-only: a GET says
+# Settings → Backups › Backup destinations › Bucket. The secret key is write-only: a GET says
 # whether one is set, a PUT or a test without it keeps the saved one. While
 # GAMMA_S3_BUCKET is set the environment decides (``from_env``): a PUT is
 # refused with 409, a test checks the environment's bucket, and the
@@ -679,7 +682,7 @@ def test_cloud(store: str, request: Request):
 
 
 # --- this server's Zotero app (gamma/zotero_oauth.py) --------------------------
-# Settings → Server → Zotero sign-in: the app an admin registered at
+# Settings → Server → Online services → Zotero app: the app an admin registered at
 # zotero.org, through which people connect Zotero by signing in there
 # (routers/zotero.py ``server`` mode). The secret never leaves the server.
 
@@ -870,7 +873,7 @@ def delete_backup(name: str, request: Request):
 @router.post("/check-databases")
 def check_databases(request: Request):
     """SQLite's quick_check of users.db and every workspace's pages.db and
-    data.db as they are now (Settings → Server → Databases): ``{ok,
+    data.db as they are now (Settings → Server → Data safety): ``{ok,
     checked_at, files: [{file, workspace, name, result, ok}]}``. A failed
     file raises the admins' ``db-damage`` notice until a later check of it
     passes (gamma/integrity.py)."""

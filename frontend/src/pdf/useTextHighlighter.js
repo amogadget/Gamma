@@ -14,7 +14,7 @@
 // `setStatus(msg, action)`.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  MAX_SHOWN_PRESETS, addPreset, duplicatePreset, effectivePresets, hiddenPresets, movePreset, normalizePresets, placePreset, presetKey,
+  MAX_SHOWN_PRESETS, addPreset, duplicatePreset, effectivePresets, hiddenPresets, movePreset, movePresetTo, normalizePresets, placePreset, presetKey,
   presetKeys, presetName, removePreset, restorePreset, selectionTint, setPresetHidden, shownPresets, swapIntoStrip,
 } from "../shared/model/markStyle.js";
 import { pickerColors } from "../shared/model/palette.js";
@@ -84,7 +84,6 @@ export function useTextHighlighter({ stored, setStored, seedColor, palette, setP
       },
       openMenu: (id, at) => {
         setState((s) => menuOpened(s, id, at));
-        guideEvents.emit("highlighter.menu");
       },
       closeMenu: () => setState(menuClosed),
       edit: (id, patch) => write(L().list.map((p) => (p.id === id ? { ...p, ...patch } : p))),
@@ -122,6 +121,21 @@ export function useTextHighlighter({ stored, setStored, seedColor, palette, setP
       // a place up or down (the strip's menu), or to slot `to` of its group (a drag in Settings)
       move: (id, by) => reorder(id, movePreset(L().list, id, by)),
       place: (id, to) => reorder(id, placePreset(L().list, id, to)),
+      // to slot `to` of the shown ones or the hidden ones (a drag across
+      // Settings' two zones): onto the strip the pill names its key, off it
+      // the pill's Undo puts the list back; refused, the pill says why
+      moveTo: (id, { hidden, to }) => {
+        const before = L().list;
+        const p = before.find((x) => x.id === id);
+        if (!p) return null;
+        if (!!p.hidden === !!hidden) return reorder(id, placePreset(before, id, to));
+        const next = movePresetTo(before, id, { hidden: !!hidden, to });
+        if (!next) { say(hidden ? t("One stays on the strip") : t("Up to {n} on the strip", { n: MAX_SHOWN_PRESETS })); return null; }
+        write(next);
+        if (hidden) say(t("{name} hidden.", { name: name(id) }), { label: t("Undo"), run: () => write(before) });
+        else say(t("{name} is now key {n}.", { name: name(id, next), n: presetKey(next, id) }));
+        return next;
+      },
       // back to the seed (none stored); the pill's Undo stores the list as it was
       reset: () => {
         const before = L().stored;
@@ -180,8 +194,8 @@ export function useTextHighlighter({ stored, setStored, seedColor, palette, setP
     return () => window.removeEventListener("keydown", onKey);
   }, [armedId, inkOpen, cmds]);
 
-  // what the guide's highlighters tour waits for: one turned on, whichever
-  // way (a strip button, a key, a command)
+  // the highlighters tip's doneOn: one turned on, whichever way (a strip
+  // button, a key, a command)
   useEffect(() => { if (armedId) guideEvents.emit("highlighter.armed"); }, [armedId]);
 
   const shown = useMemo(() => shownPresets(list), [list]);

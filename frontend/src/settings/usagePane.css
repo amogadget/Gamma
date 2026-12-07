@@ -1,0 +1,210 @@
+/* Settings → AI → Usage (SettingsAiUsage.jsx, UsageChart.jsx), on the
+   layout grid (docs/dev/ui-design.md "Grid and alignment"): AI calls, a
+   plain section with the period and Refresh on its rule over the tiles
+   (the first three the chart's tabs) and the chart; Plans; the By task and
+   By model tables, each its section's card. Lazy, with the Settings chunk. */
+.aiUsageActions { min-width: 0; max-width: 100%; }
+/* The period scrolls sideways (Segmented) on a line too short for it. */
+.aiUsagePeriod { display: inline-flex; min-width: 0; max-width: 100%; }
+/* Before the first call: the Shared tile under the AI calls card, a
+   gutter below it, as tiles stand from each other. */
+.aiUsageAllowance { margin-top: var(--layout-gutter); }
+
+/* The chart: a media block in a card's frame of its own, a gutter under
+   the tiles whose tabs it draws, spanning the pane's column, its content
+   on its own S1 to E1 (the 1 px edge inside the inset). A bar per day or
+   month, stacked by what its calls were billed as, each kind in its own
+   colour (bottom up: pay per token in the theme's accent, subscription,
+   shared, local, unknown), a 2px gap between them. Its axis, dates and
+   legend are counts (11/16), its detail and footer captions (12/16), all
+   in the hint voice; the bar picked says its date in the ink. */
+.usageChart {
+  min-width: 0;
+  flex-shrink: 0;
+  margin-top: var(--layout-gutter);
+  padding: calc(var(--layout-inset) - 1px);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  background: var(--bg-block);
+  color: var(--text-hint);
+  font-size: var(--fs-2xs);
+  line-height: var(--lh-caption);
+  font-variant-numeric: tabular-nums;
+}
+.usageChartLegend { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-6); color: var(--text-hint); font-size: var(--fs-2xs); }
+.usageChart > .usageChartLegend { margin: 0 0 var(--layout-block-pad); }
+.usageChartLegend > span { display: inline-flex; align-items: center; gap: var(--space-3); }
+.usageChartSwatch { display: inline-block; width: 8px; height: 8px; border-radius: 2px; }
+.usageChartPlot {
+  display: grid;
+  grid-template-columns: minmax(calc(28px * var(--ui-font-scale, 1)), max-content) minmax(0, 1fr);
+  grid-template-rows: calc(150px * var(--ui-font-scale, 1)) auto;
+  gap: var(--space-4);
+}
+.usageChartAxis { display: flex; flex-direction: column; justify-content: space-between; text-align: end; }
+.usageChartBars { position: relative; display: flex; gap: var(--space-2); min-width: 0; }
+.usageChartGrid { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: space-between; pointer-events: none; }
+.usageChartGrid i { border-top: 1px solid var(--border-subtle); }
+.usageChartBar { position: relative; flex: 1; min-width: 0; display: flex; align-items: flex-end; justify-content: center; padding: 0; border: 0; background: transparent; cursor: pointer; border-radius: var(--radius-xs); }
+.usageChartFill { display: flex; flex-direction: column-reverse; gap: 2px; width: 100%; max-width: 38px; overflow: hidden; border-radius: var(--radius-xs) var(--radius-xs) 0 0; pointer-events: none; }
+.usageChartBar:not([data-value="0"]) .usageChartFill { min-height: 2px; }
+.usageChartBar[data-value="0"]::after { content: ""; position: absolute; bottom: 0; height: 2px; width: 100%; max-width: 38px; background: var(--border); }
+.usageChartBar:hover, .usageChartBar[aria-pressed="true"] { background: var(--bg-selected); }
+:is(.usageChartSeg, .usageChartSwatch)[data-kind="api"] { --usage-kind: var(--accent); }
+:is(.usageChartSeg, .usageChartSwatch)[data-kind="subscription"] { --usage-kind: var(--callout-tip); }
+:is(.usageChartSeg, .usageChartSwatch)[data-kind="shared"] { --usage-kind: var(--callout-warning); }
+:is(.usageChartSeg, .usageChartSwatch)[data-kind="local"] { --usage-kind: var(--callout-important); }
+:is(.usageChartSeg, .usageChartSwatch)[data-kind="unknown"] { --usage-kind: var(--text-dim); }
+.usageChartSeg { flex: 1 1 0; min-height: 1px; background: color-mix(in oklab, var(--usage-kind) 65%, var(--bg-block)); }
+.usageChartSwatch, .usageChartBar:hover .usageChartSeg, .usageChartBar[aria-pressed="true"] .usageChartSeg { background: var(--usage-kind); }
+.usageChartDates { grid-column: 2; display: flex; justify-content: space-between; gap: var(--space-4); }
+/* The bar picked, spelled out: 16 under the plot, past a hairline, three
+   lines' room so the chart keeps its height from bar to bar. */
+.usageChartDetail {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-height: calc(3 * var(--lh-caption) + 2 * var(--space-2));
+  margin-top: var(--layout-inset);
+  padding-top: var(--layout-block-pad);
+  border-top: 1px solid var(--border-subtle);
+  font-size: var(--fs-xs);
+  color: var(--text-secondary);
+}
+.usageChartDetail strong { color: var(--text-primary); font-weight: 500; }
+.usageChartFooter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--layout-gutter);
+  margin-top: var(--layout-block-pad);
+  font-size: var(--fs-xs);
+}
+@container settings-pane (max-width: 35rem) {
+  .usageChartBars { gap: var(--space-1); }
+}
+
+/* Plans: a subscription a media row of the section's card, as a Models
+   connection card is (modelsPane.css): its logo in the kit's 32 px mark
+   on S1, its name (centred on the mark) and each window's line and meter
+   on S2m, a hairline between two from there. */
+.aiUsagePlan {
+  --set-rule-at: calc(var(--layout-text-media) - 1px);
+  display: grid;
+  grid-template-columns: var(--layout-media) minmax(0, 1fr);
+  column-gap: var(--layout-gutter);
+  align-items: start;
+  min-width: 0;
+}
+.settingsPane .setGroup > .aiUsagePlan:not(.setRow) { position: relative; margin: 0; padding: var(--space-4) var(--set-pad-x); min-height: var(--layout-row); }
+.setGroup > .aiUsagePlan + .aiUsagePlan::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  inset-inline: var(--set-rule-at) 0;
+  height: 1px;
+  background: var(--border-subtle);
+  pointer-events: none;
+}
+.aiUsagePlan > .aiUsagePlanLogo { align-self: start; }
+/* The windows share the body's width in columns wide enough for a window's
+   whole line ("Weekly  90% left · resets Wed 4:48 AM"), so two of them
+   halve a wide card rather than leave its last third empty and cut their
+   words; the name spans them all, so every column stays. */
+.aiUsagePlanBody { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, calc(240px * var(--ui-scale, 1))), 1fr)); gap: var(--space-3) var(--space-6); min-width: 0; }
+.aiUsagePlanName { grid-column: 1 / -1; display: flex; align-items: center; gap: var(--space-3); min-height: var(--layout-media); font-size: var(--fs-md); line-height: var(--lh-label); font-weight: 500; color: var(--text-primary); }
+.aiUsagePlanName .uiTag { margin-inline-start: 0; }
+.aiUsagePlanNote { grid-column: 1 / -1; font-size: var(--fs-xs); line-height: var(--lh-caption); color: var(--text-hint); }
+.aiUsagePlanNote.warn { color: var(--warn-text); }
+.aiUsageWindow { display: block; min-width: 0; }
+.aiUsageWindowHead {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--layout-gutter);
+  min-width: 0;
+  white-space: nowrap;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-caption);
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+.aiUsageWindowHead > :first-child { flex-shrink: 0; }
+.aiUsageWindowHead > :last-child { min-width: 0; overflow: hidden; color: var(--text-hint); text-align: end; text-overflow: ellipsis; }
+.aiUsageWindow .quotaMeter { max-width: none; }
+.aiUsageWindow .quotaBar { margin: var(--space-2) 0 var(--space-1); }
+
+/* By task and By model: a table that runs to its card's edges, its first
+   column on S1 and its last ending on E1, each row a data line (a key and
+   its values: 13/20, the column heads 12/16/600 secondary), a hairline
+   between two from S1 as between rows without an icon; numbers at the
+   end of their columns, the headers sorting it; a task's name is the
+   button that narrows By model, its row lit while it does. Columns that
+   hold figures grow with the interface size. */
+.settingsPane .setGroup > .aiUsageTable { margin: 0; }
+.aiUsageTable { flex-shrink: 0; min-width: 0; font-size: var(--fs-sm); line-height: var(--lh-label); }
+.aiUsageRow {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) calc(48px * var(--ui-font-scale, 1)) repeat(3, calc(56px * var(--ui-font-scale, 1))) calc(92px * var(--ui-font-scale, 1));
+  align-items: center;
+  column-gap: var(--layout-gutter);
+  min-height: var(--layout-row-data);
+  padding: var(--space-2) var(--set-pad-x);
+  font-variant-numeric: tabular-nums;
+}
+.aiUsageRow + .aiUsageRow::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  inset-inline: var(--set-pad-x) 0;
+  height: 1px;
+  background: var(--border-subtle);
+  pointer-events: none;
+}
+/* the card's last row keeps its corners under a lit row's fill */
+.setGroup > .aiUsageTable:last-child > .aiUsageRow:last-child {
+  border-end-start-radius: calc(var(--radius-lg) - 1px);
+  border-end-end-radius: calc(var(--radius-lg) - 1px);
+}
+.aiUsageRow > span:not(:first-child) { text-align: end; color: var(--text-secondary); }
+.aiUsageRow .uiTag { margin-inline-start: 0; }
+.aiUsageRow.on { background: var(--bg-selected); }
+.aiUsageHeader { font-size: var(--fs-xs); line-height: var(--lh-caption); font-weight: 600; color: var(--text-secondary); }
+/* The heads and a task's name are buttons, which the Interface size zooms
+   on their own: their type is the role's token, never the cell's
+   inherited size, which the zoom would scale a second time. */
+.aiUsageSort { display: inline-flex; align-items: center; gap: var(--space-1); max-width: 100%; padding: 0; border: 0; background: none; color: inherit; font-family: inherit; font-size: var(--fs-xs); font-weight: inherit; line-height: var(--lh-caption); cursor: pointer; }
+.aiUsageSort:hover { color: var(--text-primary); }
+/* By model's Total, while a task narrows it. */
+.aiUsageKind { font-weight: 600; }
+.aiUsageKind > span:not(:first-child) { color: var(--text-primary); }
+.aiUsageModel { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-primary); }
+.aiUsageModel em { font-style: normal; color: var(--text-hint); }
+.aiUsageRow.on .aiUsageModel em { color: var(--text-secondary); }
+.aiUsagePick {
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font-family: inherit;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-label);
+  text-align: start;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.aiUsagePick:hover, .aiUsagePick[aria-pressed="true"] { color: var(--accent-text); }
+/* A narrow pane keeps the name, the tokens in and out and the cost, so a
+   model's name has room to be told from the next (gpt-test-a from
+   gpt-test-b); the calls and the cached share are the tiles' to say. */
+@container settings-pane (max-width: 35rem) {
+  .aiUsageRow {
+    grid-template-columns: minmax(0, 1fr) repeat(2, calc(48px * var(--ui-font-scale, 1))) calc(80px * var(--ui-font-scale, 1));
+    column-gap: var(--space-4);
+  }
+  .aiUsageRow > span:is(:nth-child(2), :nth-child(5)) { display: none; }
+}

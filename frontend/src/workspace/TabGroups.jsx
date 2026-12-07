@@ -34,7 +34,7 @@
 import React, { useCallback, useLayoutEffect, useReducer, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Panel, PanelGroup, PanelResizeHandle } from "react-resizable-panels";
-import { OpenTabs } from "../shared/ui/Widgets";
+import { OpenTabs } from "./OpenTabs.jsx";
 import { useTabDrag } from "../shared/ui/tabDrag.js";
 import { activeGroup, groupById } from "./tabLayout.js";
 import "./workspace.css";
@@ -235,8 +235,7 @@ function GroupFrame({ group, framed, live, barSlot, tabs, activeTabId, onActivat
     else onSplit(group.id, z, drag.id);
   };
   return (
-    <div className={`tabGroup${live ? " live" : ""}${framed ? " framed" : ""}`} data-group-id={group.id}
-      data-guide={framed ? (live ? "tabs.live" : "tabs.other") : undefined}>
+    <div className={`tabGroup${live ? " live" : ""}${framed ? " framed" : ""}`} data-group-id={group.id}>
       {framed ? (
         <div className="tabGroupHead" {...strip.headPress?.()}>
           <OpenTabs

@@ -22,9 +22,10 @@ server's own agent), chosen when it starts: a turn in another directory or
 on another computer starts a new conversation (``begin``), as another agent
 does. Its messages are the
 person's (``{id, role: "user", text, selections: [{text, page, box}],
-at, skill?}``, ``skill`` the skill it ran, ``{id, name, args}``, ``args`` what
-followed "/name", which the text holds with any passages it quotes:
-gamma/skills.py) and the agent's (``{id, role: "agent",
+at, skills?}``, ``skills`` the skills it ran, ``[{id, name, args}]``,
+``args`` what followed each one's "/name" mention, which the text keeps;
+one from before several has ``skill``, its mention cut off the text:
+gamma/skills.py of_message) and the agent's (``{id, role: "agent",
 agent, label, turn_id, state, text, steps, asks, changes, changed, built, error, fresh, model, effort, speed,
 at, ended_at, waiting?}``, ``asks`` what its agent asks the person and waits
 for (a turn run on another computer's where that computer relays its asks,
@@ -79,7 +80,7 @@ MAX_STEERS = 20          # messages steered into one turn
 NOT_STEERED = "The agent is not taking messages now: this one goes as the next one."
 ENDED = ("done", "failed", "stopped")
 EARLIER = 6               # earlier messages a turn's prompt takes (runner._ChatTurn._work)
-SKILL_GONE = "The skill /{name} is no longer available, so the agent did not start."   # never the arguments alone
+SKILL_GONE = "The skill /{name} is no longer available, so the agent did not start."   # never the text without it
 
 _COLUMNS = ("id", "bucket", "dir", "user_id", "agent", "title", "messages", "version", "created_at", "updated_at",
             "archived_at", "thread_id", "owner", "computer")
@@ -418,17 +419,16 @@ def title_of(text: str) -> str:
 
 
 def _said(message: dict) -> str:
-    """A message's text as an earlier message is shown: a person's that
-    ran a skill as ``/name args`` (``skills.display``), its instructions
-    never repeated."""
-    text = message.get("text") or ""
-    return skills.display(skills.invocation(message.get("skill")), text) if message.get("role") == "user" else text
+    """A message's text as an earlier message is shown: a person's with
+    the mentions of the skills it ran (``skills.display``), their
+    instructions never repeated."""
+    return skills.display(message) if message.get("role") == "user" else message.get("text") or ""
 
 
 def earlier_of(messages: list[dict], at: int, person: dict) -> list[dict]:
     """The conversation's last ``EARLIER`` messages before the turn's
     (``at``), the person's own aside, as the prompt takes them: ``{role:
-    owner | agent, text}``, a skill's message as ``/name args``; never one
+    owner | agent, text}``, a message's mentions of skills in it; never one
     read from the CLI's session (``from_session``, its own history:
     ``adopt``)."""
     return [{"role": "owner" if m.get("role") == "user" else "agent", "text": _said(m)}
@@ -436,21 +436,25 @@ def earlier_of(messages: list[dict], at: int, person: dict) -> list[dict]:
             and _said(m).strip()][-EARLIER:]
 
 
-def skill_of(user_id: str, person: dict) -> dict | None:
-    """The skill the person's message ran as its turn's prompt takes it,
-    ``{name, instructions}``, the instructions rendered now from
-    ``user_id``'s catalog by the skill's id (gamma/skills.py: its
-    ``$ARGUMENTS`` the message's arguments, which the prompt's message
-    holds besides), ``instructions`` None when the catalog no longer holds
-    it (deleted or turned off since it was sent: the turn fails rather than
-    run without them); None for a message that ran none."""
-    invocation = skills.invocation(person.get("skill"))
-    if invocation is None:
-        return None
-    found = skills.find(skills.catalog(user_id, personal=True), invocation["id"])
-    if found is None:
-        return {"name": skills.safe_name(invocation), "instructions": None}
-    return {"name": found["name"], "instructions": skills.render(found, invocation["args"])}
+def skills_of(user_id: str, person: dict) -> list[dict]:
+    """The skills the person's message ran as its turn's prompt takes them,
+    ``[{name, instructions}]`` in the order of their mentions, the
+    instructions rendered now from ``user_id``'s catalog by each one's id
+    (gamma/skills.py: its ``$ARGUMENTS`` the text after its mention, which
+    the prompt's message holds besides), ``instructions`` None for one the
+    catalog no longer holds (deleted or turned off since it was sent: the
+    turn fails rather than run without them); [] for a message that ran
+    none."""
+    ran = skills.of_message(person)[0]
+    if not ran:
+        return []
+    catalog = skills.catalog(user_id, personal=True)
+    out = []
+    for one in ran:
+        found = skills.find(catalog, one["id"])
+        out.append({"name": skills.safe_name(one), "instructions": None} if found is None else
+                   {"name": found["name"], "instructions": skills.render(found, one["args"])})
+    return out
 
 
 def _turn_of(conversation: dict, message_id: str) -> dict | None:
@@ -467,9 +471,9 @@ def begin(ws: str, *, bucket: str, dir: str, user_id: str, link_id: str, agent: 
           selections: list[dict], message_id: str = "", model: str = "", effort: str = "", speed: str = "",
           remote: bool = False, computer: str = "", computer_id: str = "", thread_id: str = "",
           comment_id: str = "", agent_id: str = "", owner: str = "", resume: str = "",
-          skill: dict | None = None) -> tuple[dict, dict, bool]:
-    """A turn begins: the person's message (with the ``skill`` it ran,
-    ``{id, name, args}``, its text the arguments) and the agent's ``queued`` one
+          skills_run: list[dict] | None = None) -> tuple[dict, dict, bool]:
+    """A turn begins: the person's message (with the skills it ran,
+    ``skills_run``, ``[{id, name, args}]``, its text their mentions) and the agent's ``queued`` one
     (with the ``model``, ``effort`` and ``speed`` the turn asks for, None
     for the agent's default) written in the bucket's active conversation, or with
     ``thread_id`` in the account's conversation of that comment thread
@@ -481,7 +485,7 @@ def begin(ws: str, *, bucket: str, dir: str, user_id: str, link_id: str, agent: 
     ``computer``) here (``computer_chat_runs``, ``queued``, with its
     ``agent``), in one step under the write lock → ``(the conversation, the
     agent's message, whether the turn is new)``. A conversation is started,
-    titled by the message (``/name args`` for a skill's), when the bucket
+    titled by the message (``skills.title``), when the bucket
     (or the thread) has none, or when its own works elsewhere than ``dir`` (``place_of``'s, or a far
     seat's) or with another ``agent`` on another computer, or another
     ``owner``'s (the account whose agent it is, the turn's own but for a
@@ -513,7 +517,7 @@ def begin(ws: str, *, bucket: str, dir: str, user_id: str, link_id: str, agent: 
             conversation = None
         if conversation is None:
             conversation = _insert(conn, bucket=bucket, dir=dir, user_id=user_id, agent=agent,
-                                   title=skills.title(skill, text), now=now, thread_id=thread_id, owner=owner, computer=computer_id)
+                                   title=skills.title({"text": text}), now=now, thread_id=thread_id, owner=owner, computer=computer_id)
             opener = get(conn, resume) if resume and thread_id else None
             session = store.conversation_of(resume) if opener is not None else None
             if (session is not None and busy(opener) is None and opener["user_id"] == user_id
@@ -524,7 +528,7 @@ def begin(ws: str, *, bucket: str, dir: str, user_id: str, link_id: str, agent: 
         turn_id = new_block_id()
         person = {"id": message_id or new_block_id(), "role": "user", "text": text, "selections": selections,
                   "at": now, **({"comment_id": comment_id} if thread_id else {}),
-                  **({"skill": skill} if skill else {})}
+                  **({"skills": skills_run} if skills_run else {})}
         reply = {"id": new_block_id(), "role": "agent", "agent": agent, "label": label, "turn_id": turn_id,
                  "state": "queued", "text": "", "steps": [], "asks": [], "changes": [], "changed": 0, "built": False,
                  "error": "", "fresh": False, "model": model or None, "effort": effort or None,

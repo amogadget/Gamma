@@ -192,6 +192,8 @@ plan adds `stale` (409, no `index`): the page's log moved past the seq the
 plan was made at, so the vault plans again from what the page holds now.
 `locked` (403) is no race: the work-folder rule refuses the op ("The
 work-folder rule" above), and a client drops it alone all the same.
+`untrackable` (403) is none either: a Reviewing person's change too large
+to keep as a suggestion ("Who a batch is from" below), dropped alone too.
 
 Lone UTF-16 surrogates (half an emoji) in any string of a batch are stored
 as U+FFFD (`ops.storable`, also on the block create and update bodies).
@@ -234,7 +236,7 @@ keeps the ids in its state until the answer is read, sending again only
 what the remote does not show yet ([mirror.md](mirror.md) "Rounds cut
 short").
 
-`apply_ops(conn, page_id, ops, actor=, client=, share_scoped=, cursor=, batch_id=)` applies and
+`apply_ops(conn, page_id, ops, actor=, client=, share_scoped=, cursor=, batch_id=, person=)` applies and
 commits; `after_commit(ws, conn, result)` does the derived-data work and
 publishes; `commit_ops(ws, page_id, ops, actor=)` is both on a fresh
 connection; `apply_batches(conn, [(page_id, ops), …], actor=, client=, batch_id=)`
@@ -302,6 +304,57 @@ opens its implicit transaction only before a statement that begins with
 INSERT, UPDATE, DELETE or REPLACE, so a `WITH … DELETE` would commit on the
 spot.
 
+### Who a batch is from
+
+A batch names its writer by `actor` and `client`. A person's own session
+also passes `person`, an `ops.Person(account, tracked)` from
+`auth.person_of(request, client)`: the account, and whether it was
+Reviewing when the request came ([ai.md](ai.md#reviewing-changes)). The
+routes that pass one are `POST /pages/{id}/ops` (`routers/collab.post_ops`),
+the `/blocks` routes (`routers/blocks._ops`: POST, PUT and DELETE, and the
+same-page reorder) and the cross-page reorder. Nothing else does.
+
+- **No person.** An integration token, a share link (`?share=`, its
+  visitor signed in or not), a request with no account, and the clients
+  `sync` and `disk`. No rule keys on `client`: the client `""` is shared by
+  a dozen machine writers. The machines (the mirror, the vault, Zotero, the
+  metadata, OCR, the imports, the clip, the seed, the agents' `ai`, a
+  revert's `revert`) never track and are never refused for Reading.
+- **Reading.** A person's batch on a page they set to Reading is refused
+  before its op loop with 423 `page_reading` (`page_reading.PageReading`;
+  [ai.md](ai.md#reading-a-page)), never a 409 or a `conflict`, so a client
+  neither retries it nor drops one op. `ops._reading_allows` lets through a
+  set of the page root with no text whose keys are all filing
+  (`READING_FILING`), a set of a note whose keys are all `UNTRACKED_PROPS`
+  (a fold, a recording under way), and an empty set. Collaborators are not
+  affected.
+- **Reviewing.** For a tracked person, `ops._Batch` collects a step per op
+  while it holds its before and after, and `change_tracking.track`
+  journals them on the batch's connection before it commits. Every other
+  batch settles the suggestions its writes make moot
+  (`change_tracking.settle`), an Editing person's, a machine's and a
+  revert's included.
+- **Too large.** A step whose suggestion would be too large to keep refuses
+  that op alone: 403 with conflict `untrackable` and its `index`, the rest
+  of the batch applied.
+- **The answer.** When the journal moved, `apply_ops`'s result carries
+  `changes` (`{rows, dropped, closed: {id: kept | undone}}`, rows in
+  `agent_changes.wire_rows`' shape), and `nudge` when a row was made,
+  dropped or closed (a fold is not). `post_ops` answers `changes`.
+  `after_commit` hands the result to `collab.publish_ops`, which puts
+  `changes` on the `ops` message for the peers that see suggestions
+  (`Peer.reviews`) alone, then sends `agent_changes.nudge` when `nudge` is
+  set. Any batch can carry `changes`, a machine's included, since every
+  batch settles.
+- **A move to another page.** `ops.move_across_pages(…, person=)` reads the
+  block's place first, carries the open rows on the subtree to the
+  destination (`change_tracking.carry`), journals a Reviewing person's move
+  there, commits, and nudges both pages. `/blocks/{id}/reorder` checks
+  Reading on both pages (423) and answers an `OpError` through
+  `routers/blocks.op_refusal` (`{detail, conflict}`, so `untrackable` too).
+- **A page deleted for good** (`ops._purge`) deletes its journal rows and
+  its `page_reading` rows.
+
 ## The op log
 
 `page_ops(page_id, seq, actor, client, at, ops, batch_id, cursor)` in each workspace's `pages.db`
@@ -328,9 +381,14 @@ paper-metadata worker's property writes — the one content write opening a
 page can cause, [paper_metadata.md](paper_metadata.md)). `batch_id` is the
 client's name for the batch and `cursor` its caret as stored (JSON); both
 are `''` on a batch without a name, which covers every server-side writer
-(`record_ops`, `log_reload`, `apply_batches` and the rest). A partial
-unique index (`idx_page_ops_batch`, where `batch_id != ''`) allows one row
-per page, client and id. The catch-up below returns neither column: an old
+(`record_ops`, `log_reload`, `apply_batches` and the rest) but one:
+`PUT /blocks/{id}` logs the `batch` its writer names (the handwriting's
+save, [handwriting.md](handwriting.md) "Fences") under client `''`, so
+every such writer shares that client's ids; the save's are
+`ink-<tab>-<n>`, the tab's random id and a count. A partial unique index
+(`idx_page_ops_batch`, where `batch_id != ''`) allows one row per page,
+client and id. A batch whose row the log has pruned since (below) is
+applied again when it is sent again. The catch-up below returns neither column: an old
 batch's caret would place a peer who may have left.
 
 A `set` logs the block's whole text, so typing in one long block writes that
@@ -560,10 +618,12 @@ Messages:
   with the build the tab loaded under, [handwriting.md](handwriting.md)
   "Fences"); `join {peer}`
   / `leave {client}`; `cursor {client, block, anchor, head}`; `ops {seq, at,
-  actor, client, ops, cursor?}` for every applied batch (the sender's own
+  actor, client, ops, cursor?, changes?}` for every applied batch (the sender's own
   included, it filters by client id; `cursor` is the writer's caret in the
   text after the batch, when the POST carried one — the server also stores
-  it as the writer's presence); `reload {seq}` (refetch the tree — a
+  it as the writer's presence; `changes`, the suggestions the batch made,
+  updated, dropped or closed, only to a peer that sees suggestions,
+  `Peer.reviews`: no token, `can_edit` and an account); `reload {seq}` (refetch the tree — a
   change ops cannot express, a restore, the page back from Recently
   deleted); `trashed` (the page went to Recently deleted: keep the unsent
   edits, show it, wait for a `reload`); `ink-live {client, …}`, a peer's
@@ -576,7 +636,14 @@ Messages:
   catching up. `inbox` (no fields): something new is in the account's Inbox;
   sent to every page socket of the recipient's account, whatever room it is
   in (`collab.publish_account`, below), and the tab refetches its Inbox
-  count. `vault` (no fields): a synced vault's round touched the page, so
+  count. `ai_changes {ws, page_id}`: a suggestion on that page was made,
+  dropped, closed, accepted, undone or redone. It goes to the tabs that may
+  draw the page and to its author's (`collab.publish_page`, below), and the
+  tab reads the page's suggestions again if it shows the page. `reading
+  {ws, page_id, on}`: the account set a page to Reading or lifted it, sent
+  to the account's sockets ([ai.md](ai.md#reading-a-page)). `review_mode`
+  (no fields): the account's Editing or Reviewing was written, sent the
+  same way; the tab reads the mode again. `vault` (no fields): a synced vault's round touched the page, so
   the desktop app's page refetches its standing with this computer, as it
   does on every `hello` after a reconnect (`onVault`)
   (`GET /api/folder-links/page/{id}`,
@@ -655,19 +722,40 @@ peer whose send fails, as `Room.broadcast` does. It is safe from any
 thread and a no-op when the account has no socket open. The Inbox uses it
 for its content-free nudge, `{t: "inbox"}` ([comments.md](comments.md)
 "Live delivery"); the tab then asks `/api/inbox` itself, so a socket
-admitted to one page learns nothing about another. A tab with no page open
-(the home library, Settings) has no socket and polls instead.
+admitted to one page learns nothing about another. A page set to Reading
+or lifted sends `{t: "reading", ws, page_id, on}` the same way
+(`page_reading.set_reading`), and a write of the account's review mode
+`{t: "review_mode"}` (`routers/prefs.write_pref`). The session hands them on
+(`onReading(msg)`, `onReviewMode()`; a rejoin's hello calls `onReviewMode`
+too), and the hook fires the window events `gamma:reading {ws, pageId, on}`
+and `gamma:review-mode` ([ai.md](ai.md#reading-a-page)).
 
-**One file's tabs.** `collab.publish_file(ws, page_ids, message)` sends to
-everyone in the rooms of `page_ids` (the pages showing a stored file, the
-owner and its copies: `highlight_relocate.pages_showing`), share visitors
+**One page's tabs.** `collab.publish_page(ws, page_ids, message,
+accounts=())` sends to everyone in the rooms of `page_ids`, share visitors
 included, and to the members' peers (no share token) in the workspace's
-other rooms, since a member's tab may show the file in a split pane or a
-dock while its one socket is its focused page's. A share visitor of
-another page hears nothing. It sends as `publish_account` does, and is a
-no-op without targets. The recognized text uses it for `{t: "ocr"}`
-(`pdf_ocr.announce`, which reads nothing when no room of the workspace is
-open).
+other rooms, since a member's tab may show a page in a split pane or a
+dock while its one socket is its focused page's. It also sends to every
+socket of `accounts` in any room, as `publish_account` reaches it. Each
+peer hears it once. A share visitor of another page hears nothing. It
+sends as `publish_account` does, and is a no-op without targets.
+
+- The journal's nudge (`agent_changes.nudge`) sends `{t: "ai_changes", ws,
+  page_id}` to the page and its author's account when a suggestion on it is
+  made, dropped, closed or decided ([ai.md](ai.md#reviewing-changes)). The
+  session hands the hook the page id alone (`onAiChanges(pageId)`), and the
+  hook fires the window event `gamma:ai-changes` with `{pageId}`. A tab that
+  shows that page (its header's review switch, its PDF, a view of it:
+  `noteReview.watch`) then reads its suggestions again from
+  `/api/ai/changes`.
+- Every hello, the first one and each after a reconnect, fires the same
+  event for the socket's own page, since a nudge sent while the socket was
+  down is never sent again. A tab with no page open (the home library,
+  Settings) has no socket and polls instead.
+- `collab.publish_file(ws, page_ids, message)` is its stored files' caller:
+  the rooms of the pages showing a file (the owner and its copies,
+  `blocks_store.pages_showing`). The recognized text uses it for `{t:
+  "ocr"}` (`ocr_run.announce`, which reads nothing when no room of the
+  workspace is open).
 
 A peer is `{client, user, name, can_edit, block, anchor, head}` —
 `user` the account's username, which the handshake reads with the session;
@@ -709,7 +797,8 @@ poll (`hidden`), and `peers` / `me` as React state. The session owns:
   (`diffTrees`) and the ops queued. The mark sits on the tree value itself
   (a `WeakMap` of tree → `"load"` / `"remote"` / `"fold"`), read once by
   the transition that commits it. `"fold"` (`foldBlocks`, a text box's
-  measured size, an abandoned Comment highlight's removal) is diffed and
+  measured size, an abandoned Comment highlight's removal, a Paste as
+  choice) is diffed and
   sent like any edit but joins the undo
   entry before it. It is never a flag set beside `setBlocks`: such a
   flag outlived a load React skipped (nothing changed) or was set by an
@@ -828,7 +917,20 @@ poll (`hidden`), and `peers` / `me` as React state. The session owns:
     A 423 `workspace_deleting` (the workspace is being deleted,
     [workspaces.md](workspaces.md) "Deleting a workspace") is dropped the
     same way, with the "rejected" notice saying why and nothing on the
-    status line, which App's notice holds as it turns the tab read-only.
+    status line, which App's notice holds as it turns the tab read-only;
+  - a 423 `page_reading` (the account set the page to Reading, from another
+    tab say): the batch is dropped with no retry and the page refetched.
+    The status line and the "rejected" notice say "This page is set to
+    Reading, so that edit was not saved." The fetch wrapper
+    (`shared/lib/utils.js`) fires `gamma:page-reading {pageId}` for any
+    answer with the `X-Gamma-Page-Reading` header, 423 or 403, so the
+    Reading store learns the lock;
+  - a conflict `untrackable` (a Reviewing person's change too large to keep
+    as a suggestion) drops the refused op alone, with the server's words
+    (`conflictKinds.refusalWords`) in the "rejected" notice. A refused
+    insert (a huge paste) drops every insert the batch and the queue make
+    under the page's top-level block that holds it, with what depends on
+    them, in one round (`pasteOf`). Blocks earlier batches committed stay.
   While edits wait, a notice says why in words ("Not saved yet — the server
   can't be reached. Retrying…", never the browser's "Failed to fetch"):
   `onSaveNotice(text, "pending")`, a "save" pill in App that goes when the
@@ -844,6 +946,13 @@ poll (`hidden`), and `peers` / `me` as React state. The session owns:
   draft was edited from, and the server merges it into a drawing someone
   else saved meanwhile. The answer's `properties` names the merged file,
   and the draft takes it ([handwriting.md](handwriting.md) "Client").
+  That `PUT` is logged with no client, so its echo reaches the writer's
+  tab too, as a remote batch, and it can come after the answer. Until the
+  tree has applied the answer's `seq`, the draft stays on screen: the
+  session's `applied()` is `{pageId, seq}`, the open page and the seq of
+  the newest batch its tree holds (-1 while a reload is on its way), which
+  `usePageCollab` hands on as `applied` (handwriting.md "Client",
+  inkStore).
 - **same-box merge**: every change of a text box sends its whole
   `text_box`, since a keystroke stores the size the box measured at, and
   every change of a picture its whole `picture`. So the set carries
@@ -1026,6 +1135,28 @@ poll (`hidden`), and `peers` / `me` as React state. The session owns:
   shows "Couldn't refresh the page" and tries again (2 s, doubling up to
   30 s). It also tells the session (`reloadFailed`), which stops holding the
   socket's batches back for it.
+- **suggestions with the batches**: the ordered inbox hands a batch's
+  `changes` on (`onChanges(pageId, changes)`, App's `noteReview.merge`)
+  once per batch, in seq order, before its ops land, so one render sees the
+  tree and its rows ([ai.md](ai.md#reviewing-changes)).
+  - It does so for the ack and for every `ops` message, this tab's own
+    included. A pending copy replaced by a log copy keeps the first copy's
+    `changes`, since log copies carry none. Batches a load skips hand theirs
+    on before they are discarded, and the ack of a page left meanwhile
+    hands its on directly.
+  - `handed` holds the seqs of this tab's batches whose rows a copy (its
+    fan-out) already handed on. An ack behind the session's seq (a log copy
+    or a load read past the batch) that carries `changes` no copy handed on
+    re-reads the page's suggestions (`onAiChanges`) instead of merging,
+    since a later batch may have folded its rows already.
+  - `textPending` (`{has(id), subscribe(fn)}` over the page's `inflight`,
+    also on the hook) says whose own text is on its way, so the notes draw
+    no "edited since" flash while it is.
+  - The poll fires `onAiChanges(pageId)` on a run's first answer, on every
+    `POLL_COMMENTS_EVERY` answer, and on any answer whose batches include
+    another client's.
+  - `hasPending(pageId)` counts that page's session alone (none: any
+    page's). Entering Reading uses it ([ai.md](ai.md#reading-a-page)).
 - **presence**: `peers` state from `hello`/`join`/`leave`/`cursor` and the
   `cursor` on an `ops` batch; every update bumps the peer's `rev`, which is
   how the editor tells a fresh caret report from one it should keep mapping.
@@ -1328,6 +1459,15 @@ running ([debugging.md](debugging.md#browser-end-to-end-suite)).
   page's share visitor no) are in `backend/tests/test_ocr_forget.py`, and
   `onOcr` in `frontend/tests/collabSession.test.mjs` and
   `collabPoll.test.mjs`.
+- `backend/tests/test_change_tracking.py`: a person's batch as suggestions
+  (capture, the fold rules and each withdraw, the `/ops` answer's
+  `changes`, the nudge, the size refusal, the Editing closes, a cross-page
+  move) and the 423 for a page set to Reading. `test_ai_changes.py` covers
+  `changes` reaching member editors alone and the nudges' targets, and
+  `test_page_reading.py` the Reading routes and refusals.
+  `frontend/tests/collabSession.test.mjs` and `collabPoll.test.mjs` cover
+  `onChanges`, `handed`, `textPending`, the `page_reading` and
+  `untrackable` refusals and the `reading` / `review_mode` nudges.
 - `backend/tests/test_collab_robustness.py`: conflict codes and the op
   index, a retried batch answered once from its log row (from a fresh
   process too, and applied again once the row is pruned), create-if-absent
@@ -1521,6 +1661,11 @@ running ([debugging.md](debugging.md#browser-end-to-end-suite)).
   held reads, no hold for bearer tokens, and proxy read timeouts above
   the hold. While someone types it answers every flush, more often than
   the 2 s poll asks.
+- Suggestions cover a member's own session. A share-link editor, signed
+  in or not, neither authors tracked edits nor sees suggestions. A page's
+  title, filing and folds are untracked. The journal never crosses a
+  mirror or a backup, so an offline copy's writes land untracked
+  ([ai.md](ai.md#reviewing-changes)).
 - Rooms are per process: a multi-worker deployment would need a shared bus.
 - A tab with no page open has no socket, so the Inbox polls there
   ([comments.md](comments.md) "Live delivery"). An account socket of its

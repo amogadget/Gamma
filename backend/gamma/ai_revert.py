@@ -1,5 +1,6 @@
-"""Taking back one change the AI chat's agent made to the notes, or a
-folder or label it deleted, and putting it back again.
+"""Taking back one change an agent (the AI chat's, an MCP connection's)
+or a person in Reviewing made to the notes, or a folder or label an agent
+deleted, and putting it back again.
 
 Each note tool's action records what its change needs to be undone and
 redone (``revert`` on the action, gamma/ai_tools/): an edit the block's
@@ -14,6 +15,12 @@ its redo deletes it again (``ops.delete_tree``). The chat keeps the action
 with the reply, and its row under the reply sends it back here
 (``POST /api/ai/revert``) when the user reverts the change, or redoes one
 they reverted.
+
+A person's change journaled in Reviewing (gamma/change_tracking.py)
+records the same shapes, and a change of an existing block's properties
+(``props``: strokes drawn or erased, a frame moved or resized, a colour)
+the values of the keys it changed before and after; its revert merges
+the old values back into what the block holds now (``_plan_props``).
 
 A delete_page call records the pages it moved to Recently deleted
 (``trash``), a restore_page call the pages it brought back (``restore``).
@@ -48,14 +55,15 @@ like any other.
 import json
 
 from . import textmerge
+from . import ink as inkmod
 from .ai_tools.base import text_diff
 from .ai_tools.notes import cross_page_refusal
 from .ai_tools.organizing import BATCH_MAX
 from .blocks_store import (FOLDERS, LABELS, TRASH, TREES, existing_in, fetch_subtree, filing, free_position,
                            load_props, named, page_root_id, sub_pages, tree_children, write_lock)
 from .db import connect_pages_db
-from .ops import (OpError, after_commit, after_commits, apply_batches, apply_ops, delete_tree, move_across_pages,
-                  restore_page, trash_page)
+from .ops import (INK_KEYS, PLACED_KEYS, OpError, after_commit, after_commits, apply_batches, apply_ops, delete_tree,
+                  merged_ink, move_across_pages, placed_again, restore_page, trash_page)
 
 CLIENT = "revert"  # the op log's writer for a revert or redo: not the agent's "ai", not any tab
 MALFORMED = "This change can't be reverted."
@@ -71,6 +79,12 @@ class RevertError(Exception):
     def __init__(self, status: int, detail: str, conflict: str = "", preview: dict | None = None):
         super().__init__(detail)
         self.status, self.detail, self.conflict, self.preview = status, detail, conflict, preview
+
+    def body(self) -> dict:
+        """The answer a route gives with ``status``: ``{detail, conflict?,
+        preview?}`` (the chat's revert, the Changes list's undo)."""
+        return {"detail": self.detail, **({"conflict": self.conflict} if self.conflict else {}),
+                **({"preview": self.preview} if self.preview else {})}
 
 
 def _row(conn, block_id: str):
@@ -115,12 +129,17 @@ def _threads_on(conn, block_id: str) -> int:
 def _plan_create(conn, block_id: str, revert: dict, force: bool, redo: bool):
     """A new block deleted again; a redo makes it again where it went, with
     the properties it was made with (``props``: a drawing's, a text box's,
-    a picture's or a page of paper's, gamma/ai_draw.py; a note made by
-    create_block records none). The deletion stops (``filled``, forceable)
-    once someone else's work is in it: its text changed, notes under it,
-    comment threads on it, or, for handwriting, strokes drawn into it (its
-    stroke file is another). A move or a restyle loses nothing and does not
-    stop it. A paste of several blocks (``blocks``) is ``_plan_pasted``'s."""
+    a picture's or a page of paper's, gamma/ai_draw.py, and a person's new
+    block's; a note made by create_block records none). The deletion stops
+    (``filled``, forceable) once someone else's work is in it: its text
+    changed, notes under it, comment threads on it. A drawing someone drew into since (its stroke
+    file is another) loses only the strokes it was made with, merged out
+    of it as the op path merges a drawing (``ops.merged_ink``): what
+    others drew stays, and so does the block while anything of theirs is
+    in it; forced, it goes whole. A redo of a drawing that stayed so
+    merges those strokes back in (``_drawn_again``). A move or a restyle
+    loses nothing and does not stop it. A paste of several blocks
+    (``blocks``) is ``_plan_pasted``'s."""
     if revert.get("blocks") is not None:
         return _plan_pasted(conn, block_id, revert["blocks"], force, redo)
     row = _row(conn, block_id)
@@ -129,7 +148,7 @@ def _plan_create(conn, block_id: str, revert: dict, force: bool, redo: bool):
         raise RevertError(400, MALFORMED)
     if redo:
         if row:
-            return page_root_id(conn, block_id), None  # back already
+            return page_root_id(conn, block_id), _drawn_again(conn, block_id, props)  # back already, but its strokes
         # The block the revert deleted, made again under the same id where
         # the agent put it (re-keyed if a sibling took the key since).
         parent, position, content = revert.get("parent"), revert.get("position"), revert.get("after")
@@ -148,50 +167,127 @@ def _plan_create(conn, block_id: str, revert: dict, force: bool, redo: bool):
     under = len(fetch_subtree(conn, block_id)) - 1
     threads = _threads_on(conn, block_id)
     current = row[2] or ""
-    drawn = bool(props.get("ink_url")) and load_props(conn.execute(
-        "SELECT properties FROM unified_blocks WHERE id = ?", (block_id,)).fetchone()[0]).get("ink_url") != props["ink_url"]
-    if (current != revert.get("after") or under or threads or drawn) and not force:
+    stored = load_props(conn.execute("SELECT properties FROM unified_blocks WHERE id = ?", (block_id,)).fetchone()[0])
+    drawn = bool(props.get("ink_url")) and stored.get("ink_url") != props["ink_url"]
+    filled = bool(current != revert.get("after") or under or threads)
+    page_id = page_root_id(conn, block_id)
+    merged = merged_ink(conn.ws, "", props["ink_url"], stored.get("ink_url") or "") if drawn and not force else None
+    if merged is not None:
+        url, ink, _report = merged
+        if not ink.strokes and not filled:
+            return page_id, [{"op": "delete", "id": block_id}]
+        return page_id, [{"op": "set", "id": block_id, "props": _ink_patch(url, ink, "pdf_position" in stored)}]
+    if (filled or drawn) and not force:
         raise RevertError(409, "The note was changed since.", "filled",
                           {"diff": text_diff(current, ""), "children": under, "threads": threads, "drawn": drawn})
-    return page_root_id(conn, block_id), [{"op": "delete", "id": block_id}]
+    return page_id, [{"op": "delete", "id": block_id}]
 
 
 def _plan_pasted(conn, block_id: str, rows, force: bool, redo: bool):
     """The blocks a create_block paste made (``rows``: every one, parent
     first, with its parent, key, text and properties, as a deletion records
-    them) deleted again, top block by top block; a redo makes them again
-    under the same ids. The deletion stops (``filled``, forceable) once
+    them; a person's new page of paper with its drawings too) deleted
+    again, top block by top block; a redo makes them again under the same
+    ids (``_pasted_again``). The deletion stops (``filled``, forceable) once
     someone else's work is in them: a block's text changed, a block under
-    one that the paste did not make, comment threads on one."""
+    one that the paste did not make, comment threads on one. A drawing of
+    it someone drew into since (its stroke file another) loses only the
+    strokes the paste made it with, as ``_plan_create`` merges one out: it
+    stays while it holds anything of theirs, and so do the blocks of the
+    paste it is in (a page of paper with someone's strokes on it), the rest
+    going; forced, everything goes whole."""
     if not isinstance(rows, list) or not rows or not all(isinstance(r, list) and len(r) == 5 and isinstance(r[0], str)
                                                          for r in rows) or rows[0][0] != block_id:
         raise RevertError(400, MALFORMED)
     made = {r[0]: r[3] or "" for r in rows}
+    inked = {r[0]: load_props(r[4]).get("ink_url") for r in rows if '"ink_url"' in (r[4] or "")}
     roots = [r[0] for r in rows if r[1] not in made]
     if redo:
-        if any(_row(conn, root) for root in roots):
-            return page_root_id(conn, roots[0]), None  # back already
-        page_id = page_root_id(conn, rows[0][1])
-        if not page_id:
-            raise RevertError(409, "The note it was added under was deleted.", "gone")
-        return page_id, _put_back(rows)
+        return _pasted_again(conn, rows, made, inked)
     there = [root for root in roots if _row(conn, root)]
     if not there:
         return "", None  # deleted already
     texts, under, threads, changed = [], 0, 0, False
+    parent, drawn = {}, {}  # each block of the paste still in it: its parent; one drawn into since: its properties
     for root in there:
         for sub in fetch_subtree(conn, root):
             if sub[0] not in made:
                 under += 1
             else:
+                parent[sub[0]] = sub[1]
                 texts.append(sub[3] or "")
                 changed = changed or (sub[3] or "") != made[sub[0]]
+                if sub[0] in inked and load_props(sub[4]).get("ink_url") != inked[sub[0]]:
+                    drawn[sub[0]] = load_props(sub[4])
             threads += _threads_on(conn, sub[0])
-    if (changed or under or threads) and not force:
+    page_id = page_root_id(conn, there[0])
+    if force:
+        return page_id, [{"op": "delete", "id": root} for root in there]
+    merged = {bid: merged_ink(conn.ws, "", inked[bid], stored.get("ink_url") or "") for bid, stored in drawn.items()}
+    if changed or under or threads or None in merged.values():
         raise RevertError(409, "The notes were changed since.", "filled",
                           {"diff": text_diff("\n".join(texts), ""), "children": under, "threads": threads,
-                           "drawn": False})
-    return page_root_id(conn, there[0]), [{"op": "delete", "id": root} for root in there]
+                           "drawn": bool(drawn)})
+    sets, keep = [], set()
+    for bid, (url, ink, _report) in merged.items():
+        if ink.strokes:  # someone else's strokes are left: it stays, and so do the blocks of the paste it is in
+            sets.append({"op": "set", "id": bid, "props": _ink_patch(url, ink, "pdf_position" in drawn[bid])})
+            while bid in parent and bid not in keep:
+                keep.add(bid)
+                bid = parent[bid]
+    tops = [r[0] for r in rows if r[0] in parent and r[0] not in keep and (r[0] in there or parent[r[0]] in keep)]
+    return page_id, sets + [{"op": "delete", "id": top} for top in tops]
+
+
+def _pasted_again(conn, rows, made: dict, inked: dict):
+    """A paste's redo (``_plan_pasted``): the blocks of it that are gone
+    made again under their ids, parent first, and a drawing of it that
+    stayed when the revert merged its strokes out given them back
+    (``_drawn_again``); None when every block is back."""
+    present = {r[0] for r in conn.execute("SELECT id FROM unified_blocks WHERE id IN (SELECT value FROM json_each(?))",
+                                          (json.dumps(list(made)),))}
+    missing = [r for r in rows if r[0] not in present]
+    page_id = page_root_id(conn, rows[0][0] if rows[0][0] in present else rows[0][1])
+    if not page_id or any(r[1] not in made and not _row(conn, r[1]) for r in missing):
+        raise RevertError(409, "The note it was added under was deleted.", "gone")
+    ops = _put_back(missing)
+    for r in rows:
+        if r[0] in present and r[0] in inked:
+            ops += _drawn_again(conn, r[0], load_props(r[4])) or []
+    return page_id, ops or None  # None: back already
+
+
+def _ink_patch(url: str, ink, positioned: bool) -> dict:
+    """The properties naming the drawing ``url`` (its InkFile ``ink``) a
+    revert's merge left, with its place on a PDF page when the block has
+    one (``positioned``)."""
+    patch = {"ink_url": url, "ink_strokes": len(ink.strokes)}
+    if ink.strokes and positioned:
+        patch["pdf_position"] = inkmod.pdf_position(ink)
+    return patch
+
+
+def _drawn_again(conn, block_id: str, props: dict) -> list[dict] | None:
+    """A redo's ``set`` giving the drawing ``block_id`` back the strokes it
+    was made with (``props``' ``ink_url``, a create's record) that a revert
+    merged out while it kept someone else's: the two drawings merged with
+    no base, which holds every stroke of both (``ops.merged_ink``). None
+    when it holds them already, the record names no drawing, or a file
+    cannot be read."""
+    url = props.get("ink_url")
+    if not isinstance(url, str) or not url:
+        return None
+    stored = load_props(conn.execute("SELECT properties FROM unified_blocks WHERE id = ?", (block_id,)).fetchone()[0])
+    now = stored.get("ink_url") or ""
+    if now == url:
+        return None
+    if not now:  # nothing left of the drawing: it is the record's again
+        return [{"op": "set", "id": block_id, "props": {k: props[k] for k in INK_KEYS if k in props}}]
+    merged = merged_ink(conn.ws, url, "", now)
+    if merged is None or merged[0] == now:
+        return None
+    return [{"op": "set", "id": block_id,
+             "props": _ink_patch(merged[0], merged[1], "pdf_position" in stored or "pdf_position" in props)}]
 
 
 def _put_back(rows) -> list[dict]:
@@ -272,6 +368,55 @@ def _plan_move(conn, block_id: str, revert: dict, force: bool, redo: bool):
     if refusal:
         raise RevertError(409, refusal[0].upper() + refusal[1:] + ".", "gone")
     return dest, ("across", parent, free_position(conn, parent, position, block_id), src)
+
+
+def _plan_props(conn, block_id: str, revert: dict, force: bool, redo: bool):
+    """A change of a block's properties (a person's suggestion,
+    gamma/change_tracking.py: strokes added to or erased from a drawing, a
+    text box's or a picture's move, resize or style, a highlight's colour
+    or place, a page of paper's paper; ``revert`` ``{before, after}``,
+    each ``{key: value | null}``) put back as it was, with ``redo`` as it
+    left it, onto what the block holds now. A drawing (a record that names
+    its ``ink_url``, with the rest of its ``INK_KEYS``) goes as the op path
+    merges one (``base_props``, ``ops.merged_ink``):
+    the strokes the change added go, the ones it erased come back, what
+    was drawn since stays; it never stops. A text box's or a picture's
+    value goes part by part (``ops.placed_again``): a part someone changed
+    since keeps theirs, and when every part was, it stops. Any other key
+    goes back while it reads as the change left it. A stop is ``changed``
+    (forceable: the value goes back whole)."""
+    row = conn.execute("SELECT properties FROM unified_blocks WHERE id = ?", (block_id,)).fetchone()
+    if not row:
+        raise RevertError(404, DELETED)
+    before, after = revert.get("before"), revert.get("after")
+    if not isinstance(before, dict) or not isinstance(after, dict) or not before or set(before) != set(after):
+        raise RevertError(400, MALFORMED)
+    src, dst = (before, after) if redo else (after, before)
+    now = load_props(row[0])
+    patch, base, changed = {}, {}, []
+    ink = "ink_url" in dst  # a drawing's change; a highlight's place (``pdf_position`` alone) is a plain key
+    if ink and now.get("ink_url") != dst["ink_url"]:
+        patch = {k: dst[k] for k in INK_KEYS if k in dst and (dst[k] is not None or now.get(k) is not None)}
+        base["ink_url"] = src.get("ink_url") or ""
+    for key, want in dst.items():
+        have = now.get(key)
+        if (ink and key in INK_KEYS) or have == want:
+            continue
+        again = placed_again(key, want, src[key], have) if key in PLACED_KEYS else False
+        if again is None and PLACED_KEYS[key][0](have) == PLACED_KEYS[key][0](want):
+            continue  # back already, as normalized
+        if again:
+            patch[key] = again
+            continue
+        if again is None or have != src[key]:
+            changed.append(key)
+        patch[key] = want
+    if changed and not force:
+        raise RevertError(409, "It was changed since.", "changed", {"keys": sorted(changed)})
+    page_id = page_root_id(conn, block_id)
+    if not patch:
+        return page_id, None
+    return page_id, [{"op": "set", "id": block_id, "props": patch, **({"base_props": base} if base else {})}]
 
 
 def _plan_delete(conn, block_id: str, revert: dict, force: bool, redo: bool):
@@ -475,38 +620,59 @@ def _plan_pages(conn, block_id: str, revert: dict, force: bool, redo: bool):
 KEPT_TRASH = "The pages were deleted for good since."
 
 _PLANS = {"edit": _plan_edit, "create": _plan_create, "move": _plan_move, "delete": _plan_delete,
-          "pages": _plan_pages, "trash": _plan_trash, "made": _plan_made}
+          "props": _plan_props, "pages": _plan_pages, "trash": _plan_trash, "made": _plan_made}
+
+
+def _strokes_kept(result: dict, block_id: str) -> dict:
+    """``{detail}`` saying how many strokes someone changed since a drawing's
+    revert kept over it (its merge's ``lost_ours``), {} for none."""
+    n = len(result.get("ink_conflicts", {}).get(block_id, {}).get("lost_ours") or ())
+    if not n:
+        return {}
+    return {"detail": f"{n} stroke someone changed since was kept." if n == 1
+            else f"{n} strokes someone changed since were kept."}
 
 
 def revert_change(ws: str, kind: str, block_id: str, revert: dict, *, force: bool = False,
-                  redo: bool = False, actor: str = "") -> dict:
+                  redo: bool = False, actor: str = "", prepare=None) -> dict:
     """Take back one recorded change, or with ``redo`` put a reverted one
-    back: ``{page_id, noop, kept?}`` — ``noop`` when the note already reads
-    that way (nothing written), ``kept``: the pages a page tool's revert
-    left as they are (409 ``kept`` when that is all of them). Planned and
-    written under one write lock, so nobody's edit lands in between.
-    ``kind`` is one of ``_PLANS`` (the endpoint's model says so). Raises
-    ``RevertError``."""
+    back: ``{page_id, noop, kept?, detail?}`` — ``noop`` when the note
+    already reads that way (nothing written), ``kept``: the pages a page
+    tool's revert left as they are (409 ``kept`` when that is all of them),
+    ``detail``: the strokes someone changed since that a drawing's revert
+    kept. Planned and written under one write lock, so nobody's edit lands
+    in between. ``kind`` is one of ``_PLANS`` (the endpoint's model says
+    so). ``prepare``, called with the connection under that lock before
+    the plan, answers the ``(kind, block_id, revert)`` to plan from: a
+    change of the journal read again there, with its new state written in
+    the transaction, which commits with the revert (a move in or out of
+    Recently deleted with its first page; agent_changes.undo). Whatever it
+    raises stops the revert with nothing written (a page the person set to
+    Reading). Raises ``RevertError``."""
     if not block_id and kind not in ("pages", "trash"):
         raise RevertError(400, MALFORMED)
     with connect_pages_db(ws) as conn:
         write_lock(conn)
         try:
+            if prepare:
+                kind, block_id, revert = prepare(conn)
             page_id, plan = _PLANS[kind](conn, block_id, revert, force, redo)
             page_id = page_id or ""
             if not plan:
-                conn.rollback()
+                conn.commit()  # nothing to write but what ``prepare`` wrote
                 return {"page_id": page_id, "noop": True}
             if isinstance(plan, tuple) and plan[0] == "tree":
                 delete_tree(ws, conn, plan[1], block_id, actor=actor, client=CLIENT)  # commits
                 return {"page_id": page_id, "noop": False}
             if isinstance(plan, tuple) and plan[0] == "trash":
-                conn.rollback()  # each op below takes the lock and commits on its own
-                return _move_pages(ws, conn, plan[1], plan[2], actor)
+                # each op below commits on its own, the first with what ``prepare`` wrote
+                moved = _move_pages(ws, conn, plan[1], plan[2], actor)
+                conn.commit()  # what ``prepare`` wrote, when no page moved
+                return moved
             if isinstance(plan, tuple) and plan[0] == "batches":
                 kept = {"kept": plan[2]} if len(plan) > 2 and plan[2] else {}
                 if not plan[1]:
-                    conn.rollback()
+                    conn.commit()  # nothing to write but what ``prepare`` wrote
                     return {"page_id": page_id, "noop": True, **kept}
                 results = apply_batches(conn, plan[1], actor=actor, client=CLIENT)
                 if len(plan) > 3 and plan[3]:
@@ -519,11 +685,11 @@ def revert_change(ws: str, kind: str, block_id: str, revert: dict, *, force: boo
                 _, parent, position, src = plan
                 move_across_pages(ws, conn, block_id, parent, position, src, page_id, actor=actor)
                 return {"page_id": page_id, "noop": False}
-            after_commit(ws, conn, apply_ops(conn, page_id, plan, actor=actor, client=CLIENT))
+            result = after_commit(ws, conn, apply_ops(conn, page_id, plan, actor=actor, client=CLIENT))
         except OpError as e:
             conn.rollback()
             raise RevertError(e.status if e.status in (400, 404) else 409, e.detail, "gone") from e
         except BaseException:
             conn.rollback()
             raise
-    return {"page_id": page_id, "noop": False}
+    return {"page_id": page_id, "noop": False, **_strokes_kept(result, block_id)}

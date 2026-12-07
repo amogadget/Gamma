@@ -10,11 +10,12 @@ backup path in the app, so a stored snapshot, a downloaded export and a
 page export all restore the same way. Every database copy is quick-checked
 on the way in and out (``gamma/integrity.py``): a snapshot records the
 result in its manifest, a restore refuses a damaged backup before touching
-anything. What is each account's own in the workspace (``PRIVATE_TABLES``:
-the members' open tabs, recents and reading positions, the pages they
-follow, their chats with the agent on their computer) is no library
-content: the zip's pages.db has those tables emptied, and a restore keeps
-the live rows.
+anything. What is each account's own in the workspace, or this copy's
+alone (``PRIVATE_TABLES``: the members' open tabs, recents and reading
+positions, the pages they follow and set to Reading, their chats with the
+agent on their computer, and the page's suggestions and decided changes,
+kept by this copy only) is no library content: the zip's pages.db has
+those tables emptied, and a restore keeps the live rows.
 
 Stored snapshots (``backups/workspaces/<ws>/<time>-<label>.zip``) are what
 Settings → Backups manages: taken by a workspace owner (or for every
@@ -69,12 +70,15 @@ from .work_folders.marks import Tree, filing_targets
 from .zotero_sync_rows import CONFLICT_KINDS
 
 FORMAT = "gamma-backup-1"
-# pages.db tables that hold each account's own state, not the library's
-# (db.WORKSPACE_PREFS_SCHEMA, the pages it follows: page_follows, its chats
-# with the agent on its computer: computer_chats, and their turns run on
-# another computer: computer_chat_runs): empty in every zip, never replaced
-# by a restore.
-PRIVATE_TABLES = ("workspace_prefs", "page_follows", "computer_chats", "computer_chat_runs", "agent_changes")
+# pages.db tables that hold each account's own state or this copy's, not
+# the library's (db.WORKSPACE_PREFS_SCHEMA, the pages it follows:
+# page_follows, its chats with the agent on its computer: computer_chats,
+# and their turns run on another computer: computer_chat_runs, the pages'
+# suggestions and decided changes, kept by this copy only, never in a
+# backup: agent_changes, the pages it set to Reading: page_reading): empty
+# in every zip, never replaced by a restore.
+PRIVATE_TABLES = ("workspace_prefs", "page_follows", "computer_chats", "computer_chat_runs", "agent_changes",
+                  "page_reading")
 SCRUB_CHUNK = 64 << 20             # bytes of zeros per row when a copy's free pages are overwritten
 MAX_PER_WORKSPACE = 20             # manual snapshots per workspace
 MAX_SCHEDULED_PER_WORKSPACE = 100  # scheduled ones per workspace, every task together
@@ -537,8 +541,9 @@ def _replace(ws: str, root: Path, tdir: Path, by: str) -> dict:
     (users.db ``zotero_links``, detached ones included) takes none of a
     link's rows (its objects, queue, state and conflicts), which a later link
     of it would otherwise read as its own. data.db follows through the
-    sqlite backup API."""
-    from . import ops
+    sqlite backup API. A suggestion still open is kept: the notes it was
+    made on are the backup's now (gamma/agent_changes.py ``keep_open``)."""
+    from . import agent_changes, ops
 
     with connect_pages_db(ws) as live:
         live.execute("ATTACH DATABASE ? AS restored", (str(tdir / "pages.db"),))
@@ -548,6 +553,7 @@ def _replace(ws: str, root: Path, tdir: Path, by: str) -> dict:
             live_pages = {r[0] for r in live.execute("SELECT id FROM unified_blocks WHERE parent_id = 'root'")}
             live_ids = {r[0] for r in live.execute("SELECT id FROM unified_blocks")}
             _copy_tables(live, "restored", keep=("page_changes", *PRIVATE_TABLES))
+            settled = agent_changes.keep_open(live)  # the suggestions' notes are the backup's now
             with connect_users_db() as users:
                 linked = users.execute("SELECT 1 FROM zotero_links WHERE workspace_id = ?", (ws,)).fetchone()
             if linked:
@@ -589,6 +595,8 @@ def _replace(ws: str, root: Path, tdir: Path, by: str) -> dict:
         with connect_pages_db(ws) as conn:
             text_index.purge_unused(ws, conn)
     _announce(ws)
+    for page in settled:
+        agent_changes.nudge("", ws, page)
     return {"restored": restored, "pages_removed": len(removed)}
 
 

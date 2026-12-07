@@ -17,7 +17,7 @@ import pytest
 
 from ai_fixtures import org  # noqa: F401  (fixture)
 from conftest import doc_props, login, make_page, make_user
-from gamma import ai_settings
+from gamma import ai_roles, ai_settings
 from gamma.db import connect_users_db
 
 SHARED = json.loads((Path(__file__).resolve().parents[2] / "tests" / "shared" / "ai_models.json")
@@ -27,11 +27,11 @@ SHARED = json.loads((Path(__file__).resolve().parents[2] / "tests" / "shared" / 
 @pytest.mark.parametrize("case", SHARED["roles"]["cases"], ids=[c["note"] for c in SHARED["roles"]["cases"]])
 def test_each_task_resolves_as_the_shared_cases_say(case):
     engines = [{"id": e} for e in case["engines"]]
-    picks = ai_settings.model_prefs(case["picks"])
-    assert ai_settings.resolve_roles(case["models"], picks, engines) == case["roles"]
+    picks = ai_roles.model_prefs(case["picks"])
+    assert ai_roles.resolve_roles(case["models"], picks, engines) == case["roles"]
     if "without" in case:
         left = [m for m in case["models"] if m["provider"] != case["without"]["provider"]]
-        assert ai_settings.resolve_roles(left, picks, engines) == case["without"]["roles"]
+        assert ai_roles.resolve_roles(left, picks, engines) == case["without"]["roles"]
 
 
 def test_the_keyless_cases_use_the_server_s_own_choices():
@@ -81,7 +81,7 @@ def two(org):
         c.delete(f"/api/ai/providers/{pid}")
     with connect_users_db() as conn:
         conn.execute("DELETE FROM user_prefs WHERE user_id = ? AND key = ?",
-                     (ids["user_id"], ai_settings.AI_MODELS_PREF_KEY))
+                     (ids["user_id"], ai_roles.AI_MODELS_PREF_KEY))
 
 
 def _roles(c):
@@ -147,16 +147,16 @@ def test_a_request_that_names_a_model_gets_it_or_model_unavailable(two):
     c, ids, a, b = two
     extra = _add(c, "b1")  # a second b1, on another connection
     rt = ai_settings.ai_runtime(ids["user_id"])
-    assert ai_settings.resolve_model(rt, f"{b}:b1", "metadata")["id"] == f"{b}:b1"
-    assert ai_settings.resolve_model(rt, "a2", "chat")["id"] == f"{a}:a2"  # a bare name one model has
+    assert ai_roles.resolve_model(rt, f"{b}:b1", "metadata")["id"] == f"{b}:b1"
+    assert ai_roles.resolve_model(rt, "a2", "chat")["id"] == f"{a}:a2"  # a bare name one model has
     for gone in ("b1", f"{b}:gone", "nowhere"):  # two have b1; the others are offered by none
-        with pytest.raises(ai_settings.ModelUnavailable):
-            ai_settings.resolve_model(rt, gone, "metadata")
+        with pytest.raises(ai_roles.ModelUnavailable):
+            ai_roles.resolve_model(rt, gone, "metadata")
     # No model named: the task's model.
     c.put("/api/ai/models/roles", json={"ink": f"{a}:a2"})
     rt = ai_settings.ai_runtime(ids["user_id"])
-    assert ai_settings.resolve_model(rt, "", "ink")["id"] == f"{a}:a2"
-    assert ai_settings.resolve_model(rt, "", "metadata")["id"] == f"{a}:a1"
+    assert ai_roles.resolve_model(rt, "", "ink")["id"] == f"{a}:a2"
+    assert ai_roles.resolve_model(rt, "", "metadata")["id"] == f"{a}:a1"
     # The chat refuses a model no longer offered with its error card's kind.
     r = c.post("/api/ai/chat", json={"prompt": "hi", "model": f"{b}:gone", "stream": True})
     assert r.status_code == 400 and r.json() == {"detail": "gone is no longer offered", "kind": "model_unavailable"}
@@ -229,18 +229,25 @@ def test_put_roles_checks_each_pick_and_edits_favorites(two, guest):
     r = c.put("/api/ai/models/roles", json={"translate": "engine:microsoft"})
     assert r.status_code == 200 and r.json()["roles"]["translate"]["state"] == "ok"
     assert c.put("/api/ai/models/roles", json={"translate": "engine:google"}).status_code == 400  # not set up
-    # Any chat pick clears what step 71 wrote.
+    # Any chat pick clears what step 71 wrote. The chat models are the list
+    # as the client shows it: the model in use joins them first when they
+    # lack it, and a new chat pick joins them last.
     set_pref(ids["user_id"], "ai-models", {"chat": f"{a}:a1", "chat_migrated": True})
     assert c.get("/api/ai/models").json()["chat_migrated"] is True
-    assert c.put("/api/ai/models/roles", json={"chat": f"{a}:a2"}).json()["chat_migrated"] is False
-    # Favorites are added and removed, never written whole.
-    r = c.put("/api/ai/models/roles", json={"favorites_add": [f"{a}:a1", f"{b}:b1"]})
-    assert r.json()["favorites"] == [f"{a}:a1", f"{b}:b1"]
-    r = c.put("/api/ai/models/roles", json={"favorites_add": [f"{a}:a2"], "favorites_remove": [f"{a}:a1"]})
-    assert r.json()["favorites"] == [f"{b}:b1", f"{a}:a2"]
+    r = c.put("/api/ai/models/roles", json={"chat": f"{a}:a2"})
+    assert r.json()["chat_migrated"] is False and r.json()["favorites"] == [f"{a}:a1", f"{a}:a2"]
+    # They are added and removed, never written whole; a pick listed keeps its place.
+    r = c.put("/api/ai/models/roles", json={"favorites_add": [f"{b}:b1"], "favorites_remove": [f"{a}:a1"]})
+    assert r.json()["favorites"] == [f"{a}:a2", f"{b}:b1"]
+    assert c.put("/api/ai/models/roles", json={"chat": f"{b}:b1"}).json()["favorites"] == [f"{a}:a2", f"{b}:b1"]
     many = [f"x{i}:m" for i in range(49)]
     assert c.put("/api/ai/models/roles", json={"favorites_add": many}).status_code == 400
-    assert c.get("/api/ai/models").json()["favorites"] == [f"{b}:b1", f"{a}:a2"]
+    assert c.get("/api/ai/models").json()["favorites"] == [f"{a}:a2", f"{b}:b1"]
+    # A chat pick joins them only while there is room, and never fails for it.
+    assert len(c.put("/api/ai/models/roles", json={"favorites_add": many[:48]}).json()["favorites"]) == 50
+    r = c.put("/api/ai/models/roles", json={"chat": f"{a}:a1"})
+    assert r.status_code == 200 and len(r.json()["favorites"]) == 50 and f"{a}:a1" not in r.json()["favorites"]
+    c.put("/api/ai/models/roles", json={"favorites_remove": many[:48]})
     # A favorite no longer offered is named too; the service translate picked is no registry id.
     c.delete(f"/api/ai/providers/{b}")
     assert c.get("/api/ai/models").json()["missing"] == {f"{b}:b1": {"model": "b1", "connection": ""}}
@@ -270,7 +277,7 @@ def test_the_import_takes_only_unset_picks_in_one_write(two):
 
     def one(pick):
         start.wait()
-        taken.append((pick, ai_settings.import_roles(ids["user_id"], rt, {"metadata": pick})["taken"]))
+        taken.append((pick, ai_roles.import_roles(ids["user_id"], rt, {"metadata": pick})["taken"]))
     threads = [threading.Thread(target=one, args=(p,)) for p in (f"{a}:a1", f"{b}:b1")]
     for t in threads:
         t.start()

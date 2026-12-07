@@ -19,18 +19,17 @@ export const isBatchPreview = (tool, preview) => BATCH_TOOLS.has(tool) && typeof
 // A call that deletes something: its card's Allow once is the red button.
 export const isDeletion = (tool) => /^delete_/.test(tool || "");
 
-// The answers that allow a tool call (chat/ApprovalShell.jsx adds Don't
-// allow), on its card and on the bar of the note its edit is drawn in
-// (editor/NoteReviewBar.jsx): Allow once, red for a deletion, then Allow in
-// this chat and Always allow, titled with the permission's label and the
-// kind of chat.
+// The answers that allow a tool call on its card (chat/ApprovalShell.jsx
+// adds Don't allow): Allow once, red for a deletion, then Allow in this
+// chat and Always allow, titled with the permission's label and the kind of
+// chat.
 export function toolAnswers({ tool = "", permission = "", kind = "" } = {}) {
   return [
     { decision: "once", label: t("Allow once"), primary: true, danger: isDeletion(tool) },
     { decision: "chat", label: t("Allow in this chat"),
       title: t("Don't ask again for “{permission}” in this conversation", { permission }) },
     { decision: "always", label: t("Always allow"),
-      title: t("Set “{permission}” to Allow for all chats of this kind ({kind}). You can change it in Settings → AI → Tool usage.", { permission, kind }) },
+      title: t("Set “{permission}” to Allow for all chats of this kind ({kind}). You can change it in Settings → AI → Tools & permissions.", { permission, kind }) },
   ];
 }
 

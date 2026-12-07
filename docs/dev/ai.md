@@ -5,9 +5,14 @@ request/stream shape, and the library agent: what it can reach, how the tool
 loop runs, and what the user controls. The tools themselves are catalogued in
 [ai_tools.md](ai_tools.md); how long papers reach the model is
 [ai_context.md](ai_context.md). Code: `gamma/ai_settings.py`,
+`gamma/ai_roles.py` (the model each task uses),
 `gamma/ai_protocols/` (one adapter per wire), `gamma/ai_client.py`,
 `gamma/ai_catalog.py`, `gamma/ai_context.py`, `gamma/ai_tools/`,
-`gamma/chatgpt_oauth.py`, `gamma/routers/ai.py`. PDF translation
+`gamma/chatgpt_oauth.py`, `gamma/gemini_oauth.py`, `gamma/routers/ai.py`,
+`gamma/routers/agent_changes.py` (an agent's or a person's changes
+accepted, rejected and undone), `gamma/change_tracking.py` (a person's
+changes as suggestions), `gamma/page_reading.py` and
+`gamma/routers/page_reading.py` (a page set to Reading). PDF translation
 (`gamma/routers/translate.py`), the handwriting selection's Redraw as
 shapes and Convert to text (`gamma/routers/ink_ai.py`) and the stored chat
 conversations have their own documents: [translation.md](translation.md),
@@ -79,8 +84,9 @@ details are summarized before display everywhere (`upstream_detail` in
 (a proxy's 502 page) to their `<title>`.
 
 `POST /api/ai/health` ({provider_id, mode, model}; "" = first entry) is the
-login connection check (Settings → AI → Models → Connection check → "Check
-at login", account pref `gamma-ai-login-check`, default `ping`). The client
+login connection check (Settings → AI → Models › Connections › "Check
+connections when Gamma opens", account pref `gamma-ai-login-check`,
+default `ping`). The client
 checks every connection a task's model goes through (`connectionsInUse` in
 `ai/aiModels.js`), one request each, and keeps each answer by connection
 (App's `aiHealth`). Mode `"ping"` verifies the credential for free: a
@@ -95,8 +101,8 @@ button, with the same `model` (`probeModel`). In both modes a sign-in's 401
 is answered as the Test probe's is: renewed once, `auth` when OpenAI refuses
 the grant or the renewed token is refused too, `unreachable` while OpenAI
 can't be reached. The answer is always in-body
-(`{configured, ok, auth?, kind?, error?}`). A failure turns its
-connection's status dot red in Settings with the fix, and the first one
+(`{configured, ok, auth?, kind?, error?}`). A failure becomes its
+connection card's status in Settings, with its fix, and the first one
 renders as a warning strip in the chat window with the chat error card's
 headline for its `kind` ("OpenAI rejected the API key"; see "Chat
 endpoint") and a Fix… button that opens that entry's form (Settings →
@@ -115,7 +121,7 @@ carries its connection's `billing`. It adds the model each task uses
 model: the account's chat pick while it is offered, else the account's own
 first model, else the server's first. AI endpoints must use it, not module-level config
 constants for credentials or model routing, and resolve a request's model
-with `resolve_model(rt, requested, role)`. Each
+with `ai_roles.resolve_model(rt, requested, role)`. Each
 protocol's default base URL is the provider's own (`config.AI_BASE_URLS`);
 another endpoint is a connection's own base URL, and no environment
 variable moves the default (an `ANTHROPIC_BASE_URL` a shell exports is not
@@ -147,9 +153,11 @@ embedding/audio/image models). Anthropic subscription sign-in is
 deliberately absent: Anthropic's terms forbid third-party apps from routing
 requests through Free/Pro/Max plan credentials, so Claude is reached with a
 Console API key. Google's terms forbid the same for Gemini CLI's sign-in,
-and Google has suspended accounts for it. That sign-in is still offered,
-at the developer's request, with the warning on its card ("The Gemini
-sign-in" below); the supported way is the Gemini API key preset.
+and Google has suspended accounts for it; since June 2026 Google also
+serves that sign-in only to organizations' Gemini Code Assist licenses. It
+is still offered, at the developer's request, for those licenses, with the
+warning on its card ("The Gemini sign-in" below); the supported way is the
+Gemini API key preset.
 
 The Connections section also exposes `POST /api/ai/providers/{id}/usage`,
 for any connection with a quota reader (`ai_protocols.quota_reader`: a
@@ -158,12 +166,13 @@ reads normalized subscription windows (`used_percent`, `remaining_percent`,
 and reset time) without exposing the bearer token or key. Opening an AI
 pane queries them automatically for those connections (`quota` on each
 of `GET /api/ai/settings`' providers, which the client reads as
-`provider.quota`; the Usage button remains available for a manual
-refresh), and Settings → AI → Usage draws them in its Subscriptions tile.
-Each window is one compact summary line above the same progress meter used
-for storage quota, filled by the percentage used. Each provider row also
-opens its model configuration, where models can be fetched, added, or
-removed. A connection without a reader gets an explicit unavailable result,
+`provider.quota`; Usage's Refresh reads them again). Settings → AI →
+Usage draws every window under Plans, a compact summary line ("38% left ·
+resets Fri 3:00 PM", `planWindows` in `settings/planWindows.js`) above the
+same progress meter used for storage quota, filled by the percentage used;
+a Models connection card says the tightest window in one line that leads
+there. Each card's Edit… opens its model configuration, where models can
+be fetched, added, or removed. A connection without a reader gets an explicit unavailable result,
 because pay-per-token providers do not share a portable quota API. A
 rejected credential answers in-body (`{available: false, auth: true}`, "sign
 in again" for a sign-in, "update it" for a key), and a status the reader
@@ -183,7 +192,7 @@ if its upstream contract changes.
 
 Each task names the model it runs on, from any connection, in the
 account's reserved `ai-models` pref (`users.db`, account-wide,
-`db.USER_PREF_KEYS`). The generic `/api/prefs` endpoints refuse it, profile
+`db.USER_PREF_KEYS`; `gamma/ai_roles.py` reads and writes it). The generic `/api/prefs` endpoints refuse it, profile
 sync never copies it, and only the two writes below change it:
 
 ```json
@@ -191,20 +200,28 @@ sync never copies it, and only the two writes below change it:
  "ink": "", "favorites": ["<entry>:<model>"], "chat_migrated": false}
 ```
 
-- **The tasks** (`ai_settings.ROLES`): `chat` (the chat, its generated
+- **The tasks** (`ai_roles.ROLES`): `chat` (the chat, its generated
   titles and structured notes), `metadata` (the AI's pick among the records
   a paper names, its own reading of the metadata, the slide citation),
   `translate` (PDF translation: a model, or a set-up service as
   `engine:<id>`) and `ink` (Redraw as shapes and Convert to text).
-  Dictation is no task: it keeps its own transcription pref, and
+  Speech to text (dictation and recording transcripts) is no task: it
+  keeps its own transcription pref, and
   `/api/ai/models`' `transcriber` names the connection it goes through
   (`transcriber_of`, the chat model's connection first).
 - **A pick** is a registry id, or `""` to follow the chat model. The chat's
   own `""` is the first model offered, the account's own before the
   server's.
-- **`favorites`**: the chat models, at most 50: the models the chat's
-  chip offers beside the one in use, which Settings → AI → Models lists
-  as Chat models ("The model menu").
+- **`favorites`**: the chat models, at most 50: the list the chat's chip
+  offers, kept under Settings → AI → Models › Chat (a checklist adds one
+  or takes it off, Make default picks the chat model among them) and by
+  the star in the chip's All models… ("The model menu"). The client
+  lists the chat model in use at their head while they lack it (a pick
+  from before them, the first model offered: `chatModelList`), so a
+  write starts from the list as shown and that model joins it first, and
+  a chat pick joins it last, each while there is room (`set_roles`): the
+  model a chat runs on is one the chat offers, and nothing the list showed
+  leaves it but by Remove.
 - **`chat_migrated`**: the chat pick is still the one migration step 71
   wrote from the old one-connection pref, `ai-provider` (that entry's first
   model).
@@ -263,7 +280,8 @@ result (the last lookup's, `fallback` when any lookup fell back), on
 `translate` and `ink` (a registry id offered, `""`, or for translate a
 configured `engine:<id>`; a role left out is unchanged) and
 `favorites_add` / `favorites_remove`, never a whole favorites list. A pick
-not offered, or a 51st favorite, is a 400 and writes nothing. A chat pick
+not offered, or a 51st favorite added, is a 400 and writes nothing (the
+joins above never fail: past 50 they are skipped). A chat pick
 clears `chat_migrated`. It is one read-modify-write (`set_roles` over
 `db.update_pref`) and answers `{roles, favorites, chat_migrated}`.
 `POST /api/ai/models/import` is the client's one-time move of a browser's
@@ -308,7 +326,9 @@ is in flight, and the old picks' import run once.
 (a task row's line) and `taskRow` (the row's hint and class, shared by
 Settings → AI and Translate with), `tasksAffectedBy` and `removalNotice`
 (what removing a connection does to the tasks), `connectionsInUse`,
-`probeModel` and `importLegacyPicks`.
+`probeModel`, `importLegacyPicks`, and the chat models' `chatModelList`
+(what the chip and Settings list), `shownChatModels` (what a write starts
+from) and `toggledChatModel`.
 
 The client never parses a registry id. `/api/ai/models` carries `missing:
 {"<registry id>": {model, connection}}` for every id a task or a favorite
@@ -319,7 +339,7 @@ translation service picked is left out. `modelName`, `connectionName` and
 `modelTitle` read names from `models[]` or `missing`.
 
 `tests/shared/ai_models.json` holds the cases both sides pass: `roles`
-(`ai_settings.resolve_roles` ↔ `resolveRoles`, and with `without`, what
+(`ai_roles.resolve_roles` ↔ `resolveRoles`, and with `without`, what
 removing a connection leaves, `tasksAffectedBy`), `sums`
 (`ai_client.add_usage` ↔ `addUsage` in `chat/tokenUsage.js`, "Token
 usage") and `keyless` (`ai_settings.key_optional` ↔ `keyOptional` in
@@ -358,8 +378,10 @@ groups, in order (`menuGroups` in `ai/modelMenu.js`,
 - the current pick when it is no longer offered, marked unavailable;
 - a task's "Use chat model (X)" ("Default: Microsoft (free)" for
   translation with no model offered);
-- the chat models (the favorites), in the order they were added, under
-  "Chat models" (one no longer offered stays, so its star can come off);
+- in the chat's own menu (the chip's All models…), the chat models (the
+  favorites), in the order they were added, under "Chat models" (one no
+  longer offered stays, so its star can come off); a task's menu lists
+  no chat models of its own and has no stars;
 - one group per connection, in the registry's order, under its logo and
   named with its billing tag;
 - for translation, the services.
@@ -367,7 +389,8 @@ groups, in order (`menuGroups` in `ai/modelMenu.js`,
 A search box filters every group by each word typed (the model, its
 connection, its id; `matchesWords` in `modelMenu.js`, the one filter the
 connect dialog's searches use too). The focus stays in it: the arrow keys move through the
-rows, Enter picks, Escape closes. A row shows a "no tools" tag (the model's
+rows, Enter picks, Escape closes. Opened by a finger's press it takes no
+focus (`touchTyping`), so no on-screen keyboard covers the list. A row shows a "no tools" tag (the model's
 own check, its reason on hover), for the handwriting task "can't convert to
 text" on a model that sees no pictures (Redraw as shapes still works with
 it), an eye for pictures, the context window ("200k") and, on a connection
@@ -377,10 +400,10 @@ which the connect dialog's model checklist shows too, with one formatter
 (`fmtTokens`, `fmtPrice` in `chat/tokenUsage.js`); the dialog shows prices
 only for a pay-per-token connection, and its checklist lines each fact up
 in a column of its own (`data-fact`, a subgrid), under the model's name on
-a phone. Its star, a `ctlBtn` sized to
+a phone. In the chat's menu a row's star, a `ctlBtn` sized to
 `--ctl-icon-btn-xs`, adds the model to the chat models or takes it off. A task row whose pick is missing
 turns its trigger amber (`.aiTaskMissing .uiSelectBtn`), and so does
-Dictation's when nothing transcribes.
+Speech to text's when nothing transcribes.
 
 The facts are `/api/ai/models`' `context`, `images` and `price` per model,
 from the caches alone (`ai_catalog.facts`: a cold cache gives nulls and
@@ -388,22 +411,53 @@ starts its fetch for the next read; `price` only for billing `api`). No
 model name or price is written in the code, and an unknown fact is left
 out.
 
-The chat's model chip (`AgentChip`) lists the model in use, then the chat
-models, each with its connection, so switching between them is one click;
-"All models…" opens the menu above the chip for any other. Naming the
-model alone (no other agent leading it), the chip starts with the logo of
-the model's connection, where one is drawn. A pick there sets the
-account's chat model, so every device follows. Agent selection, effort
-and speed are as before.
+The chat models, the models the chat's model chip switches between, are a
+list of their own: Settings → AI → Models › Chat lists them
+(`settings/ChatModels.jsx`), the default (the model new chats start
+with, the chip's pick) tagged, each with Make default and Remove, and its
+**Choose models…** opens this menu as a checklist (`ModelMenuList`'s
+`checked` and `onToggle`): every connection's models, a tick adding one or
+taking it off with the menu left open, the default ticked and inert. In
+the chat, the chip's All models… keeps the star, which adds one or takes
+it off, the menu staying open for the next; one no longer offered stays in
+its Chat models group, marked unavailable, so its star can come off. The
+writes are `favorites_add` / `favorites_remove` ("Models for each task");
+a task's menu (Metadata & citations, Handwriting, Translate with) has no
+stars.
 
-Settings → AI → Models has a **Chat models** row under Chat (`ChatModels`
-in `ai/ModelMenu.jsx`), which builds that list. Each model is a chip with
-its connection's logo and a remove button. One no longer offered stays,
-marked unavailable, until it is removed. "Add model…" opens the model
-menu: a pick adds the model and closes the menu, and a star adds or
-removes a model and leaves the menu open. Both writes are
-`favorites_add` / `favorites_remove` ("Models for each task"). The Chat
-row above it is still the one model a new chat starts with.
+### The model chip
+
+The composer's model chip (`chat/ModelChip.jsx`) reads the model and its
+effort ("GPT-5 High"), led by the logo of the model's connection where one
+is drawn, and by a bolt while the chat runs fast. A press opens one panel
+above it (a `MenuSelect` whose `listbox` slot is the panel, `popup`
+"dialog"), which works as Codex's does:
+
+- its head is the **Fast** button (a bolt, on or off, where the model can
+  run fast: `fastChoice` in `chat/modelPrefs.js`, "Speed" below), the
+  effort over the model's name, and **Reset to default**, which takes the
+  effort and Fast off again and is disabled while neither is picked;
+- under it the effort's `StopSlider` (`shared/ui/StopSlider.jsx`) of the
+  levels the model takes, with no stop for the default. With none picked
+  it stands on the model's own level where that is known (a computer's
+  agent says it), and is bare where it is not (Gamma AI's, which sends no
+  effort then): nothing shows a level that is not the one at work;
+- the middle of the head opens the models, "Select model": for Gamma AI
+  the chat models (`chatModelList`: the one in use first while they lack
+  it), each with its connection's logo
+  and name (the connection's name gives way first), then **All models…**,
+  which turns the panel into the model menu, for any other model and for
+  the stars, and **Manage models…** (Settings → AI → Models); for a
+  computer's agent its own models. A pick comes back to the first view,
+  where the new model's effort can be set; Gamma AI's is the account's
+  chat model, so every device follows, and joins the chat models.
+
+A model with neither levels nor Fast has the list alone, and a pick closes
+it. The levels' names are `effortLabel`'s (`chat/modelPrefs.js`: "Low" …
+"Extra high", "Max"), in the panel, the chip, a reply's foot and Settings ›
+Language & translation's effort.
+Who answers is not the chip's: that is the header's agent picker ("The
+picker").
 
 ### Other services
 
@@ -419,11 +473,15 @@ pure, `tests/aiServices.test.mjs`), with a search box over them:
   endpoint" and its API format.
 
 A vendor's presets in one group are one tile, and its plans (`plan`) are a
-segmented control under it (Qwen's international and China endpoints).
-Each tile (`GlyphChoices`, settings/SettingsKit.jsx) is the logo beside the
-name and, under it, the billing tag, every tile one height and as many to
-a row as fit (two in the dialog, one on a phone); each group's caption has
-its icon (a subscription's sparkles, a key, a computer). A preset's
+segmented control under it (Qwen's international and China endpoints,
+named International and China, `planWords`, each plan's full name its
+tooltip).
+Each tile (`GlyphChoices`, settings/SettingsPaneKit.jsx) is the logo beside the
+name and, under it, what tells it apart from its group's other tiles
+(`cardHint`: "International · China" for a vendor's two endpoints, never
+the billing word the group's caption says), every tile one height and as
+many to a row as fit (two in the dialog, one on a phone); each group's
+caption has its icon (a subscription's sparkles, a key, a computer). A preset's
 `note`, or a protocol's (`Protocol.note`, sent with the protocols: the
 Gemini sign-in's terms warning), is a line under its tile's plans. The
 chat's setup card keeps its own tiles (`aiServiceTiles` in
@@ -609,8 +667,8 @@ stream shapes.
 
 ### Shared provider entries
 
-An admin can add provider entries for the whole server (Settings → Server →
-Shared AI provider, `/api/admin/ai-providers*`), so the members of a lab do
+An admin can add provider entries for the whole server (Settings → AI →
+Models › Shared with everyone, `/api/admin/ai-providers*`), so the members of a lab do
 not each need a key. A shared entry has an account entry's shape (`id, name,
 protocol, api_key, base_url, models, test_model, created_at`, plus `oauth`
 for a sign-in) and an `access`, who may use it (below). It holds an API
@@ -851,7 +909,8 @@ of three endings:
   from loopback (the desktop app's own server, a localhost install; a
   reverse proxy on the same host passes only the second test), the server
   listens on `127.0.0.1:1455` for the redirect and exchanges its code. The
-  listener takes the port only while such a sign-in waits and never with
+  listener (`gamma/oauth_callback.py`, the Gemini sign-in's too) takes the
+  port only while such a sign-in waits and never with
   `SO_REUSEADDR` on Windows, so Codex CLI's own login or another Gamma
   server holding the port makes it fall back to the other two.
 - **Device code.** Otherwise `start` also asks OpenAI for a one-time code
@@ -878,21 +937,31 @@ maintenance.
 
 The protocol `gemini-signin` signs in with a Google account through
 Gemini CLI's OAuth client and calls Google's Code Assist backend, which is
-what Gemini CLI does. Calls count against the account's Gemini CLI quota:
-the free tier, or a Google AI Pro or Ultra plan. **Google's terms forbid
-this in third-party software, and accounts have been suspended for it**
-([research note](../research/gemini-signin.md)). The developer asked for
-it anyway, so it ships with the warning as the protocol's `note`, shown
-under its card in the connect dialog, and it is never one of the chat
-setup card's tiles. The supported way to reach Gemini is the `gemini` API
-key preset. The sign-in flow is `gamma/gemini_oauth.py`, and the wire is
+what Gemini CLI does. Calls count against the account's Gemini Code Assist
+license. **Since 2026-06-18 Google serves this client only to Gemini Code
+Assist Standard and Enterprise**, an organization's license on a Google
+Cloud project. Individual accounts (free, Google AI Pro and Ultra) are
+refused at setup with "This client is no longer supported for Gemini Code
+Assist for individuals", and Google points them to Antigravity. **Google's
+terms also forbid this client in third-party software, and accounts have
+been suspended for it** ([research note](../research/gemini-signin.md)).
+The developer asked for it anyway, for an organization's license, so it
+ships with both warnings in the protocol's `note`, shown under its card in
+the connect dialog, and it is never one of the chat setup card's tiles.
+Antigravity's sign-in is not offered: posing as that client is what got
+accounts banned. The supported way to reach Gemini is the `gemini` API key
+preset. The sign-in flow is `gamma/gemini_oauth.py`, and the wire is
 `gamma/ai_protocols/gemini.py`.
 
 **The sign-in.** It uses the routes every sign-in uses
 (`/api/ai/oauth/gemini-signin/start|status|complete`, and
 `/api/admin/ai-providers/gemini-signin/*` for a shared entry), with the same
 pending-state rules as ChatGPT's: in memory, 15 minutes, bound to its
-owner, one-shot. The OAuth calls are `gamma/cloud_oauth.py`'s, the
+owner. One difference: the sign-in ends only once setup succeeds (below).
+The step's first field is the license's **Google Cloud project**, the
+protocol's one `signin_fields` entry. `complete` takes it as `project`, and
+the route passes it to the flow's `redeem` (`routers/ai.py`
+`signin_fields`), so no route branches on the protocol. The OAuth calls are `gamma/cloud_oauth.py`'s, the
 helpers the Drive backup's Google sign-in uses: an authorization URL with
 PKCE, `access_type=offline` and `prompt=consent` (so a refresh token
 always comes back), and the code traded with the client's secret, which
@@ -911,17 +980,33 @@ codes, so a sign-in ends in one of two ways:
   one is pasted (`signInAddress` in `settings/aiServices.js` knows the
   `4/0A…` shape, and the clipboard is read on focus as for ChatGPT).
 
-**Setup.** After the code is traded, `setup` finds the account's Code
-Assist project as Gemini CLI's `setup.ts` does. `loadCodeAssist` names the
-project and plan of an account that is set up. On the first sign-in of a
-free-tier account, `onboardUser` with the default tier starts a
-long-running operation, which is polled (`GET operations/…`) for up to 60 s.
-The project id is stored as the sign-in's `account_id`, the field the
-runtime conf carries, and the plan name as `plan`. Google may answer in
-other ways, and each becomes the sign-in's error: "verify this account
-first: open <link>" (`VALIDATION_REQUIRED`), the ineligible tiers'
-reasons, or a tier that needs a Google Cloud project of its own, which
-this sign-in doesn't set up. The e-mail comes from the userinfo
+**Setup.** The code is traded first, and the tokens wait in the pending
+sign-in (`tokens`). Then `setup` finds the account's Code Assist project
+as Gemini CLI's `setup.ts` does with `GOOGLE_CLOUD_PROJECT` set:
+`loadCodeAssist` names the project typed (`cloudaicompanionProject`, and
+`duetProject` in its metadata) and answers the project and plan of an
+account that is set up. A license that leaves the project out runs on the
+one typed. Otherwise the default tier is onboarded with `onboardUser`, a
+long-running operation polled (`GET operations/…`) for up to 60 s: on the
+typed project for a tier that needs the user's own
+(`userDefinedCloudaicompanionProject`), with none for a tier on Google's
+own project. The project id is stored as the sign-in's `account_id`, the
+field the runtime conf carries, and the plan name as `plan`. A project
+must be an ID (`my-project-123`), not the project number, which Code
+Assist refuses. Google may refuse in other ways, and each becomes the
+sign-in's error:
+
+- "verify this account first: open <link>" (`VALIDATION_REQUIRED`);
+- the ineligible tiers' own reasons. Without a project, `RETIRED` follows
+  them: individual accounts were retired in June 2026, so enter the
+  organization's project, or use a Gemini API key;
+- a tier that needs its project when none was typed.
+
+A failed setup leaves the sign-in waiting with its tokens. The user types
+the project, and Connect (or a paste again) tries setup once more without
+a second Google sign-in or a second trade of the one-shot code. The form
+marks a sign-in the server holds as `oauthReady`, and `busy` keeps two
+redeems from trading one code. The e-mail comes from the userinfo
 endpoint. These calls, and the token calls, go through
 `gamma/cloud_http.py`.
 
@@ -987,11 +1072,12 @@ set — some models reject it; see "Reasoning effort" below), optional `speed`
 (the provider's service tier; see "Speed" below), optional `system` override, the message's
 `images` and their budget `max_pictures` ("Pictures" below), and the context PAGES: `pages`
 (several — a report across pages) or, when empty, the one page of `page_id`
-(the open page). A message that began with `/name` carries `skill: {id,
-name, args}`, and a history item may carry one too: the server renders
-the skill's instructions ahead of the turn's text from the account's
-catalog, by id, on every request, and answers a skill it no longer holds
-with 400 kind `skill` ([skills.md](skills.md#what-the-model-reads)).
+(the open page). A message that mentions `/name` carries `skills: [{id,
+name, args}]` (an older tab's one `skill` is read too), and a history item
+may carry them too: the server renders the skills' instructions ahead of
+the turn's text from the account's catalog, by id, on every request, and
+answers a skill it no longer holds with 400 kind `skill`
+([skills.md](skills.md#what-the-model-reads)).
 A page's PDF attachment, or its text file, is derived
 server-side from its document (`documents.model.page_document`): the stored
 file it shows (`file_hash`), so a duplicated page reads the original's PDF; a
@@ -1038,7 +1124,7 @@ wording:
   a single server-sent event (`ai_protocols.base.NotAnAIStream`).
 - `too_long`: the prompt exceeds the context. Anything else is `other`.
 - `model_unavailable`: the request named a model no connection offers any
-  more (`ai_settings.ModelUnavailable`, "Models for each task"). It is
+  more (`ai_roles.ModelUnavailable`, "Models for each task"). It is
   Gamma's own refusal, a 400 before any call.
 
 `_failure_info` in `routers/ai.py` puts that `kind` beside the plain-string
@@ -1060,7 +1146,7 @@ Update key / Sign in again / Edit connection open Settings → AI → Models
 on that entry's form (`openAiKeysEditor({entry})` in App). Connect AI and
 Add your own key open the pane, and so does Choose model
 (`model_unavailable`); Network proxy (`blocked`, an admin's) opens
-Settings → Network proxy; New chat starts over. On the latest reply,
+Settings → Server › Network proxy; New chat starts over. On the latest reply,
 Retry re-sends the question through the edit-and-resend path, and Switch
 model retries with the model picked, from the favorites, else from every
 other model. The provider's own text is folded under "Details from the
@@ -1305,7 +1391,7 @@ was the size.
 ### Reasoning effort
 
 The chat keeps ONE preferred effort (the account pref `chatEffort`, set from
-the composer's model chip or Settings → AI → Chat) and sends each
+the composer's model chip, its one control: Settings has no row for it) and sends each
 model the level it takes. `GET /api/ai/model-info` names a model's levels,
 lowest first, looked up live like its context window
 (`ai_catalog.reasoning_efforts`): the entry's own listing first
@@ -1313,7 +1399,7 @@ lowest first, looked up live like its context window
 `supported_reasoning_levels`), else models.dev's `reasoning_options`
 (`{type: "effort", values}`; a model that doesn't reason or only takes a
 token budget has none). `[]` means the model has no effort control: the
-chip's menu drops its effort section and nothing is sent. A model no source
+chip's panel has no slider and nothing is sent. A model no source
 knows gets `/api/ai/models`' generic `efforts` (low / medium / high). The
 preference itself never changes with the model: `effortFor` in
 `chat/modelPrefs.js` sends it as it is when the model takes it, else the
@@ -1322,14 +1408,17 @@ nearest level the model does (a tie goes to the lower), so `xhigh` becomes
 has it. The chip shows that effective level beside the model's name. The
 server accepts `EFFORT_ORDER` (none … max) and drops anything else. The
 translated view asks for the model's lowest level unless Settings →
-Translation names one ([translation.md](translation.md) "The server").
+Language & translation names one (Reasoning effort under Translate with,
+that model's own levels, as the chip's), and sends it by the same rule:
+the nearest level the model takes (`chat/modelPrefs.js` `sentEffort`,
+[translation.md](translation.md) "The server").
 
 Every reply names what answered it: the stream's `{"model": {id, name,
 effort, speed, tools}}` line (after `{context}`) is saved on the reply as
 `model`, `effort` and `speed`. A chat whose model can't call tools carries
 `tools_off` there too, the reason, saved as `toolsOff` ("Models that can't
-call tools"). The reply's foot shows "gpt-5.5 · high" before the
-token line, with the speed as its glyph (`SPEED_ICONS` in `chat/ChatDock.jsx`
+call tools"). The reply's foot shows "gpt-5.5 · High" before the
+token line, with the speed as its glyph (`SPEED_ICONS` in `chat/ChatTranscript.jsx`
 — a bolt for `fast`, a clock for `flex`, nothing for the usual routing; the
 tooltip names the tier, since the glyph carries no text). The line comes a
 second time, corrected, when the provider's report says the turn ran at
@@ -1343,11 +1432,15 @@ come from the providers' listings alone.
 ### Speed (service tier)
 
 Providers sell a faster route to the same model: Anthropic's fast mode,
-OpenAI's and Codex's `service_tier`. One account pref covers them all:
-`chatSpeed`, set from the composer's model chip or Settings → AI → Chat. Its
-values are `ai_protocols.SPEED_ORDER`, `flex` (slower and cheaper) and
-`fast` (the premium low-latency route, around twice the price per token), or
-"" for the provider's usual routing, which leaves the field out.
+OpenAI's and Codex's `service_tier`. The names a request carries are
+`ai_protocols.SPEED_ORDER`, `flex` (slower and cheaper) and `fast` (the
+premium low-latency route, around twice the price per token), or "" for the
+provider's usual routing, which leaves the field out. The chat runs fast or
+not: one account pref covers every model, `chatSpeed` ("" or `fast`), the
+model chip's Fast button, its one control; a profile that
+still holds `flex` reads as "". The translated view's speed keeps both,
+Settings → Language & translation offering the tiers the model has
+([translation.md](translation.md)).
 
 Each wire maps those canonical names to its own (`Protocol.speeds`,
 `speed_value`), so nothing outside `ai_protocols/` knows a provider's
@@ -1362,17 +1455,20 @@ spelling:
 `GET /api/ai/model-info` names a model's tiers, cheapest first
 (`ai_catalog.speed_tiers`): the entry's own listing first (the Codex
 backend's `service_tiers`, `[{id, name}]` — source `"provider"`), else what
-the wire itself can ask for (`"protocol"`). `[]` means no speed control and
-the chip's menu drops its Speed section. Anthropic's listing carries no
+the wire itself can ask for (`"protocol"`). `[]` means no speed control, and
+the chip's panel has no Fast button without `fast` among them. Anthropic's listing carries no
 speed facts, so its answer is wire-wide: fast mode is offered for every
 model that endpoint serves. A model that doesn't take it (fast mode is the
 Opus line only) is refused upstream with the provider's own message; the
 alternative, a table of model names in the repository, would go stale.
 
-`speedFor` in `chat/modelPrefs.js` sends the preference only when the model
-has that tier. Unlike effort there is no nearest tier: paying for a speed
-the model doesn't offer, and silently dropping to the cheap one, are both
-decisions that are the user's to make.
+`fastChoice` in `chat/modelPrefs.js` sends `fast` only when the model has
+it: there is no nearest tier to substitute, since paying for a speed the
+model doesn't offer would be the wrong call to make for the user. A
+computer's agent set up to run fast of its own (Codex's config, its model's
+`speed`) is on with nothing picked, and turned off as `standard`; a
+conversation of its that ran at `flex` goes on at the agent's own speed
+(`modelChoice`).
 
 What a reply reports is the speed that *served* it, as far as the provider
 says. Each wire reads the tier out of its response — OpenAI's
@@ -1458,7 +1554,7 @@ numbered lines around it with the message, as a PDF passage's window
 
 **How much is quoted.** A selection is what the user asks about, so it gets
 the single-paper budget the request carries (`context_char_limit`,
-Settings → AI → Chat → Context size, 60,000 characters by default): a dozen
+Settings → AI → Chat › What a message reads › Single paper, 60,000 characters by default): a dozen
 dense PDF pages, where a page runs 3,000 to 5,000 characters. The question
 quotes the selected PDF passages and the selected note text within that one
 budget (`passage_budget`, `quoted_shares`). It is shared by `fair_shares`:
@@ -1486,31 +1582,30 @@ model's window when the window fit shrank the budget (`budget` below
 
 ### The picker
 
-The chat talks to one agent at a time, picked in the composer's model chip
-(`chat/AgentChip.jsx`): Gamma AI, and the agents of the account's
-computers (`chat/agents.js` `chatAgents`: Codex and Claude Code this
-computer runs that the account turned on in Settings → AI → Local agents, and
-each agent on of each of the account's other computers shown to the
-server, "Codex on TIM-PC", one entry per computer, those that keep the
-page's work folder first, an offline one's listed offline). With more than one, the chip's menu lists them first,
-each by its icon, then the picked one's models and reasoning effort
-(Gamma AI's speed too): who, then how. Gamma AI's models there are the
-favorites and the one in use, with "All models…" for the rest ("The model
-menu"). Where a computer's agent works is
-the folder chip at the bar's other end (local_agents.md "The chat's
-computer side"). A row of an agent that cannot answer now ends in a
-hint (`computerChat.agentHint`, a `MenuSelect` option's `trailing`): a
-muted "offline" for another computer that is away, an amber "not ready"
-(`.agentProblem`) for one with a problem, the whole sentence its title; it
-stays pickable, and the chat then says why. The chip then reads the agent
-first, "Codex on TIM-PC · GPT-5.5 · high" or "Gamma AI · GPT-5 · high"
-(`agentChoice`, then the model and effort, the model ellipsized first, the
-speed chosen its glyph after them, a computer agent's as Gamma AI's),
-named "Agent, model and reasoning effort"; with Gamma AI alone it is the
-model chip it always was ("GPT-5 · high", "Model, reasoning effort and
-speed"). It is shown in every bucket (a page, a folder, the library) and even when
-Gamma AI is off or unset, as long as there is an agent to pick. A viewer
-of the workspace has Gamma AI alone.
+The chat talks to one agent at a time: Gamma AI, and the agents of the
+account's computers (`chat/agents.js` `chatAgents`: Codex and Claude Code
+this computer runs that the account turned on in Settings → AI → Local
+agents, and each agent on of each of the account's other computers shown
+to the server, "Codex on TIM-PC", one entry per computer, those that keep
+the page's work folder first, an offline one's listed offline). With more
+than one, the chat window's header leads its buttons with the agent
+picker (`chat/AgentPicker.jsx`, `data-guide="chat.agent"`): a frameless
+`MenuSelect` pill naming the one picked by its icon and `agentChoice`
+("Codex on TIM-PC"); in a header narrower than 27rem it is the icon and
+its chevron alone, the name its tooltip, so the window's buttons keep
+their place. Its menu lists the agents, each by its icon, and ends with
+Manage agents… (Settings → AI → Local agents). A row of an agent that
+cannot answer now ends in a hint (`computerChat.agentHint`, a
+`MenuSelect` option's `trailing`): a muted "offline" for another computer
+that is away, an amber "not ready" (`.agentProblem`) for one with a
+problem, the whole sentence its title; it stays pickable, and the chat
+then says why. How the picked agent answers is the composer's model chip
+("The model chip"), and where a computer's agent works is the folder chip
+at the bar's other end (local_agents.md "The chat's computer side"): who
+at the top, how and where by Send. The picker is shown in every bucket (a
+page, a folder, the library) and even when Gamma AI is off or unset, as
+long as there is another agent to pick. A viewer of the workspace has
+Gamma AI alone, and no picker.
 
 The bucket's pick lasts the tab's life (`chat/computer/chatSide.js`
 `useChatAgent`), as a computer agent's model, effort and speed do; a bucket never
@@ -1543,9 +1638,9 @@ failed), and what a row offers comes from the handlers it passes (editing
 a sent message, reporting a reply and reverting a change are Gamma AI's).
 The composer is the same box with what such an agent takes (the message
 and the PDF passages, each noting its source line), its model chip the
-agent's models, efforts and where it works, the strip in the provider
-strip's slot (`ComputerStrip`), and the header Export, Find, History and
-New chat.
+agent's models, efforts and speeds, the folder chip where it works, the
+strip in the provider strip's slot (`ComputerStrip`), and the header the
+agent picker, Export, Find, History and New chat.
 History lists every agent's conversations of the bucket together
 ([chat_history.md](chat_history.md) "Every agent's conversations").
 
@@ -1559,6 +1654,77 @@ its composer and its header's buttons. A bucket never picked shows such
 an agent when no AI service is connected (`pickAgent`). What needs a
 connection still asks for one: metadata, translation, handwriting and
 dictation.
+
+### A long conversation
+
+A long conversation keeps the window around it about as fast as a short
+one (issue #194, [research note](../research/chat-performance.md)). Its
+transcript draws only the rows near its view, as the PDF viewer draws its
+pages.
+
+- **Drawn near the view.** Two IntersectionObservers on the scroller
+  (`chat/nearRows.js`) watch each row. Within a view's height of what is
+  shown, a row is drawn, in a transition so scrolling stays smooth, as a
+  comment's text is. Beyond three views it is let go. Reading back and
+  forth over a few views draws nothing again.
+- **A row let go.** It keeps its box: `data-msg-idx` (Find's target),
+  `data-motion-key`, and the height it was drawn at (120 px before it ever
+  was). Its React tree and DOM go. A keystroke in a note, a scroll of the
+  PDF or a hit test anywhere in the window then walks a few rows, not the
+  whole conversation.
+- **Rows that stay drawn.** A row stays drawn while it replies, while
+  Find is on it, while the selection reaches into it, and while it holds
+  the focus (a list ticked in Save to library, an Undo under way). When
+  the selection or the focus moves on, the rows held for it are observed
+  afresh, which reports them again. A selection over rows already let go
+  (a Shift+click far below) draws them, so a copy or *Ask about this*
+  takes them whole. A transcript out of sight (a folded window keeps its
+  size under `visibility: hidden`) or with no room draws nothing and lets
+  nothing go.
+- **Opening.** A conversation opens at its end. Its last two rows are
+  drawn before the observers report, and the count doubles until they fill
+  the view twice over. Each pass runs before the browser paints, so no row
+  in view is first painted empty. Before each paint the dock keeps the end
+  in view if it follows it (`keepEnd`, ChatDock's `keepChatEnd`). A
+  conversation is its bucket's, known by its first message, and its rows
+  are keyed by it. A bucket switch, a stored copy read after the switch and
+  an entry opened from History each open their own rows. A row that comes
+  later is drawn from the start: a message sent, a reply, or a message back
+  from being edited.
+- **Memoized rows.** A render of the dock or of App draws no row again, and
+  a streaming reply draws only its own. What the transcript hands its rows
+  keeps its identity while it reads the same. Every handler, and each group
+  of them (`approvals`, `changes`, `handoffs`, `papers`), is a stable
+  wrapper (`makeStableActions`, `shared/lib/stableActions.js`) that calls
+  the latest one of the conversation shown. An Undo that ends after a
+  switch therefore reaches the conversation it was made in. `titleOf` reads
+  data, so it is passed as it is, and the dock memoizes it on the pages it
+  reads. An error card's buttons are worked out on each render for the rows
+  that have one. App hands over `paperSave` as a new object on every render,
+  so the dock keeps it (`paperOptions`). A computer agent's conversation is
+  built again on every read; each message that reads the same keeps its
+  identity (`keepEach`, `shared/lib/keepIfSame.js`).
+- **The parse is kept.** `ChatMarkdown` (`shared/ui/Widgets.jsx`) keeps what
+  react-markdown made of the last 100 texts it was drawn with
+  (`chatMarkdownTree`, which calls react-markdown's `Markdown` as a
+  function). A row drawn again with one of them parses nothing. The key
+  carries what `assetUrl` makes of an upload's address, its workspace and
+  share link. A reply streaming in has a new text with every delta, so only
+  the text a row was first drawn with is kept.
+- **Following the end.** The dock's scroll handler no longer counts a move
+  up that leaves the view at the end as the reader leaving it. The browser
+  makes such a move when a row above is drawn shorter than it stood, a
+  picture there loads, or the window grows.
+- **Without scroll anchoring** (Safari 26 and older; `ANCHORS` in
+  `nearRows.js`), a row drawn while it lies wholly above the view moves the
+  view by what it grew, as the browser's anchoring does elsewhere. At the
+  end the browser's clamp has kept the view there already. Find draws its
+  match first (`flushSync`) and then scrolls to it, gliding only where the
+  browser anchors, because the correction would stop a glide.
+
+Covered by the e2e steps "a long conversation draws the rows near its view"
+and "where the browser has no scroll anchoring", and the touch step "a fold
+keeps the window".
 
 ### The composer
 
@@ -1635,15 +1801,15 @@ row: Enter keeps, Escape leaves it) and Move up / down.
   A reload loses it, as Codex's.
 - **Steer** hands a queued message to the reply under way. What a message
   sent while a reply runs does is the account's **follow-up** preference
-  (`chatFollowUpMode`, Settings → AI → Chat, Codex's "Follow-up behavior"):
+  (`chatFollowUpMode`, Settings → AI → Chat › Sending, Codex's "Follow-up behavior"):
   Steer, the default, which queues and steers at once, or Queue. Enter, the
   send button and a dictation's ↑ do what it says, Ctrl/⌘+Enter
   (`enterKey.js` `othersOnEnter`) the other (`followUpSteers`), as in
   Codex; the box's placeholder ("Steer the reply…", "Queue a follow-up…")
   and the button's title say which. A message that cannot steer stays
-  queued. The preference replaced `chatFollowUp` (Queue by default) under a
-  name and key of its own, since a first load stores a preference's default
-  too: every account moved to Steer once, and a choice made since stays.
+  queued. Its key, `gamma-chat-follow-up-mode`, is not the older
+  Queue-by-default preference's: a first load stores a preference's default,
+  so a stored "queue" there said nothing of a choice.
   The stream's head ends with `{"steer": id}` (`gamma/ai_steer.py`: an
   inbox per streamed reply, in memory, bound to its account, closed when
   the stream ends). `POST /api/ai/chat/steer/{id}` carries the text, the
@@ -1677,9 +1843,10 @@ row: Enter keeps, Escape leaves it) and Move up / down.
   read ahead (`TurnRead.events`). A message steered in, or the client
   leaving (Stop, a dropped connection: the reply's `stopped` is an
   `ai_client.Alarm`, which wakes what watches it), ends the reply's wait
-  for the next event at once, on every system. The call is then given up
-  (`_OpenCall.interrupt`): its call slot is freed at once, so the next
-  round never waits for one, and its socket is shut down. That ends the
+  for the next event at once, on every system. The call is given up first
+  (`_OpenCall.interrupt`), and only then does the reply go on: its call
+  slot is free before the next round opens, so that round never waits for
+  one, and its socket is shut down. That ends the
   abandoned read at once on Linux and macOS, and on Windows only when the
   provider next sends (a blocked receive there does not wake, and closing
   the socket from another thread could hand a reused handle to the read).
@@ -1781,8 +1948,9 @@ selected in a reply is quoted into the next message".
 
 ### Mentioning library papers
 
-`chat/ChatComposerInput.jsx` owns the picker. `chat/paperMentions.js` owns mention text edits
-and `MAX_CHAT_REFERENCES`, shared with `chat/ChatDock.jsx`. The six-reference UI limit
+`chat/ChatComposerInput.jsx` owns the picker. `chat/paperMentions.js` owns mention text edits,
+finding them in a sent message and the pills of what it carried, and
+`MAX_CHAT_REFERENCES`, shared with `chat/ChatDock.jsx`. The six-reference UI limit
 mirrors the API's seven-page limit (`pages`, de-duplicated server-side),
 leaving one slot for the current page.
 
@@ -1791,8 +1959,10 @@ Type `@` in the chat composer to pick a library page the way quick open
 `rankLibraryPages` (`library/librarySearch.js`) drawn by
 `library/PageOption.jsx`. With nothing typed they list the recent pages, the
 open tabs and the rest under their headings. A query matches the title or a
-folder/label chip, typos forgiven, recency breaking ties, with the matched
-characters marked. A row shows authors and year, the page's folder and label
+folder/label chip, typos forgiven, with the matched characters marked, and
+weighs where the account is (`nearBonus`): an open tab counts two thirds of
+an exact phrase, a page viewed lately up to a third, so among close matches
+the paper on screen or beside it comes first. A row shows authors and year, the page's folder and label
 chips, and a check once attached, "Current" on the open page, or else its
 time. In a narrow dock the time goes and the chip line shortens
 (`.chatMentionPicker`'s container query). Arrow keys choose a result; Enter
@@ -1803,7 +1973,14 @@ picker lists and searches through the same `rankLibraryPages`, as rows to
 tick.
 
 References persist for follow-up questions and are saved as `contextPages`
-on each user message. Loading a conversation restores its last references;
+on each user message. A sent message shows what went with it, each once,
+in the pills over its text (`paperMentions.sentChips`): the files picked
+from the computer, the open page's PDF, then each page of its context,
+which opens on a press and wears the PDF icon when its PDF went along (its
+title among the message's `pdfs`). In its text an `@“title”` is drawn as
+an accent `@title` without the quotes (`.chatMsgPage`, `pageMentions`),
+a button that opens the page when it names one of the context's pages; it
+copies as written (`data-mention`). Loading a conversation restores its last references;
 editing an earlier message reuses that message's references. Each contributes
 its title, metadata, summary, and PDF excerpt (or native PDF) or text
 file's numbered lines (head and outline), its open comment threads, with
@@ -1822,12 +1999,14 @@ missing pages and non-page blocks are ignored.
 
 ### Running a skill
 
-Type "/" at the start of the composer to pick one of the account's skills
-or a built-in one; a message that begins with `/name` sends its
-instructions ahead of the text after the name. The picker shares the "@"
-picker's shell and key rules (`chat/ComposerPicker.jsx`). The message
-carries `skill: {id, name, args}`, its user bubble a `/name` chip, and it
-never steers: it waits in the queue as a turn of its own. Gamma AI and a
+Type "/" at the start of a word, at the message's start or further on, to
+pick one of the account's skills or a built-in one; a message that
+mentions `/name` sends its instructions ahead of the text, the text after
+the name what it works on, and one message runs several. The picker
+shares the "@" picker's shell and key rules (`chat/ComposerPicker.jsx`).
+The message carries `skills: [{id, name, args}]` and keeps its text whole,
+its user bubble marking each mention, and it never steers: it waits in the
+queue as a turn of its own. Gamma AI and a
 computer's agent both run skills; the library agent can also load one
 itself with `load_skill`. [skills.md](skills.md) has the format, the
 catalog, the turn the model reads and the Settings sections (Settings → AI → Chat).
@@ -1906,10 +2085,17 @@ notes. The server resolves all four against the request's context pages.
     120 ms after the last change) turns the cursor chip into a "Selection
     in this note" chip. It survives the editor closing when the chat input
     is clicked, and is dropped once sent.
-  - A Ctrl+drag across rendered text. `sourceRangeOfSelection`
-    (`editor/clickToSource.js`) maps both ends back to source offsets and
-    widens an end inside a formula to the whole formula. A selection it
-    can't place attaches its block instead.
+  - A Ctrl+drag across rendered text, in one note or across several
+    ([ui-design.md](ui-design.md#selecting-notes)). Each note's part
+    (`editor/noteText.js` `noteTextParts`) becomes a chip of its own.
+    `sourceRangeOfSelection` (`editor/clickToSource.js`) maps its ends
+    back to source offsets and widens an end inside a formula to the whole
+    formula. An end the selection runs past is the source's own end, so a
+    note selected whole goes with its markup. If the chips would take the
+    message past its limit, none of them is attached. A selection in one
+    note that can't be placed attaches its block instead. A plain drag
+    that crossed into another note closed the editor, and drops the
+    Selection that the Cursor chip kept from it.
 
   `ai_context.request_note_selections` validates them and labels them S1,
   S2… (`MAX_NOTE_SELECTIONS`: 12 attached plus the editor's). The prompt
@@ -1943,9 +2129,9 @@ a block chip.
 
 Reasoning models burn invisible tokens — keep `max_tokens` generous (empty
 responses raise with the finish reason). `/api/ai/models` feeds the chat
-panel's model chip and the prompt editor (four editable prompts: chat system,
-metadata extraction, PPT citation — defaults in `ai.py` — and the library-agent
-base prompt, default in `ai_tools/prompt.py`).
+panel's model chip and the prompt editor (four editable prompts: Chat system
+prompt, Metadata extraction, Slide citation — defaults in `ai.py` — and With
+tools, the library agent's base prompt, default in `ai_tools/prompt.py`).
 
 ### Pictures
 
@@ -1986,7 +2172,7 @@ wires (`OPENAI_PICTURE_TOKENS`). The window estimate counts that
 (`prompt_tokens(picture_tokens=)`).
 
 **One budget.** `max_pictures` is one budget for all of a message's
-pictures (Settings → AI → Chat → "Pictures per message",
+pictures (Settings → AI → Chat › What a message reads › "Pictures per message",
 `gamma-chat-pictures`; default `DEFAULT_BUDGET` 12, at most `MAX_BUDGET`
 64). `fit` fills it in `GROUP_ORDER`: the user's pictures, then selection
 crops, then attached handwriting, then area highlights. `MAX_AREA_CROPS`
@@ -2091,7 +2277,7 @@ What it can reach depends on where the chat is opened — every chat declares an
 The request also carries `permissions`, the tool map of the chat's KIND with
 one state per permission (see below), and `granted`, the permissions this
 conversation allowed on an approval card. Optional `agent_system` is a custom base
-prompt (the Prompts pane's "Library agent" entry, default
+prompt (Settings → AI → Chat › Prompts' "With tools" entry, default
 `ai_tools.AGENT_PROMPT` via `/api/ai/models`). The scope and permission lines
 are always appended mechanically to the base prompt, so a custom prompt can
 change the agent's style but not widen its reach. Everything off (or no/invalid
@@ -2116,24 +2302,26 @@ owner, and through an integration token only a write-scope one. A workspace view
 token gets the reading tools only (the prompt then says changes are not
 available here), and `run_agent_tool` refuses a changing tool called anyway.
 
-### Permissions and knobs (Settings → AI → Tool usage)
+### Permissions and knobs (Settings → AI → Tools & permissions)
 
 The **Assistant tools** switch (`gamma-ai-agent-enabled`, default on)
-governs tool use in every chat. The **Tools** switch in the chat header's
-settings popover (the settings kit's `Toggle`, over the kind's
-permissions, guide anchor `chat.tools`) edits the same account
+governs tool use in every chat. The chat header's settings popover has the
+same switch in the same words (the settings kit's `Toggle`, over the kind's
+permissions, guide anchor `chat.tools`), editing the same account
 preference; New chat does not reset it.
-Under the permission table, **Fetch blocked papers in the background**
+In Web, **Fetch blocked papers in the background**
 (`gamma-ai-fetch-background`, default on) lets a blocked fetch's card hand
-the page to Gamma Connector without a click, and **Read long papers with a
-helper** (`gamma-ai-delegate-reads`, default on) offers `read_paper`, which
-gives one document to a second agent and keeps only its cited answer
-([ai_tools.md](ai_tools.md#read_paper)). Both are account-wide, not
-per-chat-kind: they change how a tool works rather than what a chat may
-reach.
+the page to Gamma Connector without a click. In Replies, **Read long
+papers with a helper** (`gamma-ai-delegate-reads`, default on) offers
+`read_paper`, which gives one document to a second agent and keeps only
+its cited answer ([ai_tools.md](ai_tools.md#read_paper)). Both are
+account-wide, not per-chat-kind: they change how a tool's work runs rather
+than what a chat may reach. Whether an agent's note and drawing changes
+ask first or land as suggestions is the account's review mode, set from
+the page header, not here ([Reviewing changes](#reviewing-changes)).
 
 Which tools a chat may use is configured per chat KIND — there are three
-(`CHAT_KINDS` in `app/prefDefs.js`, `CHAT_KIND_ROWS` in `settings/AssistantTools.jsx`):
+(`CHAT_KINDS` in `app/prefDefs.js`, their names `CHAT_KIND_TEXT` in `chat/toolCatalog.js`):
 
 - **Folder chat** — the home/folder view (`agent_scope: "folder"`).
 - **PDF chat** — a page with a PDF attached (`agent_scope: "page"`).
@@ -2145,7 +2333,10 @@ server, `chat/chatSettings.js` in the client):
 - **Allow**: its tools run whenever the model calls them.
 - **Ask**: its tools are offered, and each call waits for the user's answer
   on an approval card in the reply ([Asking before a call](#asking-before-a-call-approvals)).
-- **Off**: its tools are not offered, and a call is refused.
+  In Reviewing, a tracked tool's call does not wait: its change is made as
+  a suggestion ([Reviewing changes](#reviewing-changes)).
+- **Off**: its tools are not offered, and a call is refused, in either
+  review mode.
 
 Reading is allowed by default and changes ask: Save papers, Create pages,
 Rename pages, Move pages, Restore deleted pages, Delete pages, Organize
@@ -2158,19 +2349,25 @@ or Off. Every other permission takes all three states, the deletions too:
 each deletion records what its revert needs ([ai_tools.md](ai_tools.md)
 "Reverting a note change"), so whether it asks first is the user's choice.
 
-Settings → AI → Tool usage → Tools compares permissions in a table: named, explained
-rows grouped into **Read your library**, **Web research**, and **Make changes**,
-with a column for each chat kind. Each cell is a state menu whose icon shows
-the state: a green check, the accent's question mark, a muted ban.
-Unavailable tools show a dash. On narrow panes, each tool's labeled menus
-sit below its description. Each column offers four presets:
+Settings → AI → Tools & permissions → Tools gives each chat kind a row
+whose menu offers four presets (`settings/ToolAccess.jsx`, the words and
+glyphs of `PRESETS` in `settings/AssistantTools.jsx`), each choice saying
+what it allows:
 
 - **Read library**: library reading only.
 - **Read & search**: reading, web search and fetching.
 - **Ask before changes**, the default: also the changing tools, each asking first.
 - **Allow all**: everything without asking, the deletions included.
 
-Individual changes show **Custom**. The stored map is account-synced. Its
+A kind whose tools are set one by one reads **Custom**, which its menu
+then offers too. Under the kind rows, **Each tool** unfolds the comparison
+table (`AgentToolMatrix`), which sets one tool at a time and offers no
+presets: named, explained rows grouped into **Read your library**, **Web
+research**, and **Make changes**, with a column for each chat kind whose
+head only names it. Each cell is a state menu whose icon shows the state:
+a green check, the accent's question mark, a muted ban. Unavailable tools
+show a dash. On narrow panes, each tool's labeled menus sit below its
+description. The stored map is account-synced. Its
 localStorage JSON is `gamma-ai-agent-perms` = `{folder, pdf, notes}` →
 `{list, read, block_read, view, search, show, skills, web_search, web_read,
 publisher_cookies, save, create, rename, move, restore, delete, organize,
@@ -2225,16 +2422,17 @@ choice. Turning cookie use off does not disconnect publishers or affect
 interactive PDF saves. **Use skills on its own** (`skills`, Allow or Off,
 default Allow) arms `load_skill`, where the account has a skill the
 assistant may load; Off leaves "/" working. One skill at a time is the same
-choice in Settings → AI → Chat: the editor's *The assistant may use it on
-its own* for the account's own, *Only from /* for a built-in
+choice in Settings → AI → Chat: a skill's *How /name is offered*,
+*Assistant may use it* or *Only when typed*
 ([skills.md](skills.md#load_skill-the-agent-loads-a-skill-itself)). Plus:
 
-- **Tool rounds** (`gamma-ai-tool-rounds` → request `tool_rounds`, default 32,
+- **Tool rounds** (Replies; `gamma-ai-tool-rounds` → request `tool_rounds`, default 32,
   user-tunable 1–100) — provider round-trips one message may use.
-  **Unlimited rounds** (`gamma-ai-tool-rounds-unlimited` → request
+  Its **Unlimited** switch ("Unlimited rounds", `gamma-ai-tool-rounds-unlimited` → request
   `tool_rounds_unlimited: true`) lifts them and the change limit for a
   streamed reply ("The tool loop").
-- **Read window** (`gamma-ai-read-chars` → request `read_char_limit`, default
+- **Read window** (Settings → AI → Chat › What a message reads, beside the
+  other text budgets; `gamma-ai-read-chars` → request `read_char_limit`, default
   20 000) — the most document text one `read_page` call may return, and the
   cap on the notes it shows; long papers are read in windows of this size.
 
@@ -2318,13 +2516,13 @@ In the chat, a model with a "no tools" verdict shows a **No tools** chip
 before the model chip while the chat would use tools, with the reason on
 hover. A click checks it again: Test with `tools_model`, on an own
 connection or by an administrator; anyone else is told an administrator can
-check it in Settings → Server. The chip's quick list reads "model · no
-tools" (`modelLabel` in `chat/modelPrefs.js`), the model menu tags the row
+check it in Settings → AI → Models. The model chip's panel lists it as "model ·
+no tools" (`modelLabel` in `chat/modelPrefs.js`), the model menu tags the row
 "no tools" ("The model menu"), and the agent's intro and
 placeholder give way to the plain chat's. A reply that brings a verdict the
 registry didn't have reads `/api/ai/models` again, so the chip shows at once.
-In Settings → AI → Models' connection cards (and Settings → Server's shared rows), each
-model tag carries a check (calls tools), a ban (no tools, with the reason and
+In Settings → AI → Models' connection cards (the shared ones under Shared with everyone too), each
+model chip carries a check (calls tools), a ban (no tools, with the reason and
 date) or nothing (not checked yet), and a click on the tag checks that model
 again; the list is read again after it.
 
@@ -2353,10 +2551,9 @@ A call of a tool whose permission is Ask waits for the user
    It shows the change as `diff`, a list of `[kind, text]` pairs: `ctx` kept,
    `del` removed, `ins` added (`ai_tools.text_diff`). Words are compared one
    by one, and CJK text character by character; long kept stretches are cut
-   around "…". A note edit's preview also has `text`, the block's whole
-   new text, which its note draws against what it says (below). A page
-   move has `from` / `to` instead. A created or moved
+   around "…". A page move has `from` / `to` instead. A created or moved
    block has its `parent`, and `src_title` when it leaves its page. A
+   deletion has its `block_id` and how many notes go with it (`children`). A
    saved paper has the folder it goes `to` and its source as the `diff`,
    plus `existed` and `page_id` when the library holds it already. A
    restored page has the folders it goes back `to`. A folder or label
@@ -2399,6 +2596,13 @@ would learn of it only once it is collected. `wait_for` then returns `"stopped"`
 ends. Nothing runs for that call, not even one allowed a moment before, and
 no further provider round is opened.
 
+In Reviewing ([Reviewing changes](#reviewing-changes)),
+`ApprovalGate.asks` is false for a tracked tool (`TRACKED_TOOLS`): its call
+gets no card and its change is made at once, as a suggestion. Every other
+asking tool asks as in Editing. A call that would change a page the
+account set to Reading is refused by its plan, so it gets no card either
+([Reading a page](#reading-a-page)).
+
 Only a streamed request of a signed-in account can ask (`_chat_scope`'s
 `can_ask`). A request without a stream arms no asking tool, and the context
 export shows the tools as the streamed chat would. The agent prompt says
@@ -2410,6 +2614,7 @@ stays while any armed tool asked at the start of the conversation, so the
 system prompt reads the same before and after a grant and the cached
 prefix holds. An asking `edit_block` or `create_block`
 streams no `progress`, so the note is not typed in before the user decides.
+In Reviewing they ask nobody, so they stream it.
 
 In the client (`chat/ApprovalCard.jsx` on the shared card shell
 `chat/ApprovalShell.jsx`, its rules in `chat/approvals.js`),
@@ -2417,30 +2622,28 @@ the card stands under the streaming reply's pill, which reads "Waiting for
 your approval" until the user answers. The card
 carries the `chat.approval` guide anchor and emits `approval.shown` while it
 is up, so a hint beside the first one ever shown explains the four answers
-([onboarding.md](onboarding.md)). The card
-names the change ("Add to a note in “Paper”") and the permission, and shows
-the diff. Its four buttons are **Allow once** (primary), **Allow in this
-chat**, **Always allow** and **Don't allow** (ghost). Don't allow opens one
-line, "Tell Gamma AI why, or what to do instead (optional)", with its own
-Don't allow (Enter) and Back (Escape); it takes the focus unless that
-would raise an on-screen keyboard (`touchTyping()`). Once answered the card
-says "Allowed. Gamma AI goes on…" or "Not allowed. Gamma AI goes on without
-it…", as a computer agent's card names its agent. The buttons never take
-the focus themselves, so typing in the composer cannot answer a card. A deletion's
-card (`isDeletion`: a `delete_*` tool) has the same four, its Allow once
-`primary danger`.
+([onboarding.md](onboarding.md)). The card names the change ("Add to a note
+in “Paper”") and the permission, and shows the diff. Its four buttons
+(`approvals.toolAnswers`, then the shell's own Don't allow):
 
-A note edit's card (`edit_block` with the preview's `text`) is drawn in
-its note too, wherever the note shows, as tracked changes
-([Watching the agent work](#watching-the-agent-work-live-footprint)): the
-text the card would write against what the note says now, with the card's
-four answers on the bar under it (the shell's `ApprovalAnswers`: Don't
-allow opens the card's line for what to do instead, and a refusal is said
-on the bar). An answer there is the card's own, through the latest
-render's `decideApproval` (so Allow in this chat files its grant under the
-conversation as it is now), which the card then shows as answered
-(`answered`); an answer on the card, the call's action or the end of the
-reply takes the drawing away (`noteReview.settle`).
+- **Allow once** (primary) runs the call.
+- **Allow in this chat** also stops asking for this permission in this
+  conversation.
+- **Always allow** also sets the permission to Allow for this kind of chat.
+- **Don't allow** (ghost) opens one line, "Tell Gamma AI why, or what to do
+  instead (optional)", with its own Don't allow (Enter) and Back (Escape).
+  The line takes the focus unless that would raise an on-screen keyboard
+  (`touchTyping()`).
+
+Once answered the card says "Allowed. Gamma AI goes on…" or "Not allowed.
+Gamma AI goes on without it…", as a computer agent's card names its agent.
+The buttons never take the focus themselves, so typing in the composer
+cannot answer a card. A deletion's card (`isDeletion`: a `delete_*` tool)
+has the same four, its Allow once `primary danger`. A change allowed on
+its card is journaled kept. It is drawn only while its row in the chat
+shows it ([Reviewing changes](#reviewing-changes)).
+
+The two grants:
 
 - **Allow in this chat** is kept per account and conversation in this
   browser: localStorage `gamma-ai-chat-grants`, keyed by the conversation's
@@ -2688,53 +2891,831 @@ notes panel shows where the agent is, not just what it did.
   start. For a create, a ghost row appears under the named parent after the
   named sibling. When the action lands, the reload swaps in the real block.
   Only armed edit/create tools are previewed; other tools' arguments are
-  never streamed. Non-stream callers never see progress lines.
-- A note's edits are drawn in the note as tracked changes, as in Overleaf's
-  review, by the permission they ran under, never asking twice. An edit set
-  to Ask is drawn before it is written, with its card's answers (above);
-  once allowed there it is not drawn again (its action carries `approval`).
-  An edit or a new block that ran without asking (Allow in Settings, or a
-  grant of the chat or of every chat) is drawn after it landed, as a record
-  that waits on nothing. The dock hands each action to `chat/noteReview.js`
-  (`landed`, with its conversation, reply and index), which keeps the
-  block's text before and after it (the action's `revert`); several edits
-  of one block in a row are one change, from the text before the first to
-  the text after the last. The note draws it while it still says what the
-  AI wrote: an open editor, a word typed since or a row that cannot be
-  edited shows the text as it is.
-  `editor/mdDiff.js` merges the two texts into one Markdown source with
-  marks around what changed. It compares lines first, then the words of two
-  lines of the same shape, a code fence, a formula across lines and a table
-  being one unit and a formula, code span, link, picture, ref, mention or
-  HTML tag one word, so each construct renders whole and the new text's
-  structure stands. A word that went goes in plain, its emphasis marks and
-  tags dropped and its punctuation escaped. `BlockMarkdown`'s `diff` adds
-  `rehypeDiffMarks` between the sanitizer and KaTeX, which turns the marks
-  into `<del class="mdDiff">` / `<ins class="mdDiff">` (the approval card's
-  colours), and a code block or display formula into a `.mdDiffBlock` with
-  a bar at its side; a new block's text renders as it is, tinted whole. The
-  bar under a record (`editor/NoteReviewBar.jsx`) has **Revert** (each step
-  back, newest first, through the dock's `sendRevert`, marked in its
-  conversation as a row's revert is; it waits while that reply streams, as
-  the rows do), **Hide** (no longer drawn; the note keeps the text) and,
-  with more than one change on the page, **Hide all**. Nothing there reads
-  as an approval: the write is done. A revert that stops says why, with
-  **Revert anyway** where it can be forced and no diff to show; it sends
-  the user to the chat's row for one whose row would show what forcing
-  writes. A revert or redo from a row stops the drawing. A note change's
-  link in the reply's list draws it again as it opens the note (`show`,
-  with the steps `changeSteps` finds in the saved conversation: the action
-  and the edits of its block chained to it), hidden, allowed on its card or
-  from before a reload. A press on the drawn text opens the editor where
-  it was pressed.
+  never streamed. Non-stream callers never see progress lines. App drops
+  `progress` on a page the account set to Reading, where the call will be
+  refused ([Reading a page](#reading-a-page)).
+- In Reviewing, a change is drawn where it landed as a suggestion until
+  someone who edits the page accepts or rejects it, and in either mode a press on its row in
+  the chat shows it there: [Reviewing changes](#reviewing-changes).
 
 The marks, previews and the scan are display-only: they live in App state
 (`aiMarks`, `aiLive`, `aiScan` → `rowProps` → `BlockRow`/`BlockTree`),
 clear on page switch and when the reply ends, and never enter the block
-tree, the undo history or the op queue. The tracked changes are held in
-this tab too, across page switches (`chat/noteReview.js`, the last 200
-blocks' changes), never saved: a reload draws none until a row's link
-asks, and the reply's rows keep the undo.
+tree, the undo history or the op queue.
+
+### Reviewing changes
+
+The account takes changes to its pages in one of two modes, Editing or
+Reviewing, as Overleaf's editor and Word's Track Changes offer them. In
+Reviewing, the person's own edits and their agents' are suggestions. Gamma
+AI's changes in the chat, an assistant's over MCP
+([mcp.md](mcp.md#undoing-a-change)) and a person's own are one kind of
+change, in one journal. Every place that decides one decides the same
+change: where it is drawn, the page header's menu, the reply's row in the
+chat, the connection's Changes in Settings and MCP's `undo_change`. In a
+shared workspace every member who edits sees and decides every suggestion
+on a page, whoever made it (below). A third choice in the same menu,
+Reading, locks one page for the account alone ([Reading a page](#reading-a-page)).
+The survey behind the journal, and the design this mode replaced, is
+[research/ai-change-review.md](../research/ai-change-review.md).
+
+**The two modes.** The mode is the account pref `ai-review`
+(`agent_changes.REVIEW_PREF_KEY`, in `db.USER_PREF_KEYS`). `true` is
+Reviewing; `false` or unset is Editing. The server reads it with
+`agent_changes.reviewing(account)`, and no account (a share link's
+visitor) is Editing.
+
+- **Editing**, the default.
+  - A person's edit goes through untracked. It closes the suggestions it
+    makes moot ("What every other batch settles", below).
+  - An agent's change waits for consent as the permissions say: the chat's
+    approval card ([Asking before a call](#asking-before-a-call-approvals))
+    or the MCP client's own question ([mcp.md](mcp.md#asking-first)).
+  - Once allowed it is written and journaled kept, and nothing is drawn. A
+    press on its row in the chat shows its diff where it landed, until it is
+    hidden (below).
+- **Reviewing.**
+  - Every change the person makes to a page from their own session is
+    written at once and journaled open, authored by them ("A person's
+    changes", below).
+  - A tracked tool's change is written at once, without asking. The chat
+    shows no card, and MCP sends no question. A permission set to Off still
+    blocks the tool: it is not armed.
+  - Both are suggestions, drawn where they landed until someone who edits
+    the page accepts or rejects them.
+  - Every other agent change asks, or not, as in Editing, and is kept: a
+    page tool, `create_page`, a folder or label, a comment or a resolve,
+    `undo_change`.
+- **The tracked tools** (`ai_tools.registry.TRACKED_TOOLS`, the TOOLS
+  entries with `tracked: True`) are those whose change Gamma draws where it
+  lands. They are `edit_block`, `create_block`, `move_block`,
+  `delete_block`, `highlight`, `draw`, `add_text_box`, `place_picture` and
+  `add_sheet`.
+- **When the mode is read.** The chat reads it once per request
+  (`_chat_scope`'s `reviewing`), MCP once per tracked call (`call_tool`),
+  and a person's write once per request (`auth.person_of`). A suggestion
+  stays one after the account goes back to Editing, until it is decided.
+- **Where it is set.** The page header's switch sets it
+  (`editor/ReviewMode.jsx`, below), through `/api/prefs/ai-review`
+  ([api.md](api.md)). A write of it tells the account's open tabs
+  `{t: "review_mode"}` (`routers/prefs.write_pref`), and each reads the
+  mode again. It never syncs to Gamma Cloud: the suggestions are this
+  server's.
+
+**What the model is told.**
+
+- A suggestion's tool result ends with `agent_changes.SUGGESTED`. It says
+  the change is made as a suggestion the user or a collaborator accepts or
+  rejects in Gamma, and not to make it again. MCP's answer carries the same
+  line.
+- In Reviewing, a `delete_block` whose subtree would pass
+  `_DELETE_REVERT_MAX` is refused, since Reject could not put it back. The
+  model is told to ask the user to delete it, or to switch Gamma to Editing.
+  - In Editing it is made, and its result says it was too large to record
+    for a revert.
+- In Reviewing, a paste (`create_block` of several blocks) whose record
+  would pass `_DELETE_REVERT_MAX` is refused before anything is written,
+  since Reject could not delete it again. The record is built from the
+  planned inserts. The model is told to paste it in parts, or to ask the
+  user to switch Gamma to Editing.
+  - In Editing it is made, and not journaled; its result says it was too
+    large to record for a revert.
+- Both refusals start with `error:`, so the chip is an error and MCP
+  answers `isError`.
+- A suggestion the journal cannot keep (`agent_changes.record` raised or
+  kept nothing) stands as written. Its result ends with
+  `agent_changes.UNTRACKED`, which tells the model to tell the user.
+- The system prompt does not name the mode, so a switch keeps the cached
+  prefix. Its sentence about asking follows the permissions alone.
+
+**A person's changes** (`gamma/change_tracking.py`, called from
+`gamma/ops.py`).
+
+- **Who is a person.** `ops.Person(account, tracked)` names the account a
+  batch is from and whether it was Reviewing when the request came. Only a
+  person's own session routes pass one: `POST /pages/{id}/ops`, the
+  `/blocks` routes and the cross-page reorder
+  ([collab.md](collab.md#who-a-batch-is-from)). `auth.person_of` answers
+  None for an integration token, a share link (`?share=`, its visitor
+  signed in or not), no account and the clients `sync` and `disk`. The
+  machines never track: the mirror, the vault, Zotero, the metadata, OCR,
+  the imports, the clip, the seed, the agents (`ai`) and a revert
+  (`revert`).
+- **What a batch captures.** `ops._Batch` collects a step per op while it
+  holds each one's before and after, for a tracked person, outside the
+  folder and label trees and never for the page root.
+  - A `set` records the text before and after and the changed keys' old
+    and new values. A set that changes nothing records nothing.
+  - An `insert` records only a real insert, never the create-if-absent
+    echo.
+  - A `move` reads the old place first, and a move that changes nothing
+    records nothing.
+  - A `delete` records the subtree rows. A `merge` records nothing of its
+    own: its moves, set and delete do.
+  - The properties no person reviews (`ops.UNTRACKED_PROPS`: `collapsed`,
+    a fold; `t0`, a new object's stamp; `recording`, a recording's own
+    state) make no row. They are kept current in the author's own open
+    create, so a Redo of a rejected new recording puts back its segments.
+  - An ink group's `ink_url`, `ink_strokes` and `pdf_position`
+    (`ops.INK_KEYS`) are recorded together.
+- **Journaled in the batch.** `change_tracking.track` writes, folds or
+  drops rows on the batch's own connection, under its write lock, before
+  it commits. The change and its suggestion stand or fall together.
+- **A person's row** has `source` `person` (`agent_changes.PERSON`),
+  `account` the author, `token_id` `''` and `agent` `{}`. Its `tool` comes
+  from the block's kind: `create_block`, `edit_block`, `move_block` or
+  `delete_block` for a note, `highlight`, `draw` for an ink group,
+  `add_text_box`, `place_picture` or `add_sheet`. Its `kind` is `edit`,
+  `create`, `move`, `delete` or `props`, and its `summary` a short English
+  line.
+- **Its record** is the agents' shape ([ai_tools.md](ai_tools.md#reverting-a-note-change)).
+  A block with the blocks made under it in the same batch, or later under
+  the author's own open create, is one paste (`{blocks}`, parent first).
+  A change of an existing block's properties is the kind `props`,
+  `{before: {key: value | null}, after}`.
+- **Rows per author and block.** A step folds into the author's newest
+  open row of its kind on the block while no one else's open row on it is
+  newer and the block, just before the write, is as that row left it
+  (`_Journal._foldable`). So many saves of one person's typing, strokes or
+  drags on one block are one suggestion. A step never folds into another
+  author's row, so a Reject never takes someone else's work with it.
+- **The fold rules.**
+  - A text folds into the author's `edit` (its `after`), or into the text
+    of their create or its paste entry. Typed back to its `before`, the
+    `edit` row goes.
+  - Properties fold into their `props` row, each key's first `before`
+    kept, or into their create's `props`. All back as they were, the row
+    goes.
+  - A block made under one the author's own open create covers joins that
+    row as a paste entry. A new note with its children, or a page of paper
+    with its drawings, is one suggestion.
+  - A move folds into their `move` (its `to`; back where it was, the row
+    goes), or into their create's place. A block moved out of its own
+    paste's tree becomes a create of its own there, and one moved into
+    another of their creates joins it.
+  - Deleting blocks that are all the author's own new ones takes their rows
+    away and journals nothing. It does so only while each block is as their
+    create left it (its text and the properties anyone sees), and no one
+    else's row and no comment thread is on them. Otherwise the deletion is
+    a `delete` row, and a Reject brings the block back.
+  - Putting back the top of the author's own open `delete` takes that row
+    away. Putting back the top of someone else's closes that row as undone,
+    and the insert is the author's own create.
+  - Everything else is a new row.
+- **When a row is made.** A row's `at` is when it was made, never moved by
+  a fold. The rows one batch makes are a microsecond apart in op order, so
+  Reject all walks them newest first.
+- **Too large to keep.** A row whose record would pass
+  `PERSON_REVERT_MAX` (2 000 000 characters) refuses one op:
+  `OpError(403, TOO_LARGE, conflict="untrackable")`
+  (`ops.UNTRACKABLE`). For a new row that is its first op (a paste's top),
+  so the client drops the paste whole. For an older row it is the op that
+  last changed it. The rest of the batch goes. A block that would push an
+  earlier batch's create past the limit does not join it: the batch's
+  blocks under it are a create of their own, so a paste longer than a batch
+  is one suggestion per batch past the limit.
+- **Pruning.** A new row prunes the author's decided person rows to the
+  newest `KEEP_PER_PERSON` (100), none older than `KEEP_DAYS`. A fold
+  prunes nothing.
+- **A move to another page** (`ops.move_across_pages`) carries the open
+  rows on the subtree to the destination page (`change_tracking.carry`),
+  whoever moves it. A Reviewing person's move is then journaled there,
+  folding into or withdrawing what it carried: a new note moved on is still
+  one suggestion, and a note moved away and back is none. Both pages are
+  nudged.
+
+**What every other batch settles** (`change_tracking.settle`). An Editing
+person's batch, an agent's, a machine's and a revert's go through
+untracked. In the same transaction they close what their writes make moot.
+No open row outlives its block unless an open `delete` row covers that
+block.
+
+- An Editing person's text written into a block closes as kept the open
+  rows on it made for the same account: their own AI's, and their own
+  earlier suggestions (a paste row that covers the block included). The
+  words are theirs now. Other authors' rows stay open and draw as "edited
+  since". The client accepts nothing on typing.
+- A deletion closes as undone the open rows, but delete rows, on every
+  block it took and did not insert again. An agent's deletion
+  (`ops.AGENT_CLIENT`) is a suggestion in Reviewing, so the registry closes
+  them once it is journaled kept or not journaled
+  (`change_tracking.close_deleted`). An accepted `delete` row does the same.
+- A join (`merge`) closes as kept the open rows on the joined block: their
+  words stand in the block it joined.
+- Inserting the top of an open `delete` row again closes that row as undone,
+  by any writer.
+
+**The journal** (`gamma/agent_changes.py`, the table `agent_changes` in the
+workspace's `pages.db`).
+
+- **What is journaled.** `ai_tools.registry.run_agent_tool` journals each
+  agent change whose revert record `ai_revert` takes back
+  (`agent_changes.KINDS`): an edit, a new note or paste, a move, a deletion,
+  a property change, a drawing, a highlight, a page made.
+  - It does so when the scope names its `journal`, `{source, token}`. The
+    chat's router sets `chat` and the token that drives it. MCP's `_writes`
+    sets `mcp` and the connection.
+  - The action carries the row's `change_id`, so the conversation and the
+    journal name the same change. Its `change_state` is the state it starts
+    in: `open` for a tracked tool in Reviewing, else `kept`.
+  - A person's rows are written by the op batch (above).
+- **A row** holds the account it was made by or for, the agent's stamp, its
+  `source` (`chat`, `mcp` or `person`), the tool, the kind, the block and
+  page, and the revert record (before and after). Two times record what was
+  decided, `kept_at` and `undone_at`, both `''` while it is a suggestion.
+  The open rows of a page are read through `idx_agent_changes_open`, and the
+  prune through `idx_agent_changes_bucket`.
+- **Its state.** A suggestion is **open** until someone accepts it
+  (**kept**) or rejects it (**undone**). A kept change can still be undone,
+  and a redo of an undone one keeps it.
+- **The nudge.** Each change of a row (made, dropped, closed or decided,
+  not a fold) sends a content-free `{t: "ai_changes", ws, page_id}` to the
+  tabs that may draw the page and to the author's
+  (`agent_changes.nudge`, `collab.publish_page`,
+  [collab.md](collab.md#rooms-and-the-socket-gammacollabpy-routerscollabpy)).
+  The tabs hear it as the window event `gamma:ai-changes`.
+- **Rows travel with the batch.** The rows a batch made or updated, the
+  ids it dropped and the ones it closed ride on the batch's answer and its
+  fan-out as `changes` (`{rows, dropped, closed: {id: kept
+  | undone}}`), to the peers that see suggestions. So no tab reads the page
+  again while someone types ([collab.md](collab.md#who-a-batch-is-from)).
+- **What the journal holds.** Of the decided changes, it holds the newest
+  `KEEP_PER_CONNECTION` (500) per account, source and connection, a
+  person's `KEEP_PER_PERSON` (100), none older than `KEEP_DAYS` (30). A
+  suggestion stays until it is decided.
+  - The table is this copy's alone (`ws_backup.PRIVATE_TABLES`): no backup,
+    mirror or Gamma export carries it. A backup restored over the
+    workspace keeps every open row as kept (`agent_changes.keep_open`),
+    since the notes no longer read as they recorded, and nudges their pages.
+  - A page deleted for good takes its rows with it (`ops._purge`), so the
+    files only their records named are collected
+    ([user_db.md](user_db.md#stored-files)).
+  - Migration step 74 drops `cleared_at` and keeps the rows still open from
+    before the mode existed ([migrations.md](migrations.md)).
+
+**Who sees and decides** (`routers/agent_changes.py`). A page's suggestions
+are its editors'.
+
+- A member whose role edits (`integrations.EDITING_ROLES`: owner, editor)
+  sees every open row on a page, whoever made it or had it made, and may
+  accept or reject any of them from a signed-in session.
+- A viewer and a share link's view read none (an empty answer, not a 403),
+  so their watch stays quiet.
+- Accepting is a session's. An integration token gets 403
+  (`auth.TOKEN_REFUSAL`) for it, and undoes or redoes only the changes made
+  for its own account (404 for another's), as its `undo_change` does.
+- A decision on a page the caller set to Reading, or an undo or redo that
+  would write one, is refused ([Reading a page](#reading-a-page)).
+
+**The routes** ([api.md](api.md)):
+
+- `GET /api/ai/changes?page_id=` lists the open rows on a page, any
+  author's, oldest first, each with `state` `open` and its `author` (the
+  username of its `account`, `agent_changes.wire_rows`). `?ids=` reads the
+  states of those changes in the workspace instead (`{states}`), which a
+  reply's rows show, for any member.
+- `GET /api/ai/changes/{id}` reads one change with its state and author,
+  for the page it landed on to show its diff. Settings' **Open** uses it.
+  An editor reads any change; anyone else reads their own. An integration
+  token gets 403.
+  - A row an MCP connection journaled before step 73 has `account` `''`.
+    It is the caller's when its `token_id` is a connection of theirs that
+    reads the workspace (`routers/integrations.token_workspaces`, which the
+    connection's Changes list by).
+- `POST /api/ai/changes/{id}` with `{decision: keep | undo | redo, force}`
+  decides one and answers the change's state after it. Accept is `keep`,
+  and Reject is `undo`.
+  - A decision with nothing to do answers the journal's state with `noop`:
+    a keep of a change undone or kept meanwhile, an undo of one undone, a
+    redo of one not undone. A redo is never an Accept.
+  - Undo and redo are `ai_revert.revert_change`'s, with `/api/ai/revert`'s
+    409s ([ai_tools.md](ai_tools.md#reverting-a-note-change)). The change
+    is read again under the revert's write lock and its new state written
+    in the revert's transaction (`revert_change(prepare=)`). So a save that
+    folded into the suggestion before is taken back with it, and one after
+    finds it decided. A row gone meanwhile is 404 "That change is gone."
+- `POST /api/ai/changes/keep` with `{ids}` accepts several (Accept all) and
+  answers the ids it kept. A row on a page the caller set to Reading stays
+  open and is left out.
+- An accepted `delete` row closes the open rows on the blocks it took as
+  undone (`change_tracking.close_deleted`).
+
+**Taking back a person's change.** Reject and Undo are the agents' revert
+([ai_tools.md](ai_tools.md#reverting-a-note-change)).
+
+- A `props` row goes back by `ai_revert._plan_props`. An ink group's
+  strokes merge back (`ops.merged_ink`), so others' strokes stay and it
+  never stops. A text box's or a picture's frame goes back key by key
+  (`ops.placed_again`). A plain key is last-writer-wins, with 409 `changed`
+  (forceable) when the stored value is neither side's.
+- A new drawing someone drew into since merges to empty: their strokes
+  stay, and the block goes only when nothing of anyone else's is left. A
+  page of paper whose drawings someone drew into keeps those drawings and
+  the blocks above them.
+- An ink merge that kept others' strokes says so (`detail`, "n strokes
+  someone changed since were kept").
+
+**Scope limits.**
+
+- Share-link editors, signed in or not, neither author tracked edits nor
+  see suggestions.
+- A page's title, its filing and its folds are untracked.
+- The journal never crosses a mirror or a backup. A mirror's writes land
+  untracked on the other side, and a restored backup keeps every open row
+  as kept.
+
+**The client** keeps one store every surface reads (`chat/noteReview.js`).
+It holds:
+
+- The account's mode (`reviewing`, `useReviewing`). `loadMode` reads
+  `/api/prefs/ai-review`; `setReviewing(on)` shows the switch at once,
+  writes it, and puts it back when the write fails. The `review_mode` nudge
+  reaches it as the window event `gamma:review-mode`, which App turns into
+  `loadMode()`, and so does a socket's rejoin.
+  - A read is left when a newer read was sent, or when a write was on its
+    way as it was sent or was sent since, so a read never undoes a switch.
+    A failed write puts the mode back unless a newer write was sent.
+- The suggestions of the pages on screen (`pages`, read through `watch`,
+  below), each row with its `author`.
+- A reply's change as it lands in this tab (`landed`, `source` `chat`, the
+  action's own stamp), in the state its action's `change_state` names. A
+  suggestion on a watched page is drawn at once, before the server's word.
+- The change shown from a reply's row (`shown`: `reveal`, `hide`), one at
+  a time. While it shows, one listener on the document hides it on Esc or
+  a press outside it. What draws it carries `data-review-shown`
+  (`shownMark`); a press within that box counts as on it, since a frame
+  takes no pointer.
+- What was decided about each change it has heard of (`states`). A row asks
+  through `useChangeState`, and the ids asked for together are read in one
+  batch.
+  - An id is read once at a time. After a failed read it is not read again
+    for 30 s, doubling up to 5 minutes.
+- The refusal an Accept or a Reject met (`refusals`, `useRefusal`), which
+  every surface that draws the block shows by its buttons.
+
+The store's rules:
+
+- **What a change draws** comes from its revert record (`noteChanges`,
+  dispatching on `changeKind`). It is an edit's text before and after, a
+  new note's text (each block of a paste), a move, a property change of a
+  placed block (type `object`, with its `before` and `after` props), or a
+  placed block drawn as it is (a drawing, a text box, a picture, a page of
+  paper, a highlight).
+  - A deletion draws the note that went: its text, its parent, its sibling
+    key and the notes that went with it. A deleted placed block is put on
+    its surface instead.
+  - Several edits of one block in a row are one change, from the text before
+    the first to the text after the last (`withChange`).
+  - A move or a placed block joins the block's change. An edit after a move
+    or after a note's own property change is drawn as the edit, the earlier
+    steps kept in it. A text after a placed block's property change stays
+    the object, with its text diff (`drawsText`), so a highlight keeps its
+    frame in either order.
+  - An edit that starts from a text the change did not leave (the block was
+    typed in since) is drawn alone. The earlier steps still open are kept in
+    it, so Accept and Reject reach them all.
+  - A deletion takes in the changes of the notes that went with it.
+  - A change whose steps all name one other block, and whose ids are all in
+    that block's change, is part of it (`topId`): a paste's notes, an
+    outline typed under a new note, a page of paper's drawings. The header
+    counts and steps through it once, and its buttons are on the top block.
+  - A change keeps its steps' authors (`authors`, in the order they first
+    acted): `{person: username}` for a person's row, `{stamp}` for an
+    agent's.
+- **Rows ride the batches.** `noteReview.merge(pageId, changes)` applies a
+  batch's `changes`: rows upserted in their `at` order (a fold replaces its
+  row), `dropped` removed, `closed` settled with its state. A read on its
+  way records each merge and replays it over its answer.
+- **Accept** (`accept`, `acceptBlock`, `acceptPage`) keeps a change's open
+  steps. **Reject** (`rejectBlock`, `rejectPage`) undoes its steps newest
+  first, and stops at the first that stops.
+- **A decision settles by the server's word.** One change goes by the
+  answer's `state`, several by the ids the answer kept. The others' states
+  and pages are read again, so a change undone elsewhere meanwhile never
+  shows as kept.
+- **Its requests** come from the app (`setRequest`, in `app/App.jsx`), which
+  keeps the module free of the browser for its tests.
+- **Each surface reads its own slice**, so a change elsewhere renders
+  nothing there. A row reads `useNoteChange(blockId)`, a parent
+  `useDeletedByParent`, a surface `useSurfaceChanges(surfaceKey(page,
+  surface))` and `useChangesOf(ids)`, a PDF page `useHighlightChanges`, and
+  the header `usePageChanges(pageId)`.
+
+**Watching a page.** A page's suggestions are read while anything on
+screen draws the page (`noteReview.watch(pageId)`, which returns its
+unwatch; `useWatchPage(pageId, enabled)` in a component).
+
+- The watchers are the page header's switch (`ReviewMode`), each PDF page
+  and page of paper (`markup/ReviewLayer.jsx`, by `PageTools`' `pageId`,
+  where the page tools carry `review`) and a tab group's view of a page
+  (`workspace/PagePane.jsx`). They watch whether or not the notes show.
+- The first watcher reads them (`load`). While one stays, each nudge about
+  the page reads them again (`gamma:ai-changes`, heard by one window
+  listener while any page is watched).
+  - So does each hello of the page's socket, which covers a nudge missed
+    while the socket was down, and the poll that stands in for a socket
+    ([collab.md](collab.md)).
+  - One read is in flight per page. A call while one is out sends one
+    trailing read after its answer.
+- Between reads, the rows come with the page's batches (`merge`, above):
+  from this tab's `/ops` answer and from every `ops` message, its own
+  included, before the batch's ops land, so one render sees the tree and
+  its rows.
+- Once the last watcher goes, they are dropped a microtask later. So a
+  surface mounted again in the same render neither drops nor reads them.
+- A viewer and a share link watch nothing.
+
+**Where it is drawn.** A suggestion is drawn until it is decided, whatever
+the mode is since. The change shown from a reply's row is drawn the same
+way, until Esc, a press outside it or its Hide hides it, or it is decided.
+What draws one reads App's `review`: `"decide"` draws it with its buttons,
+`"draw"` (a page the account set to Reading) draws it with a quiet label
+instead, and null (a viewer, a share link) draws nothing.
+
+- **In the note** (`editor/BlockTree.jsx`, `editor/mdDiff.js`,
+  `editor/PictureDiff.jsx`). An edit is drawn as tracked changes while the
+  block says what its author wrote.
+  - `editor/mdDiff.js` merges the two texts into one Markdown source with
+    marks around what changed. It compares lines first, then the words of
+    two lines of the same shape.
+  - A code fence, a formula across lines and a table are one unit. A
+    formula, code span, link, picture, ref, mention or HTML tag is one word.
+    So each construct renders whole and the new text's structure stands.
+  - A word that went goes in plain: its emphasis marks and tags dropped,
+    its punctuation escaped.
+  - `BlockMarkdown`'s `diff` adds two steps between the sanitizer and KaTeX.
+    `rehypeDiffMarks` turns the marks into `<del class="mdDiff">` /
+    `<ins class="mdDiff">` (the approval card's colours), and a code block
+    or display formula into a `.mdDiffBlock` with a bar at its side.
+  - Then `rehypePictureDiffs` (`pairPictureDiffs`) makes one compare frame
+    (`editor/PictureDiff.jsx`) of a picture that went followed by one that
+    came, when nothing else is marked with either. **Swipe**, the default,
+    stacks the two, the one before left of a divider.
+  - A drag, a press or the arrow and Page keys move the divider. The notes
+    still scroll up and down under a finger (`pan-y`).
+  - **Side by side** puts each picture under its Before / After label, and a
+    click zooms it in the `Lightbox`. A changed caption is marked under the
+    frame as the note's words are.
+  - A picture in a link, several pictures changed together, or one only
+    removed or only added stays as `rehypeDiffMarks` drew it, the one that
+    went faded.
+  - A new block's text renders as it is, tinted whole.
+  - The row's left edge carries a 3px mark (`.aiReview` and its kind:
+    `aiReview-edit`, `-add`, `-move`, `-object`, `-delete`). It is the
+    accent for an edit or a move, green for what was added, red for a
+    deletion.
+  - A move and a placed block tint the row's body in the mark's colour. A
+    move is drawn where the note went.
+  - A block typed in since shows its text as it is, with the buttons. Their
+    tooltips say "Changed by Codex, and edited since", and Reject merges, as
+    every undo does.
+  - While this tab's own text for the block is on its way
+    (`collab.textPending`), a change that does not fit the block's text
+    draws nothing until the text lands, so there is no "edited since" flash.
+  - An open editor, the text being written and a row that cannot be edited
+    show the text as it is. A preview tree (a split pane) draws none of it.
+  - While the account is Reviewing, the open editor carries `tracked`
+    (`.blockEditorCm.tracked`, an accent edge outside the text).
+- **A deleted note** (`DeletedRow` in `editor/BlockTree.jsx`) is a ghost row
+  at the place it had among its parent's notes (`deletedAt`, by its sibling
+  key).
+  - Its text is struck through and faded, with "With the 3 notes under it"
+    when notes went with it.
+  - Accept keeps it deleted. Reject puts the subtree back under the same
+    ids.
+  - A parent left with no notes under it still holds the row.
+- **The buttons** (`ReviewButtons` in `editor/ReviewButtons.jsx`) sit in
+  one pill at the row's right edge, before its comment control. A part of
+  another block's change (`topId`) has the tint without buttons.
+  - A suggestion has ✓ Accept and ✗ Reject. Their tooltips say what the
+    change was, by whom and when ("Accept: Edited by alice and Gamma AI ·
+    …"). Its aria label is "Suggestion"; the shown change's is "Change".
+  - Its authors are named in the order they acted: a person by username,
+    the viewer as "you" through keys of its own ("Edited by you", "Edited
+    by Codex and you"), an agent as the app names one (`stampLabel`, the
+    person it acted for only when that is not the viewer). Several are
+    joined "a, b and c"; with the viewer among them, the others are joined
+    by commas (`agents.namedAuthors`).
+  - A placed block's change reads "Added by…" when a step made it, else
+    "Changed by…".
+  - With `review` `"draw"` the pill is a quiet label with the sentence and
+    no ✓ or ✗ (`.reviewBtns.reviewWho`). In a note row it takes at most 30%
+    of the row and ellipsizes.
+  - The shown change has Hide alone (an eye struck through). Its Undo stays
+    on the chat's row.
+  - A deleted note's ghost row has no comment control or ×: stand-ins of
+    them keep its buttons where the other rows' are.
+  - A Reject that stops says why in a small card under the buttons
+    (`refusalCopy`, the rows' words). It shows the diff of what rejecting
+    anyway would write, the button that forces it where it can be forced,
+    and **Keep it**.
+  - An Accept that fails (the server away, say) says why in the same card,
+    with **Dismiss**.
+- **On a PDF page or a page of paper** (`markup/ReviewLayer.jsx`, mounted by
+  `markup/MarkupLayers.jsx` over every surface's layers, with the surface's
+  marks). `PageTools`' `pageId` names the page its PDF is.
+  - Each surface watches its page (`useWatchPage`). So the PDF draws the
+    page's suggestions with the notes closed or the page empty of notes.
+  - It draws only where the page tools carry `review`: not for a viewer and
+    not through a share link. A tab group's view of a page
+    (`workspace/PagePane.jsx`) draws none.
+  - The block is on the page as itself. A suggestion, and the shown change,
+    is framed in green (`.reviewObjectFrame`), its buttons in a tag ending
+    at the frame's right edge (`.reviewTag`).
+  - The tag sits under the frame where it fits, else above it, else over
+    the frame's foot, always inside the page. It is placed in screen pixels,
+    and again as the page or the buttons resize.
+  - The frames take no pointer. The buttons do, and a press on them is
+    theirs, never an armed pen's or text tool's (`PAGE_CONTROLS` in
+    `ink/InkLayer.jsx`).
+  - A block the surface holds is framed as it is drawn now
+    (`useChangesOf`). A text box is measured from its drawn element
+    (`.textBox[data-box-id]`, again on each resize), a picture by its turned
+    frame (`noteReview.placedBox`), a highlight by the union of its drawn
+    rectangles (`[data-hl-id]`), so a recolour is framed too. A drawing is
+    framed by the box of its stroke diff, else its loaded file's bounds,
+    else its `pdf_position`.
+  - A block the surface does not hold is framed from its revert record
+    (`objectFrame`, `placedFrame` in `chat/noteReview.js`): a highlight's or
+    a drawing's `pdf_position`, or a text box's or a picture's frame, on its
+    PDF page or on the page of paper it was made under.
+  - A property change that moved or resized its block also draws a dashed
+    ghost where its first step found it (`.reviewObjectFrame.was`), on the
+    surface its `before` names.
+  - A deleted placed block is a dashed red frame at its old place
+    (`.reviewObjectFrame.gone`) with its buttons; a deleted drawing also
+    shows its strokes faded (`.reviewGoneInk`).
+  - A new page of paper is framed whole. Its own drawings get no frame or
+    tag inside it.
+  - An ink `props` change draws the strokes it added or changed tinted over
+    the group and those it erased faded under it
+    ([handwriting.md](handwriting.md#client)).
+  - While the viewer writes (an ink or text tool armed, the text
+    highlighter armed, or a stylus where a pen writes), a change whose
+    authors are all the viewer is framed without its tag, so the pen never
+    meets ✓ or ✗.
+- **The page header's switch** (`editor/ReviewMode.jsx`, among
+  `app/App.jsx`'s page actions, none through a share link or for a viewer).
+  It reads "Editing ▾", "Reviewing ▾" or "Reading ▾" (`.reviewModeBtn`,
+  in the accent in Reviewing and Reading).
+  - Its menu has the three choices, each with a line saying what it does
+    (Reviewing: "Your edits and AI edits become suggestions others can
+    accept or reject"; Reading: "This page, for you only: neither you nor
+    your AI can change it"). The mode is read again as the button mounts and
+    as the menu opens, so a switch in another tab or on another device
+    shows.
+  - Choosing Reading sets the page to Reading (`onReading`, App's
+    `enterReading`). Choosing Editing or Reviewing on a Reading page lifts
+    its Reading and sets the account's mode.
+  - While the page has suggestions, the menu adds "3 suggestions on this
+    page", **Previous suggestion**, **Next suggestion**, **Accept all** and
+    **Reject all**. Accept all and Reject all decide everyone's suggestions
+    on the page. On a Reading page only Previous and Next show.
+  - Previous and Next step through them in the order of the page's tree,
+    notes under a folded one included, a deleted note at its old place. They
+    keep the menu open.
+  - Each step lands where the change shows, as a jump to a change does
+    (`onLand`, App's `landOnChange`, below). Its row flashes as a landing
+    does (`flashingId`, `.blockRow.landed`).
+  - Reject all goes newest first and stops at the first Reject that stops.
+    The menu then lands on it, and its buttons say why.
+  - It watches the page while it shows. So a suggestion made in another
+    tab, on another device, by a collaborator or by an assistant over MCP
+    is drawn while the page is open.
+- **The reply's rows** (`chat/AgentChanges.jsx`). A change the journal holds
+  goes by its state.
+  - A suggestion is tagged **Suggestion** and has a check (Accept this
+    suggestion) beside its undo button, which rejects it.
+  - A kept one has its undo. An undone one is tagged **Undone** and has a
+    redo.
+  - The head's **Accept all** accepts the reply's suggestions, shown while
+    it has one. One that fails says why under the head, as a row's Accept
+    does.
+  - On a page the account set to Reading, a row's Accept, Undo, Redo and
+    forced undo are disabled, titled "This page is set to Reading", and
+    Accept all leaves its changes out. The **Undo…** dialog
+    (`chat/RevertChanges.jsx`) neither ticks nor undoes them.
+  - A highlight's row undoes and redoes it as a note the agent made.
+    `chat/aiRevert.js` takes it back as a new block, as
+    `agent_changes.revert_kind` does.
+  - An undo or redo from a row, or from the dialog that takes back several,
+    goes through the journal (`sendRevert`: `noteReview.decide`). So every
+    surface and every other tab hear of it.
+  - A change the journal does not hold goes through `POST /api/ai/revert`
+    with the record its action keeps
+    ([ai_tools.md](ai_tools.md#reverting-a-note-change)).
+
+**Showing a change from the chat or from Settings.** A press on a note
+change's link in a reply opens where it landed and shows its diff there
+(`openChange` in `chat/AgentChanges.jsx`).
+
+- `noteReview.reveal` draws it from the reply's own record, every note of
+  a paste. A suggestion is drawn already, so the press lands on it.
+- An undone one shows nothing (`isUndone` in `chat/noteReview.js`: the
+  journal's word, else the conversation's, the rule the row's Undone tag
+  reads too).
+- Where it lands is `changeLanding` (`chat/noteReview.js`), and the jump
+  is App's, through `GammaNavContext`'s `openChange` (`openChangeAt`). On
+  the open page it is `landOnChange`, which the header's Previous and Next
+  use too:
+  - A note lands at its row, which flashes. A highlight's passage is
+    jumped to on the PDF as well (`landOnBlock`).
+  - A drawing, a text box or a picture is shown where it sits, on its PDF
+    page or its page of paper (`showOnPage`, which adds no step of Back).
+  - A deleted note lands at its struck row once it renders, its parent and
+    the parent's folded ones unfolded for it (`revealUnder`), and the row
+    flashes.
+  - On another page it is a link jump, which Back returns from: at the
+    note, at the PDF page of a text box or a picture on one (a `citation`
+    target), or at the struck row once the page's notes draw it.
+- One change shows at a time. Esc, a press outside it or its Hide hides it
+  (`noteReview.hide`), and so does deciding it.
+- In Settings → AI → Integrations, a connection's change in the open
+  workspace has **Open**. It reads the change (`GET /api/ai/changes/{id}`),
+  closes Settings and opens it as a reply's row does. On a page the account
+  set to Reading its Accept, Undo and forced undo are disabled.
+
+The guide's hint on the first suggestion drawn with buttons (`note.aiChange`,
+from the note's row or a deleted note's ghost row; anchor `notes.review`,
+the buttons) says that in Reviewing edits are suggestions, the viewer's, a
+collaborator's or the AI's, and that ✓ accepts one and ✗ rejects it
+([onboarding.md](onboarding.md)).
+
+### Reading a page
+
+Reading locks one page for one account: "this page, for me only". On a
+page the account set to Reading, nothing it does changes the page, and its
+agents (Gamma AI in the chat, an MCP connection, a computer agent) are
+refused when a call would change it. Collaborators are unaffected. It is
+the third choice of the page header's menu beside Editing and Reviewing
+([Reviewing changes](#reviewing-changes)), which stay account-wide.
+
+**Stored** (`gamma/page_reading.py`). A row per account and page of the
+workspace's `page_reading` table (`db.PAGES_SCHEMA`: `user_id`, `page_id`,
+`at`). The table is additive, with no migration step
+([migrations.md](migrations.md)).
+
+- It is the account's own, as its prefs are: a backup carries none
+  (`ws_backup.PRIVATE_TABLES`), and the rows go with its membership
+  (`db.delete_workspace_prefs`).
+- A page keeps its rows through Recently deleted and back. Deleting it for
+  good deletes them (`ops._purge`).
+- `page_reading.reading(conn, account, page_id)` reads one;
+  `pages(ws, account)` lists the account's; `set_reading(ws, account,
+  page_id, on)` writes one and tells the account's open tabs
+  `{t: "reading", ws, page_id, on}` (`collab.publish_account`).
+
+**The routes** (`routers/page_reading.py`, [api.md](api.md)):
+
+- `GET /api/reading` → `{pages}`, the ids of the account's Reading pages in
+  the workspace, for any member's session.
+- `PUT /api/pages/{page_id}/reading` with `{on}` → `{page_id, on}`, for a
+  member whose role edits. 404 for a block that is no page, or a page in
+  Recently deleted.
+- Both are 403 through a share link and to an integration token
+  (`TOKEN_REFUSAL`): an agent never lifts the lock it is held to.
+- `GET /api/blocks/{id}/subtree` answers `reading` for the caller, so the
+  page is known in the answer that loads it. Through a share link it is
+  false.
+
+**What the server refuses.** Every check reads the lock when it runs, never
+once per request, so a lock set while a reply runs stops its next write.
+
+- **The account's agents.**
+  - The TOOLS entries that change a page carry `page_write: True`: the
+    tracked tools, `rename_page` and `delete_page`. `run_agent_tool` and
+    `approval_preview` put `writes_page` on the scope.
+  - With it, `ai_tools.base._load_scoped_page` refuses a Reading page with
+    `page_reading.refusal(...)`. `_load_scoped_block` passes that refusal
+    through unchanged.
+  - The refusal starts with `READING_PREFIX` ("error: the user set this
+    page to Reading"), names the page and says commenting still works. The
+    chip is an error with `reading: true` (`registry.settled_action`).
+  - It is the plan's, so the chat shows no approval card, MCP asks no
+    question, and in Reviewing nothing is journaled.
+  - `annotations.hand.may_mark` refuses a new highlight or a comment on a
+    new passage there.
+  - `delete_page` is refused for a page with a Reading page inside it
+    (`ai_tools.organizing._plan_trash_one`): it would go to Recently deleted with
+    it. In a call naming several pages, the others still go.
+  - MCP's `undo_change` is refused before its question (`mcp_server._change_of`),
+    and so is Settings' undo of a connection's change
+    (`routers/integrations.undo_token_change`), when the undo would write a
+    Reading page.
+- **The account's own session.**
+  - `ops._apply` refuses a person's batch on a Reading page before its op
+    loop: 423 `page_reading` (`page_reading.PageReading`), never a 409 or a
+    `conflict` ([collab.md](collab.md#who-a-batch-is-from)).
+  - It allows a set of the page root with no text whose keys are all
+    filing (`ops.READING_FILING`: `folders`, `labels`, `parent_page`,
+    `pinned`, `library`), a set of a note whose keys are all
+    `UNTRACKED_PROPS` (a fold, a recording under way saving), and an empty
+    set.
+  - The cross-page reorder checks both pages.
+- **Decisions and reverts.** `page_reading.record_lock` answers the first
+  Reading page among those an undo, a redo or a reply's revert would
+  write: the page a change is drawn on, its block's page, a move's both
+  pages, a create's or a deletion's parent, and a page tool's named or
+  renamed pages (filing aside). It is read under the revert's write lock.
+  - It refuses `POST /api/ai/changes/{id}`, `POST /api/ai/revert`,
+    Settings' undo and MCP's `undo_change`. The decision routes answer 403
+    with the `page_reading` body.
+  - Accept all leaves the caller's Reading pages out
+    (`agent_changes.keep`).
+- **Gamma Connector and imports.**
+  - The clip's append into an existing page with a selection, and
+    `/clip/note` into an existing page, answer 423
+    ([extension.md](extension.md)). A re-clip without a selection still
+    files the page.
+  - No metadata lookup starts for a Reading page
+    (`routers/clip._maybe_start_metadata`, which `save_paper` shares).
+  - The PDF annotations import and Logseq's answer 423. A Zotero import
+    skips an item that would merge into a Reading page, with the reason
+    `page_reading.DETAIL` ([import_export.md](import_export.md)).
+- **The answer.** `PageReading(page_id, status=423)` is answered
+  `{detail: "You set this page to Reading.", error: "page_reading",
+  page_id}` with the header `X-Gamma-Page-Reading: <page>` (the app's
+  `page_reading_refused`, as `workspace_deleting` is).
+
+**What stays allowed.** Comments on the page and its notes, replies and
+resolving; `clip_region`; `create_page` under it; `move_page`,
+`label_page` and folders; moving it to Recently deleted from the library.
+The machines are never refused: the vault, a mirror and the background
+jobs.
+
+**The client** (`editor/pageReading.js`, the store of the account's
+Reading pages in the open workspace).
+
+- `loadReading()` reads `GET /api/reading` as a workspace is applied, on
+  each socket hello and as the window regains focus. Only the newest read
+  is taken.
+- `knowReading(pageId, on, since)` learns one page from its tree's answer,
+  in the batch that loads the page. A read is stamped when sent
+  (`pageReading.mark()`), and its answer is left when the page was
+  switched, heard of or had a switch answered since.
+- The `reading` nudge reaches it as `gamma:reading {ws, pageId, on}`
+  (another workspace's is ignored), and a refusal as `gamma:page-reading
+  {pageId}`: the fetch wrapper (`shared/lib/utils.js`) fires it for any
+  answer with the header, 423 or 403.
+- `setReading(pageId, on)` shows at once, writes through `PUT
+  /api/pages/<id>/reading` and is put back when the write fails, unless a
+  newer switch was sent. While a write is on its way, nothing heard of the
+  page counts.
+- Hooks: `useReadingStore` (App's), `useReading(pageId)`,
+  `useReadingPages()`.
+
+**App's lock.** App keeps the role's lock as `viewOnly` and derives
+`readOnly = viewOnly || readingHere`, where `readingHere` is
+`useReading(focusedBlockId)` outside a share link. `readOnly` locks the
+page's tools as a viewer's are: the notes, typing, the title, the PDF
+tools, ink, text boxes, pictures and pages of paper.
+
+- What is not this page's goes by `viewOnly`: the ReviewMode mount (or
+  there would be no way out), the delete button, a tab group view's
+  `canWrite`, the workspace-level choices (OCR, the publish popover, Add to
+  library on a file chip, the translation settings).
+- `review` is `null` for a viewer or a share link, `"draw"` on a Reading
+  page and `"decide"` elsewhere (BlockTree's `rowProps`, the page tools,
+  `paneShared`).
+- Collab's `canWrite` and the autosave go by `viewOnly`. A page set to
+  Reading saves as any other: a fold goes through, and anything else is
+  refused with 423. The session drops that batch, refetches the page and
+  says "This page is set to Reading, so that edit was not saved." Nothing
+  waits for the lift.
+
+**Entering Reading** (App's `enterReading`).
+
+- It is refused while a recording runs on the page ("A recording is
+  running on this page: stop it first, then set the page to Reading.").
+- On the open page it lands what is being written first: it closes the row
+  editor, deselects the text box and the picture, clears the lasso, closes
+  the ink strip and ends a highlight's wait for a note. Then `await
+  collab.flush()` and `flushInk()`.
+- When this page's edits (`collab.hasPending(pageId)`) or ink are still
+  unsaved, it says "Your latest edits are not saved yet, so this page was
+  not set to Reading." and does not lock.
+
+**The rest of the client on a Reading page.**
+
+- A tab group's view of it is a viewer's (`PagePane`'s `canWrite`).
+- An agent's live preview (`progress`) is not drawn on it
+  ([Watching the agent work](#watching-the-agent-work-live-footprint)).
+- The library does not rename it (F2 says "This page is set to Reading, so
+  its title stays as it is."), and the Move to page picker leaves it out
+  ([home_library.md](home_library.md)).
+- A restored handwriting draft waits (`inkStore.holdRestores`) until
+  Reading is lifted ([handwriting.md](handwriting.md#client)).
+- Ctrl+Z says "This page is set to Reading, so nothing is undone."
+- The writers that finish later stop there: a picture or file whose upload
+  lands after the lock, a highlight's link, a recording block, an import of
+  the open PDF's annotations, an automatic metadata lookup or slide
+  citation (Regenerate is hidden).
+- A reader keeps the read tools. The PDF selection popup shows Copy, Copy
+  with citation, Translate and the paragraph's ⋯ (PdfViewer's
+  `selectable`; [ui-design.md](ui-design.md)), and the notes can be
+  selected and copied. A translated paragraph's menu keeps its translate
+  and show-original rows ([translation.md](translation.md)). A viewer gets
+  the same.
 
 ### Replay across turns
 
@@ -2747,13 +3728,19 @@ call again before quoting or editing (a work folder's text file, too, may
 have changed under a replayed read: a rebuild, an edit). The base prompt says the same, so a
 request to read, show or check something is answered from a fresh call, not
 last turn's outline (the agent's own edits change what `read_block`
-returns). A change the user reverted from its row (`reverted` on the
-action) gets a second note in front, `_REVERTED_NOTE`: the change is
-undone — or, with `kept` on the action (a page tool's revert that left
-pages changed since), undone except on that many pages
-(`_REVERTED_KEPT_NOTE`). A redo that left pages as they were keeps
+returns). A change the user undid (`reverted` on the action) gets a second
+note in front, `_REVERTED_NOTE`: the change is undone. With `kept` on the
+action (a page tool's revert that left pages changed since), the note says
+it is undone except on that many pages (`_REVERTED_KEPT_NOTE`). A redo that left pages as they were keeps
 `kept` without the mark, and the note says it was redone except on those
-(`_REDONE_KEPT_NOTE`) ([ai_tools.md](ai_tools.md) "Reverting a note change"). Results share `TOOL_REPLAY_BUDGET` chars newest-first
+(`_REDONE_KEPT_NOTE`) ([ai_tools.md](ai_tools.md) "Reverting a note change").
+An action that names a change of the journal (`change_id`) is marked by what
+the journal says now, wherever anyone who may decided it (its row, where it
+landed, the dialog, another tab, another member). `agent_changes.mark_history` runs on the request's
+history before the turns are built. It sets `reverted` while the change is
+undone and clears it once redone. One the journal no longer holds keeps the
+mark its conversation saved ([Reviewing changes](#reviewing-changes)).
+Results share `TOOL_REPLAY_BUDGET` chars newest-first
 (older ones elided). A reply replays at most its newest `REPLAY_CALLS`
 (200) calls. The older ones become one line in front of them, how many
 by tool (`_OMITTED_CALLS`): an Unlimited reply that filled the window
@@ -2763,7 +3750,7 @@ preceding tool_result turn to keep roles alternating. The client sends
 only what is replayed — each turn's `role`, `text` and `actions`, never
 the pictures, coverage and counts saved with it, nor the texts an action
 keeps for reverting (`revert`), nor a batch's per-page `items`; a user
-turn that ran a skill sends its `skill`, whose instructions are rendered
+turn that ran skills sends its `skills` (or an older message's `skill`), whose instructions are rendered
 again from the requester's catalog by id, and a `load_skill` call replays
 its instructions the same way, outside `TOOL_REPLAY_BUDGET` and without
 the replay note ([skills.md](skills.md#replay-across-turns)). Plain chats never replay
@@ -2950,7 +3937,8 @@ cost and Settings → AI → Usage what a month cost. Code: `gamma/ai_usage.py`,
   are cached like the Codex version (6 h; a failed lookup retried after
   10 min, the last good answer kept). A model neither knows gets `null`: no
   ring, and the popover shows the token count alone. The client asks once
-  per model per page load (`useModelInfo` in `ChatDock.jsx`). The ring
+  per model per page load (`ai/modelInfo.js` `useModelInfo`, one cache for
+  the chat and App's translation requests). The ring
   turns red past 80%; clicking it opens the chat-settings popover, whose
   Tokens section spells the figure out (`contextUsed`).
 - **Shown.** `GET /api/ai/usage?period=&kind=` (`ai_usage.summary`):
@@ -2979,40 +3967,46 @@ cost and Settings → AI → Usage what a month cost. Code: `gamma/ai_usage.py`,
   `SettingsAiUsage.jsx`) reads `/api/ai/usage` through the dialog's store
   (`useSettingsRead(usageOf(period, kind))`; `PANE_READS.usage` reads the
   month as the pane opens, [settings.md](settings.md#what-a-pane-reads)).
-  Refresh sits on the pane's head, then the period: 7 days, 30 days, 12
-  months, All. The tiles (`StatText` in a `.setStats.fit` row) sum the
-  period over every task (`totals`):
+  One period drives the whole pane: 7 days, 30 days, 12 months, All, with
+  Refresh beside it on the rule of AI calls, its first section. The tiles
+  (`StatText` in a `.setStats` row) sum the period over every task (`totals`):
   - **Est. API spend**: the known cost of the pay-per-token calls; "—" when
     none had a price, never $0; "N calls without a price" when some had
     none; "N earlier calls have no price" for rows of unknown billing.
-  - **Subscriptions**: their tokens and calls, and the quota bars of each
-    subscription connection with a quota reader, read once as the pane
-    shows them.
-  - **Shared**: the tokens through the server's connections. The **Shared
-    allowance** row follows the tiles while a shared entry applies ("12k
-    of 50k tokens in the last 24 h", a red "used up" tag once spent).
-  - **Tokens**: in, out, calls, cached %.
+  - **Tokens**: in and out, the cached share.
+  - **Calls**: how many, and the tokens a call.
+  - **Subscriptions**: their tokens and calls; it leads to Plans.
+  - **Shared**: the tokens through the server's connections, and while a
+    shared entry applies the allowance ("12k of 50k tokens in the last
+    24 h" with its meter, red once used up).
 
-  The chart (`UsageChart.jsx`, its arithmetic `usageChartData.js`) has a
-  bar per UTC day (the latest 30) or per calendar month (the latest 12,
-  the current one partial, each the sum of its days), stacked by billing (api, subscription, shared,
-  local, unknown), in Cost, Tokens or Calls. Cost stacks the api calls
-  alone. A legend shows when more than one kind does, and the selected
-  bar's line spells out each kind's share. Choosing a period sets the
-  interval (daily for 7 and 30 days, monthly for 12 months and All), which
-  its own menu still changes. The arrow keys select bars, Home and End the
-  first and last; the chart fits narrow screens without scrolling. **By
-  model** is a sortable table: model and connection, calls, in, out,
-  cached, est. cost, or the billing tag for a row nobody pays per token
-  for. Its task chips read the API again with `kind`: they narrow By model
-  alone, which gains a Total row (`kinds[kind]`), while the tiles stay the
-  period's. **By
-  task** has the same columns per kind. Reset sits under the chart; a guest
-  sees the pane without it.
+  The first three are the chart's tabs: pressed tiles, the one on is what
+  the chart draws. The chart (`UsageChart.jsx`, its arithmetic
+  `usageChartData.js`) follows the period (`chartSpan`): a bar per UTC day
+  for 7 and 30 days, per calendar month for 12 months (the current one
+  partial, each the sum of its days), and for All a month since the first
+  call (as many as the 365-day calendar holds), or the last 30 days by day
+  while the history is a month or less. Its bars stack by billing (api,
+  subscription, shared, local, unknown); cost stacks the api calls alone.
+  A legend shows when more than one kind does, and the selected bar's line
+  spells out each kind's share; the footer says what a bar is, since when,
+  and how long counts are kept. The arrow keys select bars, Home and End
+  the first and last; the chart fits narrow screens without scrolling.
+  **Plans** lists each subscription connection with a quota reader, its
+  windows as meters. **By task** is a sortable table of the period per
+  task; a task's name is a button that reads the API again with `kind` and
+  narrows **By model** to it, which gains a Total row (`kinds[kind]`) and
+  a chip on its rule that shows every task again, while the tiles stay the
+  period's. By model has the model and connection, calls, in, out, cached
+  and est. cost, or the billing tag for a row nobody pays per token for.
+  Each table shows its first eight rows and Show all. Reset token usage
+  sits in the pane's Danger zone; a guest sees the pane without it. Before
+  the first call (`first_at` empty) the pane says so in one line instead,
+  with the Shared tile and Plans when they apply.
 
   Only pay-per-token calls are shown in dollars. Nobody pays per token for
-  a subscription: its cost is the plan, and the quota bars show how much of
-  it is used. A shared connection costs the member nothing and the
+  a subscription: its cost is the plan, and Plans shows how much of it
+  is used. A shared connection costs the member nothing and the
   allowance meters it. Claude Code, OpenClaw and OpenCode Go show them the
   same way ([research/ai-model-settings.md](../research/ai-model-settings.md)).
   An unpriced call is counted as such, never as $0, and the spend is an

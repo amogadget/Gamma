@@ -7,6 +7,7 @@
 // one transcript (ChatTranscript), one composer and one History draw both,
 // a computer agent's conversation read through chat/computer/.
 import React, { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { flushSync } from "react-dom";
 import { API, apiJson, copyRich, copyText, downloadFetched, isPdfFile, makeId, readNdjson } from "../shared/lib/utils";
 import { DEFAULT_PICTURE_BUDGET, addPictures, historyPictures, isPictureFile, pictureAlt, pictureUrl } from "./chatPictures.js";
 import { pictureSrc } from "./pictureSrc.js";
@@ -15,15 +16,15 @@ import { stepList } from "../shared/ui/listKeys.js";
 import { DockWindow, GammaNavContext, useCopied, useTextScale } from "../shared/ui/Widgets";
 import { IconSwap } from "../shared/ui/MotionWidgets";
 import ChatComposerInput from "./ChatComposerInput";
-import ChatTranscript, { SpeedGlyph, UsageLine, knobsLabel } from "./ChatTranscript";
+import ChatTranscript, { UsageLine, knobsLabel } from "./ChatTranscript";
+import { ANCHORS } from "./nearRows.js";
 import ChatHistoryPop, { deleteQuestion, matchRows } from "./ChatHistoryPop";
 import GrantChip from "./GrantChip";
-import { refusalCopy, sendRevert } from "./AgentChanges";
 import RevertChanges from "./RevertChanges";
-import { forReplay, markReverted, revertRefusal, revertible } from "./aiRevert.js";
+import { forReplay, markReverted, revertible } from "./aiRevert.js";
 import * as chatQueue from "./chatQueue.js";
-import { canSteer, messageText, quotedText, quotesOf, sentText, steerBody, steeredMessage, useChatQueue } from "./chatQueue.js";
-import { skillText, skillTitle, splitSkill } from "./skills.js";
+import { canSteer, messageText, quotedText, quotesOf, steerBody, steeredMessage, useChatQueue } from "./chatQueue.js";
+import { skillsIn, skillsOf, skillText, skillTitle } from "./skills.js";
 import { effectiveSkills, refreshSkills, useSkills } from "./useSkills.js";
 import { MAX_CHAT_QUOTES, addQuote, noteTitle, structuredNote, structurePrompt } from "./chatQuotes.js";
 import ChatSelectionTip from "./ChatSelectionTip.jsx";
@@ -47,22 +48,30 @@ import { useAltVariant } from "../shared/ui/altVariant.js";
 import { touchTyping } from "../shared/lib/pointer.js";
 import { pickFiles } from "../shared/lib/pickFiles.js";
 import { chordLabel, composing } from "../shared/lib/hotkeys.js";
+import { useStableActions } from "../shared/lib/stableActions.js";
 import { followUpSteers } from "./enterKey.js";
 import { chatFailure, failureCopy, failureFields, fixLabel } from "./chatErrors";
-import { BLOCK_TOOLS, changePlace, isChange, withHelper } from "./agentSteps";
+import { BLOCK_TOOLS, changePlace, isChange } from "./agentActions.js";
+import { withHelper } from "./agentSteps";
 import { guideEvents } from "../guide/events.js";
 import { gammaLinksIn } from "../shared/model/gammaLinks.js";
 import { linesLabel } from "../shared/model/blockModel.js";
-import { CharSlider, Toggle, approxPages } from "../settings/SettingsKit";
+import { Toggle } from "../settings/SettingsKit";
+import { CharSlider, approxPages } from "../settings/DialogKit";
 import { AgentToolPicker, changePermission, chatKindName, permissionLabel } from "../settings/AssistantTools";
 import { aiServiceTiles } from "../settings/aiServices.js";
 import { PathLinkContext } from "../editor/pathLinkContext.js";
 import FileKindIcon from "../shared/ui/FileIcon.jsx";
 import { formatOf } from "../documents/formats.js";
 import ChipPreview from "./ChipPreview.jsx";
-import { effortFor, modelLabel, speedFor } from "./modelPrefs";
+import { effortFor, fastChoice, modelLabel } from "./modelPrefs";
 import { modelChoiceLabel } from "../ai/modelMenu.js";
-import { modelDisplayName } from "../ai/aiModels.js";
+import { chatModelList } from "../ai/aiModels.js";
+import { modelDisplayName } from "../ai/modelDisplayName.js";
+// What the server knows of the chat's model (its context window, effort
+// levels, service tiers, pictures), one read per model per page load,
+// shared with App's translation requests.
+import { useModelInfo } from "../ai/modelInfo.js";
 import { AlertCircleIcon, ArrowLeftIcon, ArrowUpIcon, BanIcon, BookIcon, BotIcon, ChevronDownIcon, ChevronUpIcon, DownloadIcon, EyeIcon, FileIcon,
   HighlightIcon, HistoryIcon, MessageSquareIcon, MicIcon, OutlineIcon, PaperclipIcon, PenIcon, PlusIcon, QuoteMarkIcon, SearchIcon,
   SettingsIcon, SparklesIcon, SquareCheckIcon, StopIcon, TextCursorIcon, TrashIcon, XIcon } from "../shared/ui/Icons";
@@ -77,11 +86,14 @@ import {
 import { historyRows, lastTurnState, sessionRows, sessionsAway, sessionsDir, sessionsWords, sourceNote, steerTaken,
 } from "./computer/computerChat.js";
 import ComputerStrip from "./computer/ComputerStrip.jsx";
-import AgentChip, { agentIcon } from "./AgentChip.jsx";
+import AgentPicker from "./AgentPicker.jsx";
+import { agentIcon } from "./agentIcons.js";
+import ModelChip from "./ModelChip.jsx";
 import PlaceChip from "./computer/PlaceChip.jsx";
 import { GAMMA, agentChoice, agentLabel, asksNewChat, gammaAgent, newChatQuestion, pickAgent } from "./agents.js";
 import { canRecord, createRecorder, gestureContext } from "../recording/recorder.js";
 import { extensionFor } from "../recording/recording.js";
+import { HelpButton } from "../help/HelpButton.jsx";
 
 const JSON_HEADERS = { "Content-Type": "application/json" };
 // A conversation this tab has nothing of yet (one array, never written).
@@ -111,13 +123,6 @@ function filedRow(id, { title, messages }) {
   };
 }
 
-// What the server knows about a chat model, asked once per model per page
-// load (GET /api/ai/model-info): its context window in tokens, the
-// reasoning-effort levels it takes and the service tiers it can run at,
-// read from the provider's own model listing, else the public models.dev
-// catalog. Null while unknown, and so is any field no source knows —
-// nothing is guessed from the name.
-const modelInfos = new Map(); // model id -> Promise<{context_window, efforts, speeds, images} | null>
 // A reply's thinking, round by round ({"reasoning"} lines: {wire field:
 // text}). It is kept with the reply and sent back with it on later turns,
 // where a thinking model wants it (DeepSeek refuses tools without it).
@@ -127,21 +132,6 @@ function addReasoning(kept, round) {
     if (typeof text === "string" && text) out[field] = out[field] ? `${out[field]}\n\n${text}` : text;
   }
   return out;
-}
-
-function useModelInfo(modelId) {
-  const [known, setKnown] = useState({ id: "", info: null });
-  useEffect(() => {
-    if (!modelId) return undefined;
-    if (!modelInfos.has(modelId)) {
-      modelInfos.set(modelId, apiJson(`${API}/ai/model-info?model=${encodeURIComponent(modelId)}`)
-        .catch(() => { modelInfos.delete(modelId); return null; }));
-    }
-    let live = true;
-    modelInfos.get(modelId).then((info) => { if (live) setKnown({ id: modelId, info }); });
-    return () => { live = false; };
-  }, [modelId]);
-  return known.id === modelId ? known.info : null;
 }
 
 // One chip in the composer's strip: a PDF passage, the cursor block, an
@@ -240,7 +230,7 @@ function ChatSetupCard({ info, isAdmin, onConnect, openSettings, intent, agents 
       {isAdmin && openSettings ? (
         <p className="chatSetupNote">
           {t("Or share one with everyone on this server: {link}", {
-            link: <button type="button" className="chatEmptyLink" {...intent} onClick={() => openSettings("server")}>{t("Settings › Server › Shared AI provider")}</button>,
+            link: <button type="button" className="chatEmptyLink" {...intent} onClick={() => openSettings("shared-ai")}>{t("Settings › Models › Shared with everyone")}</button>,
           })}
         </p>
       ) : null}
@@ -280,15 +270,17 @@ export default function ChatDock({
   // selection" mean something. onSelectionSent drops the sent selection.
   chatNotes, setChatNotes, focusedNote, onSelectionSent,
   // chatImages: the pictures pending send (chat/chatPictures.js); the budget
-  // they share with the context's own pictures (Settings → AI → Chat →
-  // "Pictures per message"); onAttachView attaches the visible part of the
+  // they share with the context's own pictures (Settings → AI → Chat › What a
+  // message reads › "Pictures per message"); onAttachView attaches the visible part of the
   // open paper, with the handwriting on it (App), when a paper is open.
   chatImages, setChatImages, chatPictureBudget = DEFAULT_PICTURE_BUDGET, onAttachView,
   // chatModel: the chat's model as the account's roles resolve it;
   // aiModels: ai/useAiModels.js's (the favorites, setRole, toggleFavorite).
+  // chatEffort / chatSpeed: the account's reasoning effort and Fast, which
+  // the model chip here is the one control of (chat/modelPrefs.js).
   chatModel, aiModels = null, chatEffort, setChatEffort, chatSpeed, setChatSpeed, chatSystem,
   // What a message sent while a reply runs does: "steer" or "queue"
-  // (Settings → AI → Chat; chat/enterKey.js followUpSteers).
+  // (Settings → AI → Chat › Sending; chat/enterKey.js followUpSteers).
   chatFollowUpMode = "steer",
   dictationModel, dictationLang,
   chatContextChars, setChatContextChars, multiContextChars,
@@ -319,7 +311,7 @@ export default function ChatDock({
   // read, block_read, search, rename, move, delete, organize, organize_delete,
   // block_edit, …}: chat/chatSettings.js has them all); setAgentPerms edits
   // it from the ⚙ popover), toolRounds the round budget and toolRoundsUnlimited whether it is lifted
-  // (Settings → Tool limits); addTask / removeTask put a running Unlimited reply in Background tasks
+  // (Settings → AI → Tools & permissions › Replies); addTask / removeTask put a running Unlimited reply in Background tasks
   // (tasks/useTasks.js addLocal / removeLocal). When the AI applied changes, onLibraryChange
   // refreshes the home feed and onNotesChange reloads touched pages' notes.
   organizeFolder = null, toolRounds, toolRoundsUnlimited = false, addTask, removeTask,
@@ -328,9 +320,9 @@ export default function ChatDock({
   // Opens a page the reply links to (/?page=<id>) in place.
   onOpenPage,
   // A blocked fetch's card hands it to Gamma Connector by itself, to fetch
-  // in a background tab (Settings → AI → Tools); paperSave: {allowOa, saveCopy,
+  // in a background tab (Settings → AI → Tools & permissions › Web); paperSave: {allowOa, saveCopy,
   // fetchMetadata}, how a reply's "Save to library" and save_paper save
-  // (Settings → Reading).
+  // (Settings → Reading & editing › Opening & replacing PDFs).
   fetchInBackground = false, delegateReads = true, paperSave = {},
   // {id, text}: a message App asks the chat to send (a handwriting block's
   // "Transcribe with AI"), with whatever is attached at that moment.
@@ -449,7 +441,7 @@ export default function ChatDock({
     return () => { live = false; };
   }, [wantsSetup]);
   const aiKnown = readOnly || (aiInfo ? aiInfo.enabled || !!setupInfo : aiInfoFailed);
-  // The skills a message can run, "/name" at its start (chat/skills.js,
+  // The skills a message can run, a "/name" mention in it (chat/skills.js,
   // chat/useSkills.js): none while the catalog is unknown, so a "/word"
   // goes as text then. The composer offers them to whichever agent it
   // sends to, where it sends at all.
@@ -468,7 +460,7 @@ export default function ChatDock({
   }, [focusSignal, aiOff, aiInfo]);
   const folderChat = organizeFolder != null;
   // Which of the three chat kinds this is — each has its own tool permission
-  // map in Settings → AI → Tool usage (app/prefDefs.js CHAT_KINDS): the folder chat, a
+  // map in Settings → AI → Tools & permissions (app/prefDefs.js CHAT_KINDS): the folder chat, a
   // page with a PDF, a page of notes.
   const chatKind = folderChat ? "folder" : isPdf(doc) ? "pdf" : "notes";
   // The stored file of the open page's PDF, which a copy shares with its
@@ -497,8 +489,8 @@ export default function ChatDock({
     return next;
   });
   // Approvals answered here, id → decision: the steps pill names the running
-  // call again while it runs, instead of waiting, and a card answered from
-  // the note its edit is drawn in says so as if answered on it.
+  // call again while it runs, instead of waiting, and a card drawn again
+  // says its answer.
   const [answeredApprovals, setAnsweredApprovals] = useState(() => new Map());
   // What the agent may do here after applying the shared permissions.
   const agentReads = READ_TOOLS.some(perm);
@@ -534,8 +526,7 @@ export default function ChatDock({
   // conversation leave their card under the reply instead of holding it.
   const neverWaitHere = () =>
     updateGrants((store) => withoutPaperWait(store, activeUser(), conversationId(chatMessages)));
-  // The user's answer on an approval card, or on the bar of the note the
-  // card's edit is drawn in (chat/noteReview.js): the server runs the call or
+  // The user's answer on an approval card: the server runs the call or
   // leaves it; "Allow in this chat" is kept for the conversation and
   // "Always allow" sets the permission in Settings — once the server took it.
   async function decideApproval(approval, decision, note = "") {
@@ -543,15 +534,9 @@ export default function ChatDock({
       method: "POST", headers: JSON_HEADERS, body: JSON.stringify({ decision, ...(note ? { note } : {}) }),
     });
     setAnsweredApprovals((done) => new Map(done).set(approval.id, decision));
-    noteReview.settle(approval.id);
     if (decision === "chat") updateGrants((store) => withGrant(store, activeUser(), conversationId(chatMessages), approval.perm));
     if (decision === "always") changePermission(setAgentPerms, chatKind, approval.perm, "allow");
   }
-  // The note's bar answers through the latest render's, as the card does:
-  // the reply's own closure would file a grant under the conversation as it
-  // stood before its first message.
-  const decideRef = useRef(decideApproval);
-  decideRef.current = decideApproval;
   // The block the user's cursor is on shows as a "Cursor" chip (like a PDF
   // selection) and rides with the message as focus_block_id; its × leaves it
   // out for that block until the cursor moves.
@@ -600,14 +585,15 @@ export default function ChatDock({
   // must not default on, and turning it on by hand gets a warning, not silence.
   const activeModel = (aiInfo?.models || []).find((m) => m.id === chatModel) || null;
   // Every connection's models; a pick is the account's chat model, on
-  // every device (useAiModels setRole). The chip lists the favorites and
-  // the model in use, and opens the menu of all of them (AgentChip).
+  // every device (useAiModels setRole), and joins the chat models. The
+  // chip's panel lists the chat models (ai/aiModels.js chatModelList, the
+  // list Settings → AI → Models keeps), and opens the menu of all of them
+  // (ModelChip).
   const headerModels = aiInfo?.models || [];
   const headerModel = headerModels.find((m) => m.id === chatModel) || headerModels[0] || null;
   const headerModelName = modelDisplayName(headerModel);
   const setChatModel = (id) => aiModels?.setRole("chat", id);
-  const favoriteModels = (aiModels?.favorites || []).map((id) => headerModels.find((m) => m.id === id)).filter(Boolean);
-  const quickModels = headerModel && !favoriteModels.includes(headerModel) ? [headerModel, ...favoriteModels] : favoriteModels;
+  const quickModels = chatModelList(aiInfo).map((row) => row.model).filter(Boolean);
   // The model can't call tools on its connection: its chats go without them,
   // which the composer's No tools chip says (a click checks it again, on an
   // own connection or by an administrator), and the agent's intro and
@@ -618,7 +604,7 @@ export default function ChatDock({
   const noToolsHint = noTools ? (canCheckTools
     ? t("{model} can't call tools on this connection ({reason}), so its chats answer without them. Click to check again.",
       { model: headerModelName, reason: headerModel.tools_reason || "" })
-    : t("{model} can't call tools on this connection ({reason}), so its chats answer without them. An administrator can check it again in Settings → Server.",
+    : t("{model} can't call tools on this connection ({reason}), so its chats answer without them. An administrator can check it again in Settings › Models › Shared with everyone.",
       { model: headerModelName, reason: headerModel.tools_reason || "" })) : "";
   async function checkTools() {
     const m = headerModel;
@@ -646,16 +632,16 @@ export default function ChatDock({
   // switch to a model without "xhigh" and back keeps it.
   const effortLevels = Array.isArray(modelInfo?.efforts) ? modelInfo.efforts : (aiInfo?.efforts || ["low", "medium", "high"]);
   const effort = effortFor(chatEffort, effortLevels);
-  // The service tiers this model can run at ([] = none, and none at all
-  // until model-info answers — a speed is never guessed, it costs money).
-  const speedTiers = Array.isArray(modelInfo?.speeds) ? modelInfo.speeds : [];
-  const speed = speedFor(chatSpeed, speedTiers);
+  // Whether this model runs fast (null: it can't, or model-info has not
+  // answered yet — a speed is never guessed, it costs money).
+  const fast = fastChoice(chatSpeed, modelInfo?.speeds);
+  const speed = fast?.on ? "fast" : "";
   const nativePdf = activeModel ? activeModel.native_pdf !== false : true;
   // The mic shows only when a connection can transcribe (an OpenAI-protocol
   // key — /api/ai/models `transcribe`); without one dictation can only fail.
   const canDictate = !aiOff && !!aiInfo?.transcribe;
   const nativePdfNote = nativePdf ? "" :
-    t("{provider} does not accept PDF files — the PDF is sent as extracted text instead (first {chatContextChars} characters; Settings / AI / Chat / Context size).", { provider: activeModel?.provider_name || t("This provider"), chatContextChars: (chatContextChars || 0).toLocaleString() });
+    t("{provider} does not accept PDF files — the PDF is sent as extracted text instead (first {chatContextChars} characters; Settings / AI / Chat / What a message reads).", { provider: activeModel?.provider_name || t("This provider"), chatContextChars: (chatContextChars || 0).toLocaleString() });
   const attachPdfManualRef = useRef(false); // the user toggled the PDF button themselves
   useEffect(() => {
     // A provider without native PDF input: drop the automatic "send the file
@@ -705,7 +691,7 @@ export default function ChatDock({
   // on while the revert dialog's run went on.
   const loadedRef = useRef(loadedHere);
   loadedRef.current = loadedHere;
-  // The reply whose "Revert…" opened the dialog that reverts several of the
+  // The reply whose "Undo…" opened the dialog that reverts several of the
   // conversation's changes at once (chat/RevertChanges.jsx); it closes when
   // the dock shows another conversation. A reply offers it while the
   // conversation has two changes or more to take back.
@@ -726,37 +712,7 @@ export default function ChatDock({
     const pages = [...new Set([answer?.page_id, ...touched].filter(Boolean))];
     if (pages.length) onNotesChange?.(pages);
     if (indexes.some((i) => message?.actions?.[i] && changePlace(message.actions[i]) === "library")) onLibraryChange?.();
-    // A note showing the change as tracked changes stops: the row says it now.
-    for (const i of indexes) if (message?.actions?.[i]?.block_id) noteReview.forget(message.actions[i].block_id);
   };
-  // The bar under a note that shows the AI's change (chat/noteReview.js)
-  // reverts one step of it as a row of its reply does, and marks it in the
-  // conversation the reply belongs to, whichever the dock shows now. A
-  // refusal comes back as the row would say it; one whose row would show
-  // what reverting anyway writes sends the user there.
-  const notesChangeRef = useRef(onNotesChange);
-  notesChangeRef.current = onNotesChange;
-  useEffect(() => noteReview.connect(async (step, { force }) => {
-    let answer;
-    try {
-      answer = await sendRevert(step.action, { force });
-    } catch (err) {
-      const refusal = revertRefusal(err);
-      if (refusal.preview?.diff?.length) {
-        return { text: t("The note changed since. Its row in the chat shows what reverting anyway would do."), force: "" };
-      }
-      const copy = refusalCopy(refusal, false);
-      return { text: copy.text, force: copy.force || "" };
-    }
-    const messages = session.getSnapshot().replies.get(step.key)?.messages
-      || (chatKeyRef.current === step.key ? loadedRef.current : null);
-    const next = messages && markReverted(messages, step.reply, [step.index], true);
-    if (next && next !== messages) {
-      session.edit(step.key, next)?.catch((err) => setStatus(t("Couldn't save the conversation: {message}", { message: err.message })));
-    }
-    notesChangeRef.current?.([answer?.page_id || step.action.page_id].filter(Boolean));
-    return null;
-  }), [session]); // eslint-disable-line react-hooks/exhaustive-deps -- the latest state is read through refs
 
   // Show a conversation that came from the server (bucket switch, or a
   // history entry opened). PDF button: on for a conversation without
@@ -968,8 +924,13 @@ export default function ChatDock({
   }, [historyOpen, historyRead, chatKey, readOnly]);
   const activeTitle = chatTitle || deriveTitle(chatMessages) || t("Untitled");
   // The page an agent step names (a citation pill gets its paper from
-  // GammaNavContext's citeSource).
-  const pageTitleOf = (id) => homeBlocks.find((b) => b.id === id)?.content || (id === focusedBlockId ? pageTitle : "") || "";
+  // GammaNavContext's citeSource); kept while the pages it reads are, since
+  // a new one draws the transcript's rows again.
+  const pageTitleOf = useCallback((id) => homeBlocks.find((b) => b.id === id)?.content || (id === focusedBlockId ? pageTitle : "") || "",
+    [homeBlocks, focusedBlockId, pageTitle]);
+  // App hands these over as a new object on every render; the transcript's
+  // Save to library reads them, and keeps its rows while they read the same.
+  const paperOptions = useStableActions(paperSave);
   // Reserve the reply's bubble before the first stream event. This placeholder
   // is display-only; tool activity and answer text replace it in the same row.
   const visibleMessages = busyHere && (!chatMessages.length || chatMessages.at(-1).role === "user")
@@ -1272,12 +1233,16 @@ export default function ChatDock({
   }, [chatFind, transcriptMessages]);
   useEffect(() => { setChatFindIdx(0); }, [chatFind]);
 
+  // The match's row is drawn first (the transcript draws a row far from its
+  // view only for Find), then brought to the middle; it glides only where
+  // the browser keeps the view's place as rows above it are drawn, since
+  // the transcript's own correction elsewhere stops a glide (chat/nearRows.js).
   function gotoChatFind(n) {
     if (!chatFindMatches.length) return;
     const idx = ((n % chatFindMatches.length) + chatFindMatches.length) % chatFindMatches.length;
-    setChatFindIdx(idx);
+    flushSync(() => setChatFindIdx(idx));
     const el = chatScrollRef.current?.querySelector(`[data-msg-idx="${chatFindMatches[idx]}"]`);
-    el?.scrollIntoView({ block: "center", behavior: "smooth" });
+    el?.scrollIntoView({ block: "center", behavior: ANCHORS ? "smooth" : "instant" });
   }
 
   // Ctrl+F while focus is inside the chat opens find-in-chat (App's global
@@ -1306,15 +1271,18 @@ export default function ChatDock({
 
   // Follow the newest message only while stuck to the bottom (ChatGPT-style):
   // ANY upward scroll — wheel, scrollbar drag, touch — unsticks immediately,
-  // even a small one; scrolling back down to the bottom re-sticks. Our own
-  // scroll-to-bottom writes are flagged so their scroll events can't re-stick.
+  // even a small one, unless it leaves the view at the end (the browser
+  // keeping it there as a row above changes height); scrolling back down
+  // to the bottom re-sticks. Our own scroll-to-bottom writes are flagged so
+  // their scroll events can't re-stick.
   const chatStickRef = useRef(true);
   const chatProgScrollRef = useRef(false);
   const chatLastScrollTopRef = useRef(0);
   useEffect(() => { chatStickRef.current = true; }, [chatKey]);
   // Another agent picked shows another conversation, which follows its end
-  // as the one before did.
-  useEffect(() => {
+  // as the one before did. The transcript asks again as a conversation
+  // opens and draws more of its rows (ChatTranscript `keepEnd`).
+  const keepChatEnd = useCallback(() => {
     const el = chatScrollRef.current;
     if (!el || !chatStickRef.current) return;
     const target = el.scrollHeight - el.clientHeight;
@@ -1322,7 +1290,8 @@ export default function ChatDock({
       chatProgScrollRef.current = true;
       el.scrollTop = target;
     }
-  }, [transcriptMessages, busyHere, onComputer]);
+  }, []);
+  useEffect(keepChatEnd, [transcriptMessages, busyHere, onComputer, keepChatEnd]);
 
   // What goes with a message from the composer (Gamma AI's): its pictures,
   // files, PDF passages, note chips, the cursor's block and the
@@ -1370,26 +1339,27 @@ export default function ChatDock({
   });
 
   // The /api/ai/chat request for `text` after `prevMessages`, with `parts`
-  // (what the composer holds now, by default, and the skill the message
-  // runs, `parts.skill`) — the send and the context export build the same
+  // (what the composer holds now, by default, and the skills the message
+  // runs, `parts.skills`) — the send and the context export build the same
   // one.
   function chatRequest(text, prevMessages, { parts = composerParts(), selectedDocs = chatDocs, includeNotes = chatIncludeNotes, attach = false, model = "", key = chatKey } = {}) {
     const { notes, cursorSel } = notesOf(parts);
     const contextIds = [...new Set([focusedBlockId, ...selectedDocs].filter(Boolean))];
     return {
       prompt: messageText(text, parts),
-      ...(parts.skill ? { skill: parts.skill } : {}),
+      ...(parts.skills?.length ? { skills: parts.skills } : {}),
       page_id: focusedBlockId || "",
       // Only what the server replays: the text and the tool calls of
       // each turn, and a user message's pictures by URL (the server reads
       // the newest back within the picture budget; a data URL of an old
       // chat is never re-sent) — not the reports and counts saved with
       // them, nor the texts kept for reverting a change (failed replies
-      // aren't answers). A user message that ran a skill names it, which
-      // the server renders again from the catalog (docs/dev/skills.md).
-      history: prevMessages.filter((m) => !m.error).map(({ role, text: turnText, actions: turnActions, reasoning, images: turnImages, skill }) => {
+      // aren't answers). A user message that ran skills names them, which
+      // the server renders again from the catalog (docs/dev/skills.md); one
+      // from before several goes as it is kept, which the server reads too.
+      history: prevMessages.filter((m) => !m.error).map(({ role, text: turnText, actions: turnActions, reasoning, images: turnImages, skills, skill }) => {
         const sent = historyPictures(turnImages);
-        return { role, text: turnText, ...(skill ? { skill } : {}), ...(turnActions?.length ? { actions: forReplay(turnActions) } : {}),
+        return { role, text: turnText, ...(skills ? { skills } : skill ? { skill } : {}), ...(turnActions?.length ? { actions: forReplay(turnActions) } : {}),
           ...(reasoning ? { reasoning } : {}), ...(sent.length ? { images: sent } : {}) };
       }),
       chat_key: key, // the conversation, for the provider's prompt cache
@@ -1441,10 +1411,10 @@ export default function ChatDock({
   // Download what the model would be sent now — system prompt, tools, every
   // turn with the pages' context, the draft as the last message — as Markdown.
   const exportContext = () => {
-    const draft = splitSkill(chatInput, skillCatalog);
+    const ran = skillsIn(chatInput, skillCatalog);
     return exportWith(() => downloadFetched(`${API}/ai/chat/context`, {
       method: "POST", headers: JSON_HEADERS,
-      body: JSON.stringify({ ...chatRequest(draft.text.trim(), chatMessages, { parts: { ...composerParts(), skill: draft.skill } }),
+      body: JSON.stringify({ ...chatRequest(chatInput.trim(), chatMessages, { parts: { ...composerParts(), skills: ran } }),
         title: activeTitle }),
     }, `${fileBase} - context.md`), (message) => t("Couldn't export the chat context: {message}", { message }));
   };
@@ -1477,20 +1447,20 @@ export default function ChatDock({
   // Core chat send. baseMessages overrides the history (used when re-sending
   // an edited message: everything after the edited message is discarded,
   // ChatGPT-style); `parts` what goes with the message (a queued one's),
-  // else what the composer holds, taken off it; `skill` the skill it runs
-  // ({id, name, args}, chat/skills.js splitSkill: its text is then the
-  // arguments, and may be empty), by default the queued one's.
-  async function sendChat(rawText, { baseMessages, referenceMessage, model, parts, skill = parts?.skill || null } = {}) {
+  // else what the composer holds, taken off it; `skills` the skills it runs
+  // ([{id, name, args}], chat/skills.js skillsIn: the text keeps their
+  // mentions), by default the queued one's.
+  async function sendChat(rawText, { baseMessages, referenceMessage, model, parts, skills = parts?.skills || [] } = {}) {
     if (readOnly || aiOff) return;
     const text = (rawText || "").trim();
-    if ((!text && !skill) || busyHere) return;
+    if (!text || busyHere) return;
     // pdf: the whole file goes with this message (the PDF switch's hint).
     guideEvents.emit("chat.sent", { pdf: !!(pdfInContext && attachPdf && nativePdf) });
     const selectedDocs = referenceMessage ? (referenceMessage.contextPages || []).map((p) => p.id) : chatDocs;
     const includeNotes = referenceMessage ? !!referenceMessage.includeNotes : chatIncludeNotes;
     if (referenceMessage) { setChatDocs(selectedDocs); setChatIncludeNotes(includeNotes); }
-    const { skill: _queued, ...given } = parts || takeComposer();
-    const taken = skill ? { ...given, skill } : given;
+    const { skills: _queued, ...given } = parts || takeComposer();
+    const taken = skills.length ? { ...given, skills } : given;
     const { images = [], files = [] } = taken;
     const prevMessages = baseMessages ?? chatMessages;
     const shown = quotedText(messageText(text, taken), quotesOf(taken));
@@ -1516,7 +1486,7 @@ export default function ChatDock({
       includeNotes,
       role: "user",
       text: shown,
-      ...(skill ? { skill } : {}),
+      ...(skills.length ? { skills } : {}),
       ...(images.length ? { images } : {}),
       // pdfDocs records WHICH documents rode along, so reloading the page
       // can tell whether this document was already sent in the conversation
@@ -1537,7 +1507,6 @@ export default function ChatDock({
     const ctrl = new AbortController();
     if (!session.start(sendKey, [...prevMessages, userMsg], chatTitle, ctrl)) return;
     chatQueue.started(sendKey);
-    noteReview.replying(sendKey, true);
     // Under Unlimited a reply runs until it is done or stopped. A row in
     // Background tasks shows it, and its Stop reaches it from any folder or
     // page (stopChat only stops the conversation on screen). The row follows
@@ -1638,11 +1607,6 @@ export default function ChatDock({
             helpers = withHelper(helpers, ev.helper);
           } else if (ev.approval) {
             approval = ev.approval;
-            // A note edit's card: the note draws the edit too, and its bar
-            // answers the card with the card's four answers.
-            const asked = ev.approval;
-            noteReview.ask(asked, (decision, note) => decideRef.current(asked, decision, note),
-              { permission: permissionLabel(asked.perm), kind: chatKindLabel });
           } else if (ev.handoff) {
             // A fetch met a wall: the reply waits on this card until the
             // user's browser sends the PDF, or they skip it.
@@ -1650,16 +1614,16 @@ export default function ChatDock({
           } else if (ev.action) {
             running = null;
             helpers = [];
-            if (approval) noteReview.settle(approval.id);
             approval = null;
             actions.push(ev.action);
             allActions.push(ev.action);
             // Live: the notes panel lights up the block the agent just
-            // read/edited (and reloads the tree for an applied edit), and the
-            // note shows what an edit changed until the user keeps or
-            // reverts it (chat/noteReview.js).
+            // read/edited (and reloads the tree for an applied edit), and a
+            // suggestion (`change_state` "open", made in Reviewing) is drawn
+            // where it landed until the user accepts or rejects it
+            // (chat/noteReview.js).
             onAgentEvent?.({ type: "action", action: ev.action, key: sendKey });
-            noteReview.landed({ action: ev.action, key: sendKey, reply: replyId, index: actions.length - 1 });
+            noteReview.landed(ev.action);
           } else if (ev.progress) {
             // The agent is still writing a note edit — the block types it in.
             onAgentEvent?.({ type: "progress", ...ev.progress });
@@ -1741,7 +1705,7 @@ export default function ChatDock({
         // message would have.
         refreshSkills();
         const box = composerNow.current;
-        if (box?.key === sendKey && box.empty) giveBack(taken, skillText({ skill, text }));
+        if (box?.key === sendKey && box.empty) giveBack(taken, text);
         session.update(sendKey, [...prevMessages, aiMsg({ text: `Error: ${reason}`, error: true, ...failureFields(err) })], true)
           ?.catch((saveErr) => setStatus(t("Couldn't save the conversation: {message}", { message: saveErr.message })));
       } else {
@@ -1759,9 +1723,6 @@ export default function ChatDock({
       // (a steer's own done above has none), so a page it asked to show
       // opens now (App's handleAgentEvent).
       onAgentEvent?.({ type: "done", key: sendKey, ended });
-      // A card the reply left waiting (stopped, or the stream failed) goes from its note too.
-      if (approval) noteReview.settle(approval.id);
-      noteReview.replying(sendKey, false);
       // Agent tools changed the library — reload the home feed. Read-only
       // tool calls (list/read/search) render as chips but change nothing.
       if (allActions.some(isChange)) onLibraryChange?.();
@@ -1796,16 +1757,16 @@ export default function ChatDock({
   // follow-up preference says Steer, the default (`other`, Ctrl/⌘+Enter:
   // when it says Queue; chat/enterKey.js followUpSteers). One that cannot steer
   // stays queued, as does one that runs a skill. `text` a dictation's, sent
-  // in the composer's place. The text as typed is split once here, before
-  // anything goes with it, into the skill it runs ("/name" at its start,
-  // chat/skills.js splitSkill) and what it says; a queued message keeps
-  // that split.
+  // in the composer's place. The text as typed is read once here, before
+  // anything goes with it, for the skills it runs ("/name" mentions,
+  // chat/skills.js skillsIn), and goes whole; a queued message keeps
+  // what was read.
   async function sendChatMessage({ other = false, text = chatInput } = {}) {
-    const { skill, text: said } = splitSkill(text, skillCatalog);
+    const ran = skillsIn(text, skillCatalog);
     if (replying) {
       if (!queues(text)) return;
       const parts = onComputer ? { selections: pdfSelections, quotes: chatQuotes } : takeComposer();
-      const item = { id: makeId(), text, parts: skill ? { ...parts, skill } : parts };
+      const item = { id: makeId(), text, parts: ran.length ? { ...parts, skills: ran } : parts };
       if (onComputer) { setPdfSelections([]); setChatQuotes(NO_QUOTES); }
       chatQueue.enqueue(queueKey, item);
       setChatInput("");
@@ -1814,12 +1775,12 @@ export default function ChatDock({
     }
     if (onComputer) {
       chatStickRef.current = true;
-      if (await side.send(messageText(said, { quotes: chatQuotes }), null, skill)) { setChatInput(""); setChatQuotes(NO_QUOTES); }
+      if (await side.send(messageText(text, { quotes: chatQuotes }), null, ran)) { setChatInput(""); setChatQuotes(NO_QUOTES); }
       return;
     }
-    if ((!said.trim() && !skill) || busyHere) return;
+    if (!text.trim() || busyHere) return;
     setChatInput("");
-    sendChat(said, { skill });
+    sendChat(text, { skills: ran });
   }
   sendTextRef.current = (text) => sendChatMessage({ text });
 
@@ -1888,12 +1849,12 @@ export default function ChatDock({
   // the queue paused.
   async function sendQueued(item) {
     if (!onComputer) {
-      sendChat(sentText(item), { parts: item.parts });
+      sendChat(item.text, { parts: item.parts });
       return;
     }
     chatQueue.started(queueKey);
     chatStickRef.current = true;
-    if (!(await side.send(messageText(sentText(item), item.parts), item.parts.selections || [], item.parts.skill || null))) {
+    if (!(await side.send(messageText(item.text, item.parts), item.parts.selections || [], item.parts.skills || []))) {
       chatQueue.enqueue(queueKey, item);
       chatQueue.move(queueKey, item.id, 0);
       chatQueue.ended(queueKey, false);
@@ -1915,7 +1876,7 @@ export default function ChatDock({
   // A computer agent's turn says what it took in (its message's `steers`):
   // those messages leave the queue, as Gamma AI's stream says (sendChat).
   const lastTurn = onComputer ? lastTurnState(side.chat.conversation) : "";
-  const canTakeQueued = onComputer ? side.ready(sentText(queue.items[0]), queue.items[0]?.parts?.skill)
+  const canTakeQueued = onComputer ? side.ready(queue.items[0]?.text)
     : !readOnly && !aiOff && loadedFor === chatKey;
   useEffect(() => {
     if (!onComputer) return;
@@ -2075,18 +2036,18 @@ export default function ChatDock({
 
   // Edit-and-resend (ChatGPT-style): user message `idx` goes again as
   // `text`, and it and everything after it are replaced; `model` overrides
-  // the chat's pick, and `skill` is the skill it runs: the message's own
-  // unless the edit dropped it (null).
-  function resendFrom(idx, text, { model, skill = chatMessages[idx]?.skill || null } = {}) {
-    sendChat(text, { baseMessages: chatMessages.slice(0, idx), referenceMessage: chatMessages[idx], model, skill });
+  // the chat's pick, and `skills` are the skills it runs: by default the
+  // message's own (an edit reads its text again, chat/skills.js skillsIn).
+  function resendFrom(idx, text, { model, skills = skillsOf(chatMessages[idx]).skills } = {}) {
+    sendChat(text, { baseMessages: chatMessages.slice(0, idx), referenceMessage: chatMessages[idx], model, skills });
   }
 
-  // Re-send the user message a failed reply answered, with the skill it
+  // Re-send the user message a failed reply answered, with the skills it
   // ran; `model` retries with another model.
   function retryReply(idx, model) {
     const asked = chatMessages[idx - 1];
     if (asked?.role !== "user" || busyHere) return;
-    resendFrom(idx - 1, asked.text, { model });
+    resendFrom(idx - 1, skillText(asked), { model });
   }
 
   // An error card's buttons: the fix for its kind (open the failing
@@ -2115,8 +2076,8 @@ export default function ChatDock({
     // A skill that is gone leaves no message to retry: it went back in the composer.
     if (latest && m.errorKind !== "skill") {
       out.push(<button key="retry" type="button" className="uiBtn sm" onClick={() => retryReply(idx)}>{t("Retry")}</button>);
-      // The favorites, else every other model.
-      const quick = favoriteModels.filter((x) => x.id !== chatModel);
+      // The other chat models, else every other model.
+      const quick = quickModels.filter((x) => x.id !== chatModel);
       const others = !copy.switchModel ? [] : quick.length ? quick : headerModels.filter((x) => x.id !== chatModel);
       if (others.length) {
         out.push(<ActionMenu key="switch" label={t("Switch model")} items={others.map((x) => ({
@@ -2161,7 +2122,7 @@ export default function ChatDock({
   // conversation to lose (a viewer's chat is never kept, an empty one has
   // nothing to drop).
   const discardArmed = newChatAlt && canSave && chatMessages.length > 0;
-  // Another agent picked in the composer's chip (AgentChip). A conversation
+  // Another agent picked in the header's agent picker (AgentPicker). A conversation
   // keeps the agent it began with: in one with messages the pick asks
   // first, and on yes the agent picked starts a new conversation (its
   // side's active one archived) while the one left stays where it was.
@@ -2304,7 +2265,7 @@ export default function ChatDock({
       onClick: () => exportRow({ agent: agent.id, active: true, title: side.chat.conversation?.title || "" }) },
     findAction,
     historyAction,
-    { id: "new", icon: PlusIcon, label: t("New chat"), guide: "chat.new", keep: 3,
+    { id: "new", icon: PlusIcon, label: t("New chat"), keep: 3,
       disabled: !!side.shown || side.working || side.chat.busy || !side.chat.conversation, onClick: () => side.chat.newChat(),
       title: shownWhy || (side.working ? t("Stop {agent} or wait for it to finish to start a new chat", { agent: side.label })
         : t("New chat — keeps this conversation in history and starts a fresh one")) },
@@ -2326,81 +2287,80 @@ export default function ChatDock({
       title: t("Chat settings — context {chatContextChars} chars, tools, tokens{usageTitle}", { chatContextChars: chatContextChars.toLocaleString(), usageTitle }),
       popover: { name: "chatsettings", content: settingsOpen ? (
         <Popover className="chatSettingsPop">
-          <div className="popoverHint">{t("These preferences also appear in Settings and follow your account. Choose the model and reasoning effort on the message box.")}</div>
-          <div className="popoverSection">{t("Context per page · {pages}", { pages: approxPages(chatContextChars) })}</div>
-          <CharSlider value={chatContextChars} onChange={setChatContextChars} />
-          <div className="popoverHint">
-            {t("Extracted PDF text sent with each message. The multi-paper total is in Settings / AI / Chat, the agent's read window in Settings / AI / Tool usage.")}
+          <div className="chatSetHead">
+            {/* the (?) right after the title: what the tools below let the chat do */}
+            <span className="popoverTitle">{t("Chat settings")} <HelpButton topic="library-agent" /></span>
+            {openSettings ? (
+              <button type="button" className="uiBtn sm ghost" onClick={() => openSettings("assistant")}
+                title={t("Every chat setting, in Settings → AI → Chat")}>{t("All settings…")}</button>
+            ) : null}
           </div>
-          {/* The account's master switch for tools (Settings → AI → Tool usage's Assistant tools), then this kind's permissions. */}
-          <div data-guide="chat.tools">
-            <Toggle icon={SparklesIcon} label={t("Tools")} hint={t("Allow tools in all chats")} checked={toolsEnabled} onChange={setAgentEnabled}
-              title={t("Tools {off} for all chats - click to change the global setting", { off: toolsEnabled ? t("on") : t("off") })} />
-          </div>
-          <div className="chatToolPicker">
-            <AgentToolPicker kind={chatKind} perms={agentPerms} setPerms={setAgentPerms} disabled={!toolsEnabled} />
-          </div>
-          <div className="popoverHint">
-            {t("Applies to all {kind} conversations on your account.", { kind: chatKindLabel.toLowerCase() })}
-          </div>
-          <div className="popoverSection">{t("Tokens · this conversation")}</div>
-          {totalUsage ? (
-            <div className="chatUsageTotal" title={usageDetail(totalUsage)}>
-              <UsageLine usage={totalUsage} className="chatMsgUsage inline" />
-              {ctxUsed ? <span className="chatMsgUsage inline">{ctxWindow ? <UsageRing fraction={ctxUsed / ctxWindow} /> : null}{ctxText}</span> : null}
-              <span className="popoverHint">
-                {t("{n} replies counted, as the provider reported them. Totals per day and model: Settings / AI / Usage.", { n: chatMessages.filter((m) => m.role === "ai" && m.usage).length })}
-                {costLabel(totalUsage) ? ` ${t("The cost is estimated from public prices; subscriptions and shared connections are not billed per token.")}` : ""}
-              </span>
+          <section className="chatSetSection">
+            <div className="chatSetSectionHead">
+              <span className="popoverSection">{t("Single paper")}</span>
+              <span className="chatSetValue">{approxPages(chatContextChars)}</span>
             </div>
-          ) : (
-            <div className="popoverHint">{t("No token counts yet — they appear under each reply once the provider reports them.")}</div>
-          )}
+            <CharSlider value={chatContextChars} onChange={setChatContextChars} label={t("Single paper")} />
+            <div className="popoverHint">{t("Read from the open paper for one chat message")}</div>
+          </section>
+          <section className="chatSetSection">
+            {/* The account's master switch for tools, worded as Settings → AI → Tools & permissions › Tools words it, then this kind's permissions. */}
+            <div data-guide="chat.tools">
+              <Toggle icon={SparklesIcon} label={t("Assistant tools")} hint={t("Read, search and change your library")} checked={toolsEnabled}
+                onChange={setAgentEnabled} title={t("Tools {off} for all chats - click to change the global setting", { off: toolsEnabled ? t("on") : t("off") })} />
+            </div>
+            {toolsEnabled ? <>
+              <AgentToolPicker kind={chatKind} perms={agentPerms} setPerms={setAgentPerms} />
+              <div className="popoverHint">
+                {t("Applies to all {kind} conversations on your account.", { kind: chatKindLabel.toLowerCase() })}
+              </div>
+            </> : (
+              <div className="popoverHint">{t("Off in every chat: the assistant answers from what you send it.")}</div>
+            )}
+          </section>
+          <section className="chatSetSection">
+            <div className="popoverSection">{t("Tokens · this conversation")}</div>
+            {totalUsage ? (
+              <div className="chatUsageTotal" title={usageDetail(totalUsage)}>
+                <UsageLine usage={totalUsage} className="chatMsgUsage inline" />
+                {ctxUsed ? <span className="chatMsgUsage inline">{ctxWindow ? <UsageRing fraction={ctxUsed / ctxWindow} /> : null}{ctxText}</span> : null}
+                <span className="popoverHint">
+                  {t("{n} replies counted, as the provider reported them. Totals per day and model: Settings / AI / Usage.", { n: chatMessages.filter((m) => m.role === "ai" && m.usage).length })}
+                  {costLabel(totalUsage) ? ` ${t("The cost is estimated from public prices; subscriptions and shared connections are not billed per token.")}` : ""}
+                </span>
+              </div>
+            ) : (
+              <div className="popoverHint">{t("No token counts yet — they appear under each reply once the provider reports them.")}</div>
+            )}
+          </section>
         </Popover>
       ) : null },
     },
     findAction,
     historyAction,
     {
-      id: "new", icon: discardArmed ? TrashIcon : PlusIcon, label: discardArmed ? t("Discard chat") : t("New chat"), guide: "chat.new", keep: 3,
+      id: "new", icon: discardArmed ? TrashIcon : PlusIcon, label: discardArmed ? t("Discard chat") : t("New chat"), keep: 3,
       glyph: <IconSwap swap={discardArmed} from={<PlusIcon size={16} />} to={<TrashIcon size={16} />} />,
       danger: discardArmed, disabled: busyHere, props: newChatAltProps, onClick: (e) => newChat(e.altKey),
       title: discardArmed ? t("Discard chat — it isn't kept in history")
         : canSave ? t("New chat — keeps this conversation in history and starts a fresh one (Alt+click: discard it)") : t("New chat"),
     },
   ].filter(Boolean);
-  // The composer's model chip (AgentChip), "Allowed in this chat" and Stop,
-  // for the agent shown: Gamma AI's models, efforts and speeds, or the
-  // computer agent's (useComputerSide). The chip words them (the agent
-  // first while there are several), the speed chosen its glyph.
-  const knobs = !aiOff && headerModel;
-  const chip = onComputer ? { ...side.chip, glyph: <SpeedGlyph speed={side.chip.speed} /> } : {
+  // The composer's model chip (ModelChip), "Allowed in this chat" and Stop,
+  // for the agent shown: Gamma AI's models, effort and speed, or the
+  // computer agent's (useComputerSide).
+  const shows = !aiOff && headerModel;
+  const chip = onComputer ? side.chip : {
     label: knobsLabel(speed),
-    text: knobs ? [headerModelName, effort].filter(Boolean).join(" · ") : "",
-    logo: knobs ? headerModel.service || "" : "",
-    glyph: knobs ? <SpeedGlyph speed={speed} /> : null, speed: knobs ? speed : "",
-    models: aiOff ? [] : quickModels.map((m) => [m.id, modelLabel(m), null,
-      <span key="where" className="ctxMenuHint">{m.provider_name}</span>]),
+    name: shows ? headerModelName : "", logo: shows ? headerModel.service || "" : "",
+    models: shows ? quickModels.map((m) => ({ id: m.id, name: modelLabel(m), where: m.provider_name, service: m.service || "" })) : [],
     model: headerModel?.id || "", onModel: setChatModel,
-    allModels: aiOff || !headerModels.length ? null : { models: headerModels, favorites: aiModels?.favorites || [],
-      missing: aiModels?.aiInfo?.missing, value: headerModel?.id || "", onPick: setChatModel,
-      onToggleFavorite: aiModels?.canWrite ? aiModels.toggleFavorite : null },
-    sections: aiOff ? [] : [
-      ...(effortLevels.length ? [{
-        label: t("Reasoning effort"),
-        value: effort,
-        onChange: setChatEffort,
-        options: [["", t("Default")], ...effortLevels.map((ef) => [ef, ef])],
-      }] : []),
-      // Only what this model's provider actually offers: a tier it doesn't
-      // have would be refused upstream.
-      ...(speedTiers.length ? [{
-        label: t("Speed"),
-        value: speed,
-        onChange: setChatSpeed,
-        options: [["", t("Default")], ...speedTiers.map((tier) => [tier, tier])],
-      }] : []),
-    ],
+    effort: shows && effortLevels.length ? { value: effort, levels: effortLevels, onChange: setChatEffort } : null,
+    fast: shows ? fast : null, onSpeed: setChatSpeed,
+    onReset: effort || speed ? () => { if (effort) setChatEffort(""); if (speed) setChatSpeed(""); } : null,
+    all: shows ? { models: headerModels, favorites: aiModels?.favorites || [], missing: aiModels?.aiInfo?.missing,
+      value: headerModel.id, onPick: setChatModel, onToggleFavorite: aiModels?.canWrite ? aiModels.toggleFavorite : null } : null,
+    onManage: shows && openSettings ? () => openSettings("ai") : null,
   };
   const grants = onComputer ? side.grants : grantedHere.length && !aiOff ? {
     list: grantedHere.map(permissionLabel).join(", "),
@@ -2425,16 +2385,22 @@ export default function ChatDock({
   // started, or the message carries what only a message of its own takes.
   const steerTarget = onComputer ? side.steering : queue.reply;
   const steerNote = (item) => (!replying ? ""
-    : item?.parts?.skill ? t("A skill runs in a message of its own: this one is sent when the reply ends")
+    : item?.parts?.skills?.length ? t("A skill runs in a message of its own: this one is sent when the reply ends")
     : !canSteer(item) ? t("Files, attached blocks and handwriting go with a message of their own: this one is sent when the reply ends")
       : steerTarget ? "" : onComputer ? t("{agent} hasn't started yet: this one goes when its turn ends", { agent: side.label })
         : t("This reply can't take messages in: this one is sent when it ends"));
-  const headerContent = readOnly ? <span className="uiTag">{t("Read only")}</span>
-    : actions.length > 0 && !canSave && !onComputer ? (
+  // The header leads its buttons with who answers, while there is more
+  // than one agent to talk to (AgentPicker).
+  const headerContent = readOnly ? <span className="uiTag">{t("Read only")}</span> : <>
+    {agentList.length > 1 ? (
+      <AgentPicker agents={agentList} agent={agent} onAgent={chooseAgent} onManage={openSettings ? () => openSettings("agents") : null} />
+    ) : null}
+    {actions.length > 0 && !canSave && !onComputer ? (
       <span className="uiTag" title={t("You can view this workspace: this conversation stays in this tab and isn't saved")}>
         {t("Not saved")}
       </span>
-    ) : null;
+    ) : null}
+  </>;
 
   return (
     <DockWindow title={t("Chat")} guide="chat.grip" onGrip={onGrip} onFold={onFold}
@@ -2494,7 +2460,10 @@ export default function ChatDock({
           const last = chatLastScrollTopRef.current;
           chatLastScrollTopRef.current = el.scrollTop;
           if (chatProgScrollRef.current) { chatProgScrollRef.current = false; return; }
-          if (el.scrollTop < last) {
+          // An upward move that leaves the view at the end is the browser
+          // keeping it there: a row above drawn shorter than it stood
+          // (ChatTranscript), a picture there loaded.
+          if (el.scrollTop < last && el.scrollHeight - el.scrollTop - el.clientHeight >= 2) {
             chatStickRef.current = false; // any upward move de-sticks
           } else if (el.scrollHeight - el.scrollTop - el.clientHeight < 40) {
             chatStickRef.current = true; // back at the bottom → follow again
@@ -2529,23 +2498,22 @@ export default function ChatDock({
             </div>
           )}
         <PathLinkContext.Provider value={onComputer ? side.links : outerLinks}>
-          <ChatTranscript messages={transcriptMessages}
+          <ChatTranscript messages={transcriptMessages} box={chatBox} keepEnd={keepChatEnd}
             scope={onComputer ? `${chatKey}\n${agent.id}\n${side.chat.conversation?.id || ""}` : chatKey}
             replying={onComputer ? side.working : busyHere} still={onComputer ? false : fromLoad}
             findHit={chatFindOpen && chatFind.trim() ? chatFindMatches[chatFindIdx] ?? -1 : -1}
             titleOf={pageTitleOf} onOpenPage={onOpenPage} openActions={openActions} toggleAction={toggleAction}
             editing={onComputer ? null : editingMsg} onEdit={readOnly || onComputer ? undefined : setEditingMsg}
-            onResend={(idx, text, skill) => resendFrom(idx, text, { skill })}
+            onResend={(idx, text, own) => resendFrom(idx, text, { skills: skillsIn(text, skillCatalog, own) })}
             copiedIdx={copiedMsgIdx} onCopy={copyChatMessage} canReport={!onComputer}
             approvals={{ answered: answeredApprovals, kindLabel: chatKindLabel, onDecide: decideApproval }}
             onAnswer={(m, ask, decision, note) => side.chat.answer(m.turnId, ask.id, decision, note)}
             errorActions={errorActions}
-            changes={{ onReverted: readOnly ? null : changesReverted, onRevertMany: setRevertFrom, many: revertibleCount > 1,
-              messages: chatMessages, key: chatKey }}
+            changes={{ onReverted: readOnly ? null : changesReverted, onRevertMany: setRevertFrom, many: revertibleCount > 1 }}
             handoffs={{ readOnly: readOnly || aiOff, autoOpen: fetchInBackground, onNeverWait: neverWaitHere,
               onContinue: (text) => sendChat(text), draft: composerHasDraft }}
             papers={!readOnly && canSave ? { folder: paperFolder, folderName: libraryTree.folders.get(paperFolder)?.name || "",
-              options: paperSave, onOpenPage, onLibraryChange } : null} />
+              options: paperOptions, onOpenPage, onLibraryChange } : null} />
         </PathLinkContext.Provider>
         {/* An earlier conversation stays readable; the card follows it. */}
         {visibleMessages.length ? setupCard : null}
@@ -2594,7 +2562,8 @@ export default function ChatDock({
       <ChatQueue items={queue.items} paused={queue.paused && !replying}
         steers={(item) => !!steerTarget && canSteer(item)} steerNote={steerNote}
         onSteer={steerQueued} onSend={sendNow} onRemove={(id) => chatQueue.remove(queueKey, id)}
-        onEdit={(id, text) => chatQueue.edit(queueKey, id, text, splitSkill(text, skillCatalog).skill)}
+        onEdit={(id, text) => chatQueue.edit(queueKey, id, text,
+          skillsIn(text, skillCatalog, queue.items.find((m) => m.id === id)?.parts?.skills))}
         onMove={(id, to) => chatQueue.move(queueKey, id, to)}
         setStatus={setStatus} />
       {/* One box: the context chips on top, the message at full
@@ -2835,9 +2804,7 @@ export default function ChatDock({
               <BanIcon size={14} /><span className="chatGrantLabel">{checkingTools ? t("Checking…") : t("No tools")}</span>
             </button>
           ) : null}
-          {chip.models.length || agentList.length > 1 ? (
-            <AgentChip guide="chat.model" agents={agentList} agent={agent} onAgent={chooseAgent} {...chip} />
-          ) : null}
+          {chip.models.length ? <ModelChip guide="chat.model" {...chip} /> : null}
           {/* The mic, while a reply runs too: its transcript is sent, or
               queued, as a typed message would be. */}
           {dictation === "busy" ? (

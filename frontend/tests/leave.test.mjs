@@ -25,14 +25,14 @@ const make = (html) => {
 };
 
 test("the copy carries what the markup does not, and nothing to find it by", () => {
-  const host = make('<div id="m" data-guide="x"><input id="f" value="a"><input type="checkbox"><div data-tour="t"></div><svg><clipPath id="c"></clipPath></svg></div>');
+  const host = make('<div id="m" data-guide="x"><input id="f" value="a"><input type="checkbox"><svg><clipPath id="c"></clipPath></svg></div>');
   const node = host.firstChild;
   node.querySelector("input").value = "typed";
   node.querySelector("[type=checkbox]").checked = true;
   const { copy } = stillCopy(node);
   assert.equal(copy.querySelector("input").value, "typed");
   assert.equal(copy.querySelector("[type=checkbox]").checked, true);
-  assert.equal(copy.querySelectorAll(":not(svg *)[id], [data-guide], [data-tour]").length + (copy.id ? 1 : 0), 0);
+  assert.equal(copy.querySelectorAll(":not(svg *)[id], [data-guide]").length + (copy.id ? 1 : 0), 0);
   assert.equal(copy.querySelector("clipPath").id, "c", "a drawing keeps the ids it points at");
   assert.equal(copy.getAttribute("aria-hidden"), "true");
   assert.ok(copy.hasAttribute("inert"));
@@ -97,6 +97,22 @@ test("no copy when the surface stays, when its place went with it, or when it wa
   await Promise.resolve();
   assert.equal(hidden.querySelectorAll("[data-leaving]").length, 0, "never seen, so nothing to see go");
   hidden.remove();
+
+  // Its place hidden in the same commit (Help in Settings' column): the
+  // copy would show nothing, and no animation of it would end.
+  const column = make('<div style="position: fixed"></div>');
+  leave(column.firstChild, "surface");
+  column.firstChild.remove();
+  column.hidden = true;
+  const rects = dom.window.Element.prototype.getClientRects;
+  dom.window.Element.prototype.getClientRects = function () { return this.closest("[hidden]") ? [] : rects.call(this); };
+  try {
+    await Promise.resolve();
+    assert.equal(column.querySelectorAll("[data-leaving]").length, 0, "hidden with its place, it goes at once");
+  } finally {
+    dom.window.Element.prototype.getClientRects = rects;
+    column.remove();
+  }
 });
 
 test("a surface in the flow leaves from its box without holding its room", async () => {

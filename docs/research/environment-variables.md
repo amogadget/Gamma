@@ -9,7 +9,7 @@ Read from the code (`backend/gamma/`, `backend/app.py`, `manage.py`,
 2026: 61 `GAMMA_*` variables and a few standard ones. The text recognition
 of scanned PDFs, merged after the survey, measured against the same rule:
 its three switches are server options (`ocr`, `ocr_auto`, `ocr_workers`,
-Server → Text recognition), and three variables stay, in the tables below
+Server → Files & scans), and three variables stay, in the tables below
 (`GAMMA_OCR`, `GAMMA_TESSDATA_DIR`, `GAMMA_OCR_ENGINE`).
 
 What was decided: everything a person might want to change moved into
@@ -19,7 +19,7 @@ the rule allows. Moved: Google Drive's OAuth client (now Gamma's own,
 shipped with the code, so connecting Drive is signing in;
 [google-drive-backup.md](google-drive-backup.md); OneDrive's the same,
 [onedrive-icloud-backup.md](onedrive-icloud-backup.md)) and the Zotero app
-(Settings → Server → Zotero sign-in, each server's admin registering
+(Settings → Server → Online services → Zotero app, each server's admin registering
 their own); and the feature settings below ("Moved into
 Settings"), now server options (`gamma/server_options.py`, one users.db
 record, `manage.py set-option` for a script or the browser suite). The
@@ -56,12 +56,12 @@ can set in Settings.
 | Variable | Settings place | When unset |
 |---|---|---|
 | `GAMMA_PUBLIC_URL` | Server → Public server URL | the saved one |
-| `GAMMA_CLOUD_ISSUER`, `_POLICY`, `_CLIENT_ID`, `_CLIENT_SECRET` | Users → Sign-in | the saved ones |
-| `GAMMA_CLOUD_SHARE_HOST` | Sign-in → Accept published pages | off |
-| `GAMMA_DEMO` | Users → Guests → Demo mode (the public demo) | the saved one |
-| `GAMMA_GUEST_TTL_HOURS` | Users → Guests → Guest workspaces last (the public demo) | the saved one |
-| `GAMMA_GUEST_MAX` | Users → Guests → Most guests at once (the public demo; 0 on every hosted container) | the saved one |
-| `GAMMA_OCR` | Server → Text recognition → Recognize text in scanned PDFs (a hosted container's fleet variables turn it on there; the desktop's engine check, so it opens no users.db) | the saved one; off on a hosted container and in demo mode |
+| `GAMMA_CLOUD_ISSUER`, `_POLICY`, `_CLIENT_ID`, `_CLIENT_SECRET` | Users → Gamma Cloud sign-in | the saved ones |
+| `GAMMA_CLOUD_SHARE_HOST` | Gamma Cloud sign-in → Accept published pages | off |
+| `GAMMA_DEMO` | Users › Sign-in → Demo mode (the public demo) | the saved one |
+| `GAMMA_GUEST_TTL_HOURS` | Users › Sign-in → Guest workspaces last (the public demo) | the saved one |
+| `GAMMA_GUEST_MAX` | Users › Sign-in → Most guests at once (the public demo; 0 on every hosted container) | the saved one |
+| `GAMMA_OCR` | Maintenance › OCR → OCR for scanned PDFs (a hosted container's fleet variables turn it on there; the desktop's engine check, so it opens no users.db) | the saved one; off on a hosted container and in demo mode |
 | `GAMMA_S3_BUCKET`, `_ENDPOINT`, `_REGION`, `_ACCESS_KEY`, `_SECRET_KEY`, `_PREFIX` | Backups → Bucket (set, every field comes from here; also the off-site rounds' bucket) | the saved bucket |
 
 ## Moved into Settings
@@ -70,11 +70,11 @@ can set in Settings.
 |---|---|---|
 | `GAMMA_METADATA_LOOKUP` | Server → Online services → Paper lookups | on |
 | `GAMMA_MODEL_CATALOG` | Server → Online services → AI model catalog | on |
-| `GAMMA_VAULT_KEEP_MB` | Server → Work folders → Largest file a work folder keeps | 64 MB |
-| `GAMMA_SEARXNG_URL` | AI → Tool usage → Online search for every account | none |
-| `GAMMA_OPENALEX_API_KEY` | the same, the key write-only and encrypted | none |
+| `GAMMA_VAULT_KEEP_MB` | Server → Files & scans → Largest file a work folder keeps | 64 MB |
+| `GAMMA_SEARXNG_URL` | Server → Online services → SearXNG for every account | none |
+| `GAMMA_OPENALEX_API_KEY` | Server → Online services → OpenAlex key for every account, write-only and encrypted | none |
 | `GAMMA_AI_ANTHROPIC_BASE_URL`, `_OPENAI_`, `_CHATGPT_`, `GAMMA_AI_BASE_URL` | gone: a connection's own base URL (AI → Models) | the providers' own |
-| `GAMMA_ZOTERO_CLIENT_KEY`, `_SECRET` | Server → Zotero sign-in | Gamma Cloud's broker |
+| `GAMMA_ZOTERO_CLIENT_KEY`, `_SECRET` | Server → Online services → Zotero app | Gamma Cloud's broker |
 
 ## Kept in the environment, and why
 

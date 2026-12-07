@@ -1,0 +1,218 @@
+/* TileEditor (settings/TileEditor.jsx): tiles in zones, one card — the
+   Toolbars pane's three bars and its text highlighters. The card spans the
+   pane's column with its content inset all round, as a media block's (S1
+   to E1, its 1 px edge inside the inset): its head, the picture beside or
+   over the zones, the zones a text block's pad apart, the caption 8 under
+   the last, and an editor of the selected tile under a hairline. Each zone
+   is a box of its own whose head stands on its own S1 (12 block and 16
+   inline from its edge); a tray (where hidden things go) is dashed. A tile
+   is a glyph in a round over its label, the same in every zone; on the
+   bar's zones the round takes the accent's tint (on), in a tray the plain
+   ground (off). The frame is `data-frame`, never an app class name.
+   On the grid (docs/dev/ui-design.md "Grid and alignment"). */
+.tileCard {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--layout-block-pad);
+  min-width: 0;
+  padding: calc(var(--layout-inset) - 1px);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  background: var(--bg-block);
+}
+.tileCard .settingDesc { font-size: var(--fs-xs); line-height: var(--lh-caption); color: var(--text-hint); }
+.tileCardHead { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2) var(--space-4); min-width: 0; }
+.tileCardBody { display: flex; flex-direction: column; gap: var(--layout-block-pad); min-width: 0; }
+.tileStage { display: flex; flex-direction: column; min-width: 0; }
+.tileZones { display: flex; flex-direction: column; gap: var(--layout-block-pad); min-width: 0; }
+/* the caption keeps to the zones over it */
+.tileZones > .tileCaption { margin-top: calc(var(--space-4) - var(--layout-block-pad)); }
+/* The picture beside the zones where the pane has room (the strip's tall
+   viewer), their tops aligned a gutter apart; one column under a 40rem
+   pane, as the kit's two-column widgets (.setSplit) stack. */
+@container settings-pane (min-width: 40rem) {
+  .tileCard[data-frame="strip"] .tileCardBody { display: grid; grid-template-columns: minmax(0, 13rem) minmax(0, 1fr); align-items: start; gap: var(--layout-gutter); }
+}
+
+/* A zone: its head (a glyph, its name, a detail or why it refuses the
+   dragged tile) over its grid. */
+.tileZone {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+  padding: calc(var(--layout-block-pad) - 1px) calc(var(--layout-inset) - 1px);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface);
+  transition: box-shadow var(--dur-fast), background var(--dur-fast);
+}
+.tileZone.tray { border-style: dashed; border-color: var(--border-hover); background: transparent; }
+.tileZone.dropping { box-shadow: inset 0 0 0 1px var(--accent); background: var(--accent-bg-light); }
+.tileZone.refused { box-shadow: inset 0 0 0 1px var(--border-hover); }
+.tileZone.refused .tileGrid { opacity: 0.55; }
+.tileZoneHead { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-1) var(--space-3); min-width: 0; font-size: var(--fs-xs); line-height: var(--lh-caption); color: var(--text-hint); }
+/* its glyph follows the interface size with its words */
+.tileZoneHead > svg { flex: none; width: var(--glyph-sm); height: var(--glyph-sm); margin-inline-end: calc(-1 * var(--space-1)); }
+.tileZoneLabel { font-weight: 600; color: var(--text-secondary); }
+.tileZoneDetail { font-variant-numeric: tabular-nums; }
+.tileZoneDetail.why { color: var(--warn-text); }
+
+/* The grid: as many tiles a line as fit, each at least a tile wide (with
+   the interface size), never wider than the zone. A finger's vertical
+   swipe over it scrolls the pane; only a held tile drags. */
+.tileGrid {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, calc(84px * var(--ui-scale, 1))), 1fr));
+  gap: var(--space-4);
+  min-height: calc(76px * var(--ui-scale, 1));
+}
+/* an empty zone a line of words tall: its whole box is the drop area */
+.tileGrid:has(> .tileEmpty) { min-height: calc(32px * var(--ui-scale, 1)); }
+.tileEmpty { grid-column: 1 / -1; align-self: center; font-size: var(--fs-xs); line-height: var(--lh-caption); color: var(--text-hint); }
+.tileDropBar { box-shadow: 0 0 0 1px var(--accent-bg); }
+
+/* A tile: a button, so it zooms with the Interface size. */
+.tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--space-2);
+  min-width: 0;
+  box-sizing: border-box;
+  padding: var(--space-4) var(--space-2) var(--space-3);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--bg-block);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-caption);
+  text-align: center;
+  cursor: grab;
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  transition: background var(--dur-fast), border-color var(--dur-fast), opacity var(--dur-fast), box-shadow var(--dur-fast);
+}
+.tileIcon {
+  position: relative;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-full);
+  background: var(--accent-bg);
+  color: var(--accent-text);
+}
+.tileZone.tray .tile:not(.fixed) .tileIcon { background: var(--bg-subtle); color: var(--text-secondary); }
+.tileLabel {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  max-width: 100%;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+/* a key, a badge's words, at the tile's corner */
+.tileBadge {
+  position: absolute;
+  top: var(--space-2);
+  inset-inline-end: var(--space-2);
+  min-width: 16px;
+  height: 16px;
+  padding-inline: var(--space-1);
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-xs);
+  color: var(--text-hint);
+  font-size: var(--fs-2xs);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+@media (hover: hover) {
+  .tile:not(.fixed):not(.selected):hover { background: var(--bg-hover); border-color: var(--border-hover); }
+}
+.tile:active { cursor: grabbing; }
+/* it shows only while it has something to show: dashed, a dot on its round */
+.tile.auto { border-style: dashed; border-color: var(--border-hover); }
+.tile.auto .tileIcon::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  inset-inline-end: 0;
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-full);
+  background: var(--accent);
+  box-shadow: 0 0 0 2px var(--bg-block);
+}
+.tile.faded > :is(.tileIcon, .tileLabel) { opacity: 0.4; }
+.tile.selected { border-color: var(--accent); background: var(--bg-selected); box-shadow: 0 0 0 1px var(--accent); }
+.tile.lifted { opacity: 0.35; }
+/* always there: muted, out of the drag */
+.tile.fixed { cursor: default; border-style: dashed; background: transparent; color: var(--text-hint); }
+.tile.fixed .tileIcon { background: transparent; color: var(--text-dim); box-shadow: inset 0 0 0 1px var(--border-subtle); }
+/* The dialog rings whatever its jumps focus; a tile keeps the ring for the
+   keyboard alone. */
+.settingsPane .tile:focus:not(:focus-visible) { outline: none; }
+.dragGhost.tileGhost {
+  transform: translate(-50%, -60%);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-4) var(--space-2) var(--space-2);
+  border-radius: var(--radius-md);
+  font-size: var(--fs-sm);
+  white-space: nowrap;
+}
+.dragGhost.tileGhost .tileIcon { width: 28px; height: 28px; }
+
+/* The selected tile's editor (a highlighter's): the card goes on under a
+   hairline, an inspector form — its head a media row's (the tile's look
+   in a 32 px tile on S1, its name on S2m), then rows of a label in a 160
+   column and its control a gutter after, each a small button tall at
+   least, so rows of lower controls keep one pitch. */
+.tileForm {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-4);
+  min-width: 0;
+  padding-top: var(--layout-block-pad);
+  border-top: 1px solid var(--border-subtle);
+}
+.tileFormIcon {
+  position: relative;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--layout-media);
+  min-height: var(--layout-media);
+  padding: var(--space-1);
+  box-sizing: border-box;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+}
+.tileFormRow { display: grid; grid-template-columns: var(--layout-form-label) minmax(0, 1fr); align-items: center; gap: var(--space-2) var(--layout-gutter); min-height: calc(var(--ctl-btn-sm) * var(--ui-scale, 1)); }
+.tileFormRow > :is(.segGroup, .markStyles) { justify-self: start; }
+.tileFormLabel { font-size: var(--fs-sm); line-height: var(--lh-label); color: var(--text-secondary); }
+
+/* A phone-wide pane: the form's rows stack (the card's inset stays the
+   grid's). */
+@container settings-pane (max-width: 32rem) {
+  .tileFormRow { grid-template-columns: minmax(0, 1fr); }
+}

@@ -212,7 +212,7 @@ that makes the column appear or go moves a page that fits the viewer
 sideways under the pointer, since there is no horizontal scroll to take
 that up; the vertical anchor holds.
 
-**Pages that run across.** Settings → Reading › PDFs › Page direction
+**Pages that run across.** Settings → Reading & editing › Viewing PDFs › Page direction
 (the account pref `pdfFlow`, `down` by default or `across`) lays the
 pages side by side, left to right, `PAGE_GAP` apart, and the viewer
 scrolls sideways through them, continuously, with no page snapping. App
@@ -264,6 +264,23 @@ every page load, because Starlette's `FileResponse` sets an ETag but never
 compares one (at 20 Mbps, 0.6 to 0.85 s of every open — the research note has
 the measurement). The static route in `gamma/app.py` compares the ETag
 itself, so the unhashed files (`index.html`, favicons) get a real 304.
+
+**pdf.js's data files.** pdf.js fetches some files by name from folders that
+`getDocument` is given. The CMaps (`cMapUrl`, packed) are what a CID font
+with no ToUnicode map needs for its text: a font that names Adobe-GB1, CNS1,
+Japan1 or Korea1 is read through that collection's `-UCS2` CMap, as most
+Chinese, Japanese and Korean PDFs' fonts are. A font encoded with a predefined
+CMap needs them at all. The standard fonts' data (`standardFontDataUrl`) is
+loaded for Symbol and ZapfDingbats when a PDF names them without embedding
+them; the other standard fonts come from the system. Without these folders
+pdf.js drops such a font, and its text is neither drawn nor in the text layer
+(#192). The `pdfjsData` plugin in `frontend/vite.config.js` copies the
+installed package's `cmaps/` (1.2 MB) and `standard_fonts/` (0.8 MB) into
+the build under `assets/pdfjs-<version>/`, and the dev server serves the same
+paths from `node_modules`. The viewer names the folder by the version of the
+pdf.js it loaded (`PDF_DATA`). A document fetches only the files its fonts
+need, each once. Being under `assets/`, the files are cached for good, and an
+upgrade changes the folder's name.
 
 The build writes a Brotli (quality 11) and a gzip (level 9) copy beside every
 emitted js, mjs, css, html and svg file of 1 KB or more, where the copy is
@@ -467,8 +484,8 @@ teardown drops the pending alignment. Writing
 offsets mid-gesture fights WebKit's native scroll animation
 ([WebKit issue](https://bugs.webkit.org/show_bug.cgi?id=255193)).
 
-`shared/lib/smoothWheel.js` is the opt-in smooth wheel (Settings → Reading ›
-PDFs › Smooth wheel scrolling, the account pref `smoothWheel`, off by
+`shared/lib/smoothWheel.js` is the opt-in smooth wheel (Settings → Reading &
+editing › Viewing PDFs › Smooth wheel scrolling, the account pref `smoothWheel`, off by
 default; `installSmoothWheel`, installed by the viewer while it is on), and
 the wheel over pages that run across (`installWheelAcross`, installed
 while they do, after the smooth wheel). With nothing to scroll down, a
@@ -622,8 +639,8 @@ same words in the same places.
   rows of words too ([documents.md](documents.md)).
 - **What it cannot fix**, pixel-free: wrong letters ("Rksum4"), a layer
   drifting against its picture, a producer's baseline offset, scans with no
-  layer at all. Those need the words read from the picture: Recognize text
-  in this PDF (below).
+  layer at all. Those need the words read from the picture: Run OCR on this
+  PDF (below).
 
 ### Recognized words
 
@@ -672,7 +689,8 @@ the recognized words in place of their own layer, here as on the server.
   old layer staying until the new words are in. Ctrl+F's page texts are
   read again under a new revision, and the viewer's translation seed runs
   again. App's `docNonce` is `pdfDocNonce` plus
-  `ocrState.useOcrNonce(fileHash(doc) || docIdOf(pdfUrl))`, a count of the
+  `ocrState.useOcrNonce(ocrDocId(doc, pdfUrl))` (`pdfSource.js`: the
+  document's stored file, else the upload its URL names), a count of the
   changes of the on-screen document's revision that never goes back, so a
   pinned search runs again for that document alone. The translated view
   hears which pages changed
@@ -774,48 +792,50 @@ the recognized words in place of their own layer, here as on the server.
   its Stop calls the run off. At the run's turn the job's row takes over.
 - **The Document menu rows** (`ocrState.useOcrMenu`), for a writer with an
   account (never a guest), outside share views, for a stored PDF.
-  **Recognize text in this PDF** shows on a server whose `ocr` names a
+  **Run OCR on this PDF** shows on a server whose `ocr` names a
   `where`, while `GET /api/ocr` counts pages a run would read (`todo`), a
   stopped run's pages wait to be applied (`staged`) or the last apply's
   steps are due (`pending`). Before a run has read which pages are scans,
   it shows while the server counts more scanned pages than it recognized
   or kept, or once `pageText` met a scan's layer or a page with no text
   (`noteScan`), and not once `good_layer` is said. With staged pages and
-  nothing running it reads "Go on recognizing this PDF's text". On the
+  nothing running it reads "Continue OCR on this PDF". On the
   window path its title adds "The pages are read in this window: keep it
   open and in front until it is done.", and a click starts the run in
   `ocrRuns`. A run of 50 pages or fewer on the server follows in the
-  status pill. **Forget the recognized text…** (a trash icon, `danger`)
+  status pill. **Forget the OCR text…** (a trash icon, `danger`)
   shows while a page reads recognized words, needs no engine, and asks
-  first ("Forget the recognized text?", `ocrState.forgetBox`); its Forget
+  first ("Forget the OCR text?", `ocrState.forgetBox`); its Forget
   starts `POST /api/jobs/ocr-drop`. Both rows are disabled while an `ocr`,
   `ocr-tab` or `ocr-drop` job of the file waits or runs, or this window
-  reads it, their title then saying it is being recognized or forgotten.
+  reads it, their title then saying OCR is running or its text is being forgotten.
   There is one exception: the account's own `ocr-tab` job that is running
   and not stopping, for another window, while no run of the file goes
   here. The job's `params.window.client` is not this window's
   `ocrRuns.windowClient()`, so it belongs to a window reloaded since, or
-  another one. The Recognize row is then offered as "Go on recognizing
-  this PDF's text", and its title says the pages are read on in this
+  another one. The Run OCR row is then offered as "Continue OCR on this
+  PDF", and its title says the pages are read on in this
   window from the pages read, and that a window reading them now stops.
   A click starts the run here, and the server hands it that job
   (`window_take`, [documents.md](documents.md#recognized-text)). Known
   limit: after a take-over the job still names the window that started
   it, so that window's row stays disabled until the job ends.
-- **The metadata popover** (`ocrState.textStatusTitle`): its text cell says
-  when the text was recognized from the page pictures (`/api/pdf-text-status`'s
-  `ocr`), and "Its text is being recognized from the page pictures — see
-  Background tasks." while a run of the file goes. With `ocr` there and too
-  little text (`ok` false) it says "The scanned pages were recognized from
-  their pictures on {date}, but they hold little or no readable text." On
-  a PDF without text it points to Recognize text only while the Document
-  menu shows the row. The popover reads the status again when the file's
-  revision moves on.
+- **The metadata popover** (`ocrState.textStatus`, its tone, label and
+  title): its Status row's text cell says whose text the file has, by its
+  label: *text* (its own layer), *OCR text* (`/api/pdf-text-status`'s
+  `ocr`, the title saying when), *little text* (OCR'd, `ok` false: "OCR
+  read the scanned pages' pictures on {date}, but they hold little or no
+  readable text."), *running OCR…* while a run of the file goes ("OCR is
+  reading its page pictures — see Background tasks."), or *no text*. While
+  the Document menu shows its Run OCR row, the row's run is a **Run OCR**
+  button at the Status row's end (App's `recognizeText`, the menu
+  row's own), the row's title its tooltip. The popover reads the status
+  again when the file's revision moves on.
 - **A replaced PDF** whose answer has `text_not_recognized`
-  (`ocrState.replacedNote`): the status line adds "The new file's text is
-  not recognized: choose Recognize text in this PDF in the Document menu."
+  (`ocrState.replacedNote`): the status line adds "The new file has no OCR
+  text: choose Run OCR on this PDF in the Document menu."
   where the row would be offered (a writer with an account, a server that
-  recognizes text, itself or in the window).
+  runs OCR, itself or in the window).
 
 Tests: `tests/ocrText.test.mjs` (the shape, the tiling, a one-character
 word, rotations and a crop box through real pdf.js viewports),

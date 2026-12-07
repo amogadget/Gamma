@@ -2,12 +2,13 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { API, apiJson, copyText, fmtBytes } from "../shared/lib/utils";
 import { appShell, nativeHost } from "../shared/lib/host.js";
 import { saveBlob } from "../shared/lib/saveFile.js";
-import { Field, Row, SubDialog, Toggle } from "../settings/SettingsKit";
+import { Row, Toggle } from "../settings/SettingsKit";
+import { Field, SubDialog } from "../settings/DialogKit";
 import { ActivityIcon, MonitorIcon } from "../shared/ui/Icons";
 import { buildReport, formatDiagnostics, githubIssueUrl, ISSUES_URL } from "./problemReport.js";
 import { t } from "../shared/i18n/i18n.js";
 
-// "Report a problem" (account menu, Settings → Diagnostics): what happened
+// "Report a problem" (account menu, Settings → Help & diagnostics): what happened
 // in the reporter's words, how to bring it back, the diagnostics Gamma can
 // gather on its own (problemReport.js), an optional screen recording, and
 // one button that opens the repository's bug form prefilled with the text.

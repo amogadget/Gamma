@@ -55,6 +55,40 @@ def test_logs_tail_cursor_and_endpoint_scrub(logadmin):
     assert logadmin.get(f"/api/admin/logs?after={last_seq}").json()["entries"] == []
 
 
+def test_warnings_and_errors_outlive_the_ring(logadmin, monkeypatch):
+    """The Log tile counts warnings and errors since the start; a busy
+    server's info lines push them out of the main ring, so each level keeps
+    its latest lines in a ring of its own, which the endpoint merges back in
+    seq order before the main ring's. A poll inside the main ring gets only
+    what is new."""
+    from collections import deque
+
+    from gamma import logbuf
+
+    monkeypatch.setattr(logbuf, "_buf", deque(maxlen=4))
+    monkeypatch.setattr(logbuf, "_notable", {"warning": deque(maxlen=2), "error": deque(maxlen=2)})
+    log.error("[test] first error")
+    log.warning("[test] first warning")
+    log.warning("[test] second warning")
+    log.warning("[test] third warning")
+    log.error("[test] second error")
+    for n in range(4):
+        log.info("[test] chatter %d", n)
+    entries = logadmin.get("/api/admin/logs").json()["entries"]
+    assert [e["msg"] for e in entries] == [
+        "[test] first error", "[test] second warning", "[test] third warning", "[test] second error",
+        "[test] chatter 0", "[test] chatter 1", "[test] chatter 2", "[test] chatter 3",
+    ], "the latest two of each level, then the ring; the oldest warning is gone"
+    assert [e["seq"] for e in entries] == sorted(e["seq"] for e in entries)
+    assert [e["level"] for e in entries[:4]] == ["ERROR", "WARNING", "WARNING", "ERROR"]
+    # a poll from inside the main ring: the new lines alone
+    log.warning("[test] fourth warning")
+    fresh = logadmin.get(f"/api/admin/logs?after={entries[-1]['seq']}").json()["entries"]
+    assert [e["msg"] for e in fresh] == ["[test] fourth warning"]
+    # a line still in the main ring is listed once, not again from its level's ring
+    assert [e["msg"] for e in tail(entries[-1]["seq"] - 1)] == ["[test] chatter 3", "[test] fourth warning"]
+
+
 def test_seeded_admin_password_never_enters_buffer():
     """seed.py prints the one-time admin password with raw print() on purpose —
     the startup seed ran in this very process, so its line must be absent."""

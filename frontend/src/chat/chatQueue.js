@@ -18,11 +18,11 @@
 // An item: {id, text, parts, state: "queued" | "steering"}, `parts` what
 // went with the message from the composer (Gamma AI's pictures, files,
 // passages and notes; a computer agent's passages; for both, the
-// transcript's passages it quotes, `quotes`, and the skill it runs,
-// `skill`: {id, name, args}, chat/skills.js splitSkill). `text` is the
-// message as typed, so a row that runs a skill reads "/name args"; the
-// skill was split off it once, as it was queued, and is never read from
-// the text again: an edit of the row says what it runs now (edit).
+// transcript's passages it quotes, `quotes`, and the skills it runs,
+// `skills`: [{id, name, args}], chat/skills.js skillsIn). `text` is the
+// message as typed, its mentions in it; the skills were read off it once,
+// as it was queued, and never are again: an edit of the row says what it
+// runs now (edit).
 import { useCallback, useSyncExternalStore } from "react";
 import { quoteMarkdown, withChatQuotes } from "./chatQuotes.js";
 
@@ -52,12 +52,12 @@ export function remove(key, id) {
   change(key, (q) => (q.items.some((m) => m.id === id) ? withItems(q, q.items.filter((m) => m.id !== id)) : q));
 }
 
-// A queued message's text, edited in its row, with the skill the edited
-// text runs (`skill`, split off it again by the caller; null for none).
-export function edit(key, id, text, skill = null) {
+// A queued message's text, edited in its row, with the skills the edited
+// text runs (`ran`, read off it again by the caller; [] for none).
+export function edit(key, id, text, ran = []) {
   const runs = (parts) => {
-    const { skill: _was, ...rest } = parts || {};
-    return skill ? { ...rest, skill } : rest;
+    const { skills: _was, ...rest } = parts || {};
+    return ran.length ? { ...rest, skills: ran } : rest;
   };
   change(key, (q) => withItems(q, q.items.map((m) => (m.id === id && m.state === "queued"
     ? { ...m, text, parts: runs(m.parts) } : m))));
@@ -161,16 +161,13 @@ export function quotedText(text, quotes) {
 // (chat/chatQuotes.js), then what the user wrote.
 export const messageText = (text, parts = {}) => withChatQuotes(String(text || "").trim(), parts?.quotes);
 
-// What a queued message sends as its text: the arguments of the skill it
-// runs (its `text` is the message as typed), else its text.
-export const sentText = (item) => (item?.parts?.skill ? item.parts.skill.args || "" : item?.text || "");
 
 // Whether Steer can carry the message: its text, pictures and quoted
 // passages go into the reply; files, attached blocks, handwriting and a
 // skill to run only go with a message of their own.
 export function canSteer(item) {
   const parts = item?.parts || {};
-  return !parts.skill && !parts.files?.length && (parts.notes || []).every((n) => n.kind === "note");
+  return !parts.skills?.length && !parts.files?.length && (parts.notes || []).every((n) => n.kind === "note");
 }
 
 // The steer request's body (POST /api/ai/chat/steer/{reply}): the text with

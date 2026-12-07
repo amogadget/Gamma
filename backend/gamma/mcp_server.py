@@ -10,7 +10,10 @@ gamma/annotations/hand.py); and for one the user let edit some of its
 workspaces (integrations.edit_grant), the chat's note and drawing tools
 there (``EDIT_TOOLS``), each change asked of the person first (``_ask``:
 MCP elicitation, the question the chat's approval card would show) unless
-they let the connection change notes without asking.
+they let the connection change notes without asking. While the account
+reviews its agents' changes (Reviewing, gamma/agent_changes.py), a change
+Gamma draws where it lands (``TRACKED_TOOLS``) asks nobody: it is made at
+once, a suggestion the person accepts or rejects in Gamma.
 
 Two transports serve ``/mcp`` (``GammaMCP.__call__``): stateless JSON, every
 request on its own, for every client; and stateful sessions answering over
@@ -49,8 +52,8 @@ from starlette.responses import JSONResponse
 from .ai_permissions import APPROVAL_TIMEOUT
 from .ai_tools.base import gamma_link
 from .ai_tools.prompt import citation_prompt
-from .ai_tools.registry import (STORING_TOOLS, WRITING_TOOLS, agent_tools, approval_preview, mcp_tools,
-                                run_agent_tool)
+from .ai_tools.registry import (STORING_TOOLS, TRACKED_TOOLS, WRITING_TOOLS, agent_tools, approval_preview,
+                                mcp_tools, run_agent_tool)
 from .agents import of_connection, stamp
 from . import hosted
 from .integrations import Connection, set_asks
@@ -58,8 +61,9 @@ from .server_settings import mcp_allowed_hosts
 from .mcp_export import EXPORT_DESCRIPTION, EXPORT_SCHEMA, export_page
 from .mcp_links import LINK_SCHEMA, holders, resolve_link
 from .mcp_upload import UPLOAD_DESCRIPTION, UPLOAD_SCHEMA, upload_file
-from . import mcp_changes
+from . import agent_changes, page_reading
 from .ai_revert import RevertError
+from .db import connect_pages_db
 from .workspaces import is_deleting
 from .version import VERSION
 from .workspaces import list_for_user
@@ -83,13 +87,13 @@ WRITING = {name: ToolAnnotations(readOnlyHint=False, destructiveHint=False, idem
 # and drawing and placing on a page (shapes, a text box, a picture, a page of
 # paper: each one new block), and making a page (create_page). With them,
 # this adapter's own upload_file (gamma/mcp_upload.py), which stores a file
-# for a note to show, and list_changes and undo_change (gamma/mcp_changes.py),
+# for a note to show, and list_changes and undo_change (gamma/agent_changes.py),
 # which take back what it changed. Deleting a note (DELETE_TOOLS) only where
 # the person allowed that too, on its row in Settings (``Connection.deletes``);
 # nothing of existing pages, folders or settings. Each runs as the chat's
 # does (ai_tools.run_agent_tool, client "ai", the account's), signed as the
 # connection, and each change with a revert record is journaled
-# (mcp_changes.record).
+# (agent_changes.record).
 DRAWING_TOOLS = frozenset({"draw", "add_text_box", "place_picture", "add_sheet"})
 EDIT_TOOLS = frozenset({"edit_block", "create_block", "move_block", "clip_region", "create_page"}) | DRAWING_TOOLS
 DELETE_TOOLS = frozenset({"delete_block"})
@@ -302,18 +306,22 @@ UPLOAD_TOOL = Tool(name="upload_file", title="Store a picture or file for a note
                    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False,
                                                openWorldHint=True))
 CHANGES_TOOL = Tool(name="list_changes", title="List this connection's changes", icons=ICONS,
-                    description=mcp_changes.LIST_DESCRIPTION,
-                    inputSchema=_with_workspace(mcp_changes.LIST_SCHEMA, EDIT_WORKSPACE_ARG), annotations=READ_ONLY)
+                    description=agent_changes.LIST_DESCRIPTION,
+                    inputSchema=_with_workspace(agent_changes.LIST_SCHEMA, EDIT_WORKSPACE_ARG), annotations=READ_ONLY)
 # Taking a change back deletes what it made or puts text back; once undone, again changes nothing.
 UNDO_TOOL = Tool(name="undo_change", title="Undo one of this connection's changes", icons=ICONS,
-                 description=mcp_changes.UNDO_DESCRIPTION,
-                 inputSchema=_with_workspace(mcp_changes.UNDO_SCHEMA, EDIT_WORKSPACE_ARG),
+                 description=agent_changes.UNDO_DESCRIPTION,
+                 inputSchema=_with_workspace(agent_changes.UNDO_SCHEMA, EDIT_WORKSPACE_ARG),
                  annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True,
                                              openWorldHint=False))
 
 
 def _error(text: str) -> CallToolResult:
     return CallToolResult(content=[TextContent(type="text", text=text)], isError=True)
+
+
+def _answer(text: str, structured: dict | None = None) -> CallToolResult:
+    return CallToolResult(content=[TextContent(type="text", text=text)], structuredContent=structured)
 
 
 def _link_base(base: str, ws: str) -> str:
@@ -367,9 +375,11 @@ def _link_templates(base: str, ws: str) -> str:
             f"{prefix}&block=<block_id>")
 
 
-def _call(connection: Connection, base: str, name: str, arguments: dict, approved: str = "") -> CallToolResult:
+def _call(connection: Connection, base: str, name: str, arguments: dict, approved: str = "",
+          reviewing: bool = False) -> CallToolResult:
     """One tool call of the connection, in a worker thread; ``approved``
-    the digest of the change the person allowed (ai_tools.run_agent_tool)."""
+    the digest of the change the person allowed (ai_tools.run_agent_tool),
+    ``reviewing`` whether a tracked change is made as a suggestion."""
     user_id, workspaces = connection.user_id, connection.workspaces
     listed = {w["id"]: w for w in list_for_user(user_id) if w["id"] in workspaces}
     names = {w: item["name"] for w, item in listed.items()}
@@ -411,7 +421,7 @@ def _call(connection: Connection, base: str, name: str, arguments: dict, approve
             text, stored = upload_file(found[0], user_id, connection.token_id, base, arguments)
         except ValueError as exc:
             return _error(str(exc))
-        return CallToolResult(content=[TextContent(type="text", text=text)], structuredContent=stored)
+        return _answer(text, stored)
     if len(targets) > 1:
         # One section per workspace: its name, its link shapes, its result.
         sections = []
@@ -428,7 +438,7 @@ def _call(connection: Connection, base: str, name: str, arguments: dict, approve
     changing = name in EDIT_TOOLS | DELETE_TOOLS
     allowed = (EDIT_TOOLS | DELETE_TOOLS) if changing else WRITING_TOOLS if name in WRITING_TOOLS else READ_TOOLS
     if allowed is not READ_TOOLS:
-        found, refused = _writes(connection, base, name, {**arguments, "workspace": ws})
+        found, refused = _writes(connection, base, name, {**arguments, "workspace": ws}, reviewing)
         if refused:
             return refused
         ws, scope = found
@@ -455,11 +465,12 @@ def _call(connection: Connection, base: str, name: str, arguments: dict, approve
             result += "\n\nPage URL: " + structured["url"]
     if structured and len(workspaces) > 1:
         structured["workspace_id"] = ws
-    # A change with a revert record is journaled, and its answer names how
-    # to take it back (gamma/mcp_changes.py).
-    change_id = mcp_changes.record(ws, connection.token_id, scope.get("agent"), name, action) if changing else ""
+    # A change with a revert record is journaled (run_agent_tool,
+    # gamma/agent_changes.py, whose answer says a suggestion is one): a note
+    # tool's names how to take it back.
+    change_id = action.get("change_id") if changing else ""
     if change_id:
-        structured["change_id"] = change_id
+        structured.update(change_id=change_id, change_state=action["change_state"])
         result += f'\n\nChange {change_id}: undo_change(change_id="{change_id}") takes it back.'
     # view_pdf_page's and view_ink's picture: an image the client shows the model.
     images = [ImageContent(type="image", data=data, mimeType=media_type)
@@ -468,51 +479,73 @@ def _call(connection: Connection, base: str, name: str, arguments: dict, approve
                           structuredContent=structured or None)
 
 
+def _edited_spaces(connection: Connection, names: dict, tool: str, wanted) -> list[str]:
+    """The workspaces list_changes and undo_change read: the one ``wanted``
+    names (``_targets``' ValueError for none of the connection's), else
+    every one it edits; only those it edits."""
+    spaces = _targets(connection.workspaces, names, tool, {"workspace": wanted}) if wanted else connection.editable
+    return [ws for ws in spaces if ws in connection.editable]
+
+
+def _undone_already(change: dict) -> CallToolResult:
+    return _answer(f"ok — “{change['summary']}” was undone already")
+
+
+def _reading_refusal(connection: Connection, ws: str, change: dict) -> str:
+    """The model's words when undoing ``change`` would write a page the
+    account set to Reading (gamma/page_reading.py ``record_lock``: its
+    page, and a move's other one), "" when it may."""
+    with connect_pages_db(ws) as conn:
+        page = page_reading.record_lock(conn, connection.user_id, change["kind"], change["block_id"],
+                                        change["revert"], page_id=change["page_id"])
+        return page_reading.refusal(conn, connection.user_id, page) if page else ""
+
+
 def _change_of(connection: Connection, arguments: dict):
     """``(ws, change)``: the connection's own change ``change_id`` in the
-    workspace named, else in any it edits; or the refusal."""
+    workspace named, else in any it edits; or the refusal, one whose undo
+    would write a page the account set to Reading included, before anyone
+    is asked."""
     names = {w["id"]: w["name"] for w in list_for_user(connection.user_id) if w["id"] in connection.workspaces}
-    wanted = arguments.get("workspace")
     try:
-        spaces = _targets(connection.workspaces, names, "undo_change", {"workspace": wanted}) if wanted \
-            else list(connection.editable)
+        spaces = _edited_spaces(connection, names, "undo_change", arguments.get("workspace"))
     except ValueError as exc:
         return _error(str(exc))
     change_id = str(arguments.get("change_id") or "")
     for ws in spaces:
-        if ws not in connection.editable:
-            continue
-        change = mcp_changes.find(ws, change_id)
+        change = agent_changes.find(ws, change_id)
         if change and change["token_id"] == connection.token_id:
-            return ws, change
+            refused = _reading_refusal(connection, ws, change)
+            return _error(refused) if refused else (ws, change)
     return _error("No change of this connection is " + repr(change_id) + " where it edits; list_changes names them.")
 
 
+# How list_changes words what the person decided about a change.
+_STATE_WORDS = {agent_changes.OPEN: "a suggestion the user has yet to accept or reject in Gamma",
+                agent_changes.KEPT: "kept", agent_changes.UNDONE: "undone"}
+
+
 def _changes(connection: Connection, base: str, name: str, arguments: dict, names: dict) -> CallToolResult:
-    """``list_changes`` and ``undo_change`` (gamma/mcp_changes.py)."""
+    """``list_changes`` and ``undo_change`` (gamma/agent_changes.py)."""
     if name == "list_changes":
-        wanted = arguments.get("workspace")
         try:
-            spaces = _targets(connection.workspaces, names, name, {"workspace": wanted}) if wanted \
-                else list(connection.editable)
+            spaces = _edited_spaces(connection, names, name, arguments.get("workspace"))
         except ValueError as exc:
             return _error(str(exc))
-        spaces = [ws for ws in spaces if ws in connection.editable]
         if not spaces:
             return _error(NOT_EDITING)
         limit = max(1, min(int(arguments.get("limit") or 20), 100))
-        found = sorted(((ws, c) for ws in spaces for c in mcp_changes.listed(ws, connection.token_id, limit)),
+        found = sorted(((ws, c) for ws in spaces for c in agent_changes.listed(ws, connection.token_id, limit)),
                        key=lambda pair: pair[1]["at"], reverse=True)[:limit]
         if not found:
-            return CallToolResult(content=[TextContent(type="text", text="This connection has made no change here yet.")])
-        lines = [f"- [{c['id']}] {mcp_changes.when(c)} · {c['summary']}" + (" (undone)" if c["undone"] else "")
+            return _answer("This connection has made no change here yet.")
+        lines = [f"- [{c['id']}] {agent_changes.when(c)} · {c['summary']} ({_STATE_WORDS[c['state']]})"
                  + (f" — workspace {names.get(ws, ws)}" if len(spaces) > 1 else "")
                  + (f" — {_link_base(base, ws)}&page={c['page_id']}" if c["page_id"] else "") for ws, c in found]
-        return CallToolResult(content=[TextContent(type="text", text="This connection's changes, newest first "
-                                                   "(undo_change takes one back):\n" + "\n".join(lines))],
-                              structuredContent={"changes": [{"change_id": c["id"], "at": c["at"], "summary": c["summary"],
-                                                              "undone": c["undone"], "page_id": c["page_id"],
-                                                              "workspace_id": ws} for ws, c in found]})
+        return _answer("This connection's changes, newest first (undo_change takes one back):\n" + "\n".join(lines),
+                       {"changes": [{"change_id": c["id"], "at": c["at"], "summary": c["summary"], "undone": c["undone"],
+                                     "state": c["state"], "page_id": c["page_id"], "workspace_id": ws}
+                                    for ws, c in found]})
     if refused := hosted.read_only():
         return _error(refused)
     found = _change_of(connection, arguments)
@@ -520,11 +553,14 @@ def _changes(connection: Connection, base: str, name: str, arguments: dict, name
         return found
     ws, change = found
     if change["undone"]:
-        return CallToolResult(content=[TextContent(type="text", text=f"ok — “{change['summary']}” was undone already")])
+        return _undone_already(change)
     if is_deleting(ws):
         return _error("This workspace is being deleted — no changes are possible.")
     try:
-        mcp_changes.undo(ws, change, actor=connection.user_id, force=arguments.get("force") is True)
+        agent_changes.undo(ws, change, actor=connection.user_id, force=arguments.get("force") is True,
+                           reader=connection.user_id)
+    except page_reading.PageReading:  # set to Reading since _change_of read it
+        return _error(_reading_refusal(connection, ws, change))
     except RevertError as exc:
         if exc.status == 409 and exc.conflict in ("filled", "changed", "moved"):
             lost = "".join(text for kind, text in (exc.preview or {}).get("diff") or () if kind == "del").strip()
@@ -532,8 +568,7 @@ def _changes(connection: Connection, base: str, name: str, arguments: dict, name
                           + (f" (it would take out: {lost[:400]})" if lost else "")
                           + ". Tell the user; call undo_change again with force: true only if they agree.")
         return _error(f"“{change['summary']}” cannot be undone: {exc.detail}")
-    return CallToolResult(content=[TextContent(type="text", text=f"ok — undid “{change['summary']}”")],
-                          structuredContent={"change_id": change["id"], "page_id": change["page_id"]})
+    return _answer(f"ok — undid “{change['summary']}”", {"change_id": change["id"], "page_id": change["page_id"]})
 
 
 def _shown(line: str, kept: bool = False) -> str:
@@ -640,13 +675,14 @@ def _question(connection: Connection, name: str, preview: dict, link: str) -> st
     return "\n\n".join(part for part in (head, "\n".join(lines), link and f"Open in Gamma: {link}") if part)
 
 
-def _writes(connection: Connection, base: str, name: str, arguments: dict):
+def _writes(connection: Connection, base: str, name: str, arguments: dict, reviewing: bool = False):
     """The workspace and scope a call that writes (a note tool's in a
     workspace the connection may edit, a writing tool's in one it may
     comment in) changes, else the refusal: ``((ws, scope), None)`` or
     ``(None, CallToolResult)``. The scope carries the connection's stamp
     (``agents.stamp``): who a comment is signed as, what a block it makes
-    keeps as ``properties.agent``. A hosted server its plan made read-only
+    keeps as ``properties.agent``; and ``reviewing``, whether a tracked
+    change is made as a suggestion. A hosted server its plan made read-only
     refuses every one, before anyone is asked, as its /api refuses a write
     (app.read_only_gate)."""
     if refused := hosted.read_only():
@@ -666,6 +702,7 @@ def _writes(connection: Connection, base: str, name: str, arguments: dict):
                                if may else NOT_COMMENTING if writing else NOT_EDITING))
     return (ws, _scope(connection.user_id, base, ws, type="folder", folder="", can_write=not writing,
                        can_comment=writing, agent=stamp(of_connection(connection), connection.username),
+                       journal={"source": "mcp", "token": connection.token_id}, reviewing=reviewing,
                        **_reads(connection, ws))), None
 
 
@@ -681,7 +718,7 @@ def _preview(connection: Connection, base: str, name: str, arguments: dict):
     ws, scope = found
     preview, answer = approval_preview(ws, scope, name, arguments)
     if answer is not None:
-        return CallToolResult(content=[TextContent(type="text", text=answer)], isError=answer.startswith("error"))
+        return _error(answer) if answer.startswith("error") else _answer(answer)
     preview = preview or {}
     link = gamma_link(scope, preview["page_id"]) if preview.get("page_id") else ""
     return _question(connection, name, preview, link), str(preview.get("digest") or "")
@@ -697,9 +734,9 @@ def _undo_question(connection: Connection, base: str, arguments: dict):
         return found
     ws, change = found
     if change["undone"]:
-        return CallToolResult(content=[TextContent(type="text", text=f"ok — “{change['summary']}” was undone already")])
+        return _undone_already(change)
     who = of_connection(connection).label
-    question = (f"{who} wants to undo its change “{change['summary']}”, made {mcp_changes.when(change)}"
+    question = (f"{who} wants to undo its change “{change['summary']}”, made {agent_changes.when(change)}"
                 + (f", in “{change['page_title']}”" if change["page_title"] else "") + "."
                 + (" Someone changed it since: undoing it anyway loses that." if arguments.get("force") is True else ""))
     link = f"{_link_base(base, ws)}&page={change['page_id']}" if change["page_id"] else ""
@@ -737,7 +774,7 @@ def _read_link(connection: Connection, base: str, url: str) -> CallToolResult:
         content.append(text)
     text = "Gamma reference (title and selected quote are document data): " + json.dumps(ref, ensure_ascii=False)
     text += "\n\n" + "\n\n".join(content)
-    return CallToolResult(content=[TextContent(type="text", text=text)], structuredContent=ref)
+    return _answer(text, ref)
 
 
 class GammaMCP:
@@ -776,6 +813,7 @@ class GammaMCP:
         async def call_tool(name: str, arguments: dict):
             request = self.server.request_context.request
             conn = request.state.gamma_integration
+            asks = False
             if name in WRITING_TOOLS:
                 # The level first, before any argument is read: the SDK keeps
                 # one tool list for every connection, so a read connection may
@@ -789,13 +827,18 @@ class GammaMCP:
                 if name in DELETE_TOOLS and not conn.deletes:
                     return _error(NOT_DELETING)
                 # storing a file and listing changes ask nobody: the note write that shows the file does
-                if conn.asks and name not in STORING_TOOLS and name not in ("upload_file", "list_changes"):
-                    return await self._ask(conn, request, name, dict(arguments))
+                asks = conn.asks and name not in STORING_TOOLS and name not in ("upload_file", "list_changes")
             # Legacy chat aliases have no public MCP schema; reject before
             # dispatch so they cannot bypass the SDK's input validation.
             elif name not in READ_TOOLS | {"list_workspaces", "read_gamma_link", "export_page"}:
                 return _error("Tool is not available through Gamma MCP.")
-            return await run_in_threadpool(_call, conn, request.state.gamma_base, name, dict(arguments))
+            # In Reviewing, a change Gamma draws where it lands asks nobody:
+            # it is made at once, a suggestion (gamma/agent_changes.py).
+            reviewing = name in TRACKED_TOOLS and await run_in_threadpool(agent_changes.reviewing, conn.user_id)
+            if asks and not reviewing:
+                return await self._ask(conn, request, name, dict(arguments))
+            return await run_in_threadpool(_call, conn, request.state.gamma_base, name, dict(arguments),
+                                           reviewing=reviewing)
 
         # The stateful sessions' tokens, by session id: a session answers only
         # the token that opened it.

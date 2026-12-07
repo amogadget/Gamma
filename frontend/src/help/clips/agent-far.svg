@@ -1,0 +1,151 @@
+<svg viewBox="0 0 320 200" xmlns="http://www.w3.org/2000/svg" focusable="false" data-len="7.9" data-beats="1.1 2.15 2.95 4.35" aria-label="A comment from a tablet goes through your server to Codex on your computer and back">
+  <!-- Your computer's agent answers a comment written on another device
+       (docs/dev/local_agents.md "A comment sent to an agent", "On the
+       computer"; docs/dev/comments.md "Sent to an agent"). On the left a
+       tablet with a page of your server open: a passage highlighted in
+       yellow and its thread's card, the comment typed and its tick, Send to
+       Codex on MY-PC, ticked (comments/sendTo.js agentName). Send is
+       pressed: the comment posts and the thread's foot says Waiting for
+       MY-PC with the clock (comments.js turnChip, queued with a computer).
+       The comment goes to the server, which keeps it and wakes the computer
+       (it swells), and on to MY-PC, whose agent claims it over its channel:
+       codex runs there (the terminal part), reads the thread and answers
+       with Gamma's comment tool; the tablet's tag turns to working. The
+       answer goes back the same way and lands in the thread under the
+       agent's avatar, the bot on a neutral disc, Codex on MY-PC (comments.js
+       agentFor). Beats: 1.1 send, 2.15 at the server, 2.95 Codex works on
+       MY-PC, 4.35 the answer comes back. The accent is the comment's trip:
+       the tick, send, the links, the packets, the spinner, the tool call.
+       The hand rests on the tablet until MY-PC has lit, then steps aside
+       into the gap under Your server. -->
+
+  <!-- the tablet: its body, camera and screen; a page of your server -->
+  <rect class="m-card" x="12" y="28" width="152" height="152" rx="10" />
+  <circle class="m-line" cx="88" cy="32" r="1.2" />
+  <rect class="m-well" x="16" y="36" width="144" height="140" rx="3" />
+  <rect class="m-card" x="24" y="44" width="128" height="44" rx="2" />
+  <rect class="m-line" x="32" y="48" width="44" height="6" rx="3" />
+  <rect class="m-wash-yellow" x="28" y="60" width="104" height="8" rx="1" />
+  <rect class="m-wash-yellow" x="28" y="68" width="80" height="8" rx="1" />
+  <rect class="m-line-dim" x="32" y="62" width="96" height="4" rx="2" />
+  <rect class="m-line-dim" x="32" y="70" width="72" height="4" rx="2" />
+  <rect class="m-line-dim" x="32" y="80" width="92" height="4" rx="2" />
+
+  <!-- the thread's card -->
+  <rect class="m-card" x="24" y="96" width="128" height="72" rx="6" />
+  <!-- the field: the box and its send button, the tick ticked under it -->
+  <g class="m-leave" style="--m-at: 1.2">
+    <rect class="m-well" x="28" y="100" width="120" height="20" rx="4" />
+    <circle class="m-halo m-light" style="--m-at: 0.9" cx="140" cy="110" r="9" />
+    <circle class="m-chip-on" cx="140" cy="110" r="6" />
+    <path class="m-glyph-on" d="M140 113V107M137.5 109.5L140 107L142.5 109.5" />
+    <rect class="m-chip-on" x="28" y="124" width="12" height="12" rx="3" />
+    <path class="m-glyph-on" d="M31 130l2 2 4-4.5" />
+    <rect class="m-line-dim" x="44" y="128" width="72" height="4" rx="2" />
+  </g>
+  <!-- the comment: its text moves into the posted comment, under its author -->
+  <g class="m-move" style="--m-at: 1.25; --m-dx: -10; --m-dy: 0">
+    <rect class="m-line-dim" x="54" y="108" width="60" height="4" rx="2" />
+  </g>
+  <g class="m-appear" style="--m-at: 1.35">
+    <circle class="m-avatar-1" cx="34" cy="106" r="6" />
+    <rect class="m-line" x="44" y="100" width="24" height="4" rx="2" />
+  </g>
+  <!-- the thread's foot: Waiting for MY-PC, then Codex working -->
+  <g class="m-leave" style="--m-at: 2.95">
+    <g class="m-appear" style="--m-at: 1.55">
+      <path class="m-glyph" d="M38 130a4 4 0 1 1-8 0a4 4 0 1 1 8 0ZM34 128v2l1.5 1" />
+      <text class="m-label-dim" x="44" y="134">Waiting for</text>
+      <text class="m-code" x="110" y="134">MY-PC</text>
+    </g>
+  </g>
+  <g class="m-leave" style="--m-at: 5.45">
+    <g class="m-appear" style="--m-at: 3">
+      <g class="m-pulse" style="--m-at: 3.9">
+        <path class="m-glyph-on" d="M38 130a4 4 0 1 1-4-4" />
+      </g>
+      <rect class="m-line-dim" x="44" y="128" width="72" height="4" rx="2" />
+    </g>
+  </g>
+  <!-- Codex's answer, under its avatar, on MY-PC; it swells once landed -->
+  <g class="m-pulse" style="--m-at: 6.4">
+    <g transform="translate(34 130)">
+      <g class="m-pop" style="--m-at: 5.5">
+        <circle class="m-well" cx="0" cy="0" r="6" />
+        <path class="m-glyph" d="M-3 -1h6v4.5h-6ZM0 -1v-2.2h-1.4M-1.4 0.8v0.9M1.4 0.8v0.9" />
+      </g>
+    </g>
+    <g class="m-appear" style="--m-at: 5.6">
+      <text class="m-label" x="44" y="134">Codex</text>
+      <rect class="m-line-dim" x="84" y="128" width="32" height="4" rx="2" />
+    </g>
+    <g transform="translate(44 144)">
+      <g class="m-grow-y" style="--m-at: 5.7">
+        <rect class="m-line-dim" x="0" y="0" width="92" height="4" rx="2" />
+        <rect class="m-line-dim" x="0" y="8" width="60" height="4" rx="2" />
+      </g>
+    </g>
+  </g>
+
+  <!-- your server, between them: it keeps the turn and wakes the computer -->
+  <path class="m-link" d="M164 108H189M211 108H236" />
+  <g transform="translate(200 108)">
+    <g class="m-pulse" style="--m-at: 4.75">
+      <g class="m-pulse" style="--m-at: 2.15">
+        <circle class="m-card" cx="0" cy="0" r="11" />
+        <path class="m-glyph" d="M-6 -6.5h12v5.5h-12ZM-6 1h12v5.5h-12ZM-3 -3.75h.01M-3 3.75h.01" />
+      </g>
+    </g>
+  </g>
+  <text class="m-label" x="170" y="144">Your server</text>
+
+  <!-- your computer, MY-PC: a laptop whose screen is the terminal part,
+       its header's prompt glyph and the session in a well -->
+  <rect class="m-card" x="236" y="44" width="68" height="76" rx="4" />
+  <path class="m-glyph" d="M244 51l3 3-3 3M249 57h5" />
+  <path class="m-rule" d="M236 64H304" />
+  <rect class="m-well" x="240" y="68" width="60" height="48" rx="2" />
+  <rect class="m-card" x="232" y="120" width="76" height="6" rx="2" />
+  <text class="m-code" x="254" y="144">MY-PC</text>
+  <g class="m-appear" style="--m-at: 2.95">
+    <text class="m-code" x="244" y="82">$ codex</text>
+  </g>
+  <g class="m-appear" style="--m-at: 3.25">
+    <rect class="m-line-dim" x="244" y="88" width="48" height="4" rx="2" />
+  </g>
+  <circle class="m-chip-on m-light" style="--m-at: 3.6" cx="246" cy="100" r="3" />
+  <text class="m-code m-type" style="--m-at: 3.7; --m-dur: 0.6" x="252" y="104">comment</text>
+
+  <!-- the comment's trip: to the server, on to MY-PC; the answer back -->
+  <g class="m-blink" style="--m-at: 1.7">
+    <g class="m-move" style="--m-at: 1.75; --m-dx: -32; --m-dy: 0">
+      <circle class="m-chip-on" cx="200" cy="108" r="4.5" />
+    </g>
+  </g>
+  <g class="m-blink" style="--m-at: 2.45">
+    <g class="m-move" style="--m-at: 2.5; --m-dx: -36; --m-dy: 0">
+      <circle class="m-chip-on" cx="236" cy="108" r="4.5" />
+    </g>
+  </g>
+  <g class="m-blink" style="--m-at: 4.3">
+    <g class="m-move" style="--m-at: 4.35; --m-dx: 36; --m-dy: 0">
+      <circle class="m-chip-on" cx="200" cy="108" r="4.5" />
+    </g>
+  </g>
+  <g class="m-blink" style="--m-at: 4.95">
+    <g class="m-move" style="--m-at: 5.05; --m-dx: 32; --m-dy: 0">
+      <circle class="m-chip-on" cx="168" cy="108" r="4.5" />
+    </g>
+  </g>
+
+  <!-- the hand: send on the tablet, rests there until MY-PC has lit, then
+       aside into the gap under Your server -->
+  <circle class="m-ripple m-press" style="--m-at: 1.1" cx="140" cy="110" r="7" />
+  <g class="m-move" style="--m-at: 3.35; --m-dx: -52; --m-dy: -52">
+    <g class="m-move" style="--m-at: 0.3; --m-dx: -44; --m-dy: 90">
+      <g transform="translate(194.4 158.4) scale(0.8)">
+        <path class="m-pointer" d="M2 2 L2 20 L7 15.5 L10.5 23 L14 21.5 L10.5 14 L17 14 Z" />
+      </g>
+    </g>
+  </g>
+</svg>

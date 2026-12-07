@@ -1,0 +1,186 @@
+<svg viewBox="0 0 320 200" xmlns="http://www.w3.org/2000/svg" focusable="false" data-len="8.11" data-beats="1.45 2.89 4.77 5.79" aria-label="More on the markup strip turns on Shapes; with Rectangle picked, a drag draws a clean box">
+  <!-- Shapes. The markup strip is open with its first pen armed
+       (markup/MarkupToolbar.jsx). More (the strip's ⋯) is pressed and its
+       menu opens under it: Paste handwriting and Select all (Paste greyed
+       until the clipboard holds strokes), a divider, Ruler, Stamp line
+       (greyed while the ruler is hidden), Shapes and Zoom window with their
+       keys, a divider, Handwriting settings (Paste and Select all show
+       their chords, Ruler, Shapes and Zoom window their keys R, S, Z:
+       CommandMenuItem, modifierRow). More lights its hover well as the hand
+       rests on it. Shapes is pressed: the menu
+       closes, the strip shows a pressed Shapes button after Picture (the
+       strip is centred, so the runs either side move apart) and its
+       options row opens under it (docs/dev/handwriting.md "Shapes": Line,
+       Arrow, Rectangle, Ellipse, what it draws with, Fill; Line to start,
+       prefDefs inkShapeKind). Rectangle is pressed, and a drag round a figure
+       lays a clean rectangle from corner to corner, following the pointer
+       (shapeTool.js). The pointer steps aside into the well's margin under
+       the column. Beats: 1.45 More, 2.89 Shapes, 4.77 Rectangle, 5.79
+       the drag. The accent is the armed tool. -->
+
+  <!-- the viewer: the well, the page fit to the width, the tool column with the pen on -->
+  <rect class="m-well" x="12" y="12" width="296" height="176" rx="6" />
+  <path class="m-card" d="M44 188V22a2 2 0 0 1 2-2H294a2 2 0 0 1 2 2V188" />
+  <rect class="m-line" x="58" y="44" width="96" height="6" rx="3" />
+  <rect class="m-line-dim" x="58" y="54" width="60" height="4" rx="2" />
+  <rect class="m-line-dim" x="58" y="66" width="220" height="4" rx="2" />
+  <rect class="m-line-dim" x="58" y="74" width="212" height="4" rx="2" />
+  <rect class="m-line-dim" x="58" y="82" width="220" height="4" rx="2" />
+  <rect class="m-line-dim" x="58" y="90" width="132" height="4" rx="2" />
+  <rect class="m-well" x="74" y="108" width="72" height="40" rx="2" />
+  <path class="m-glyph" d="M80 140L92 129L102 134L114 121L138 127" />
+  <rect class="m-line-dim" x="158" y="110" width="120" height="4" rx="2" />
+  <rect class="m-line-dim" x="158" y="118" width="112" height="4" rx="2" />
+  <rect class="m-line-dim" x="158" y="126" width="120" height="4" rx="2" />
+  <rect class="m-line-dim" x="158" y="134" width="120" height="4" rx="2" />
+  <rect class="m-line-dim" x="158" y="142" width="64" height="4" rx="2" />
+  <rect class="m-line-dim" x="58" y="166" width="220" height="4" rx="2" />
+  <rect class="m-line-dim" x="58" y="174" width="204" height="4" rx="2" />
+  <rect class="m-card" x="18" y="60" width="16" height="80" rx="4" />
+  <path class="m-glyph" d="M22.5 68h7M22.5 84h7M26 80.5v7M22.5 100h7M22.5 100l2-2M22.5 100l2 2M29.5 100l-2-2M29.5 100l-2 2M29.4 113.6a1.4 1.4 0 0 0-2-2L22 117l-0.8 2.8 2.8-0.8zM24.2 130V128.8a1.8 1.8 0 0 1 3.6 0V131.6a1.8 1.8 0 0 1-3.6 0zM22.6 132a3.4 3.4 0 0 0 6.8 0M26 135.4V137" />
+  <g>
+    <rect class="m-well" x="19.5" y="109.5" width="13" height="13" rx="3" />
+    <path class="m-glyph-on" d="M29.4 113.6a1.4 1.4 0 0 0-2-2L22 117l-0.8 2.8 2.8-0.8z" />
+  </g>
+
+  <!-- the rectangle round the figure, growing from the corner the drag starts at -->
+  <g transform="translate(66 100)">
+    <g class="m-grow-y" style="--m-at: 5.79">
+      <g class="m-grow-x" style="--m-at: 5.79">
+        <rect class="m-ink" x="0" y="0" width="88" height="56" />
+      </g>
+    </g>
+  </g>
+
+  <!-- the options row, opening under the strip once Shapes is on -->
+  <g transform="translate(52 35)">
+    <g class="m-grow-y" style="--m-at: 3.19">
+      <rect class="m-shadow" x="0" y="2" width="216" height="22" rx="5" />
+      <rect class="m-card" x="0" y="0" width="216" height="22" rx="5" />
+    </g>
+  </g>
+  <g class="m-appear" style="--m-at: 3.54">
+    <path class="m-glyph" d="M62 49.5l7-7M94 49.5l7-7M101 42.5h-4M101 42.5v4M125.5 42.5h8v7h-8zM157.5 46a4 3.5 0 1 0 8 0a4 3.5 0 1 0-8 0M248 49l4-6 4 4-3 3zM255 48c1 1.5 1 2.5 0 3" />
+    <rect class="m-line-dim" x="73" y="44" width="11" height="4" rx="2" />
+    <rect class="m-line-dim" x="105" y="44" width="11" height="4" rx="2" />
+    <rect class="m-line-dim" x="137" y="44" width="11" height="4" rx="2" />
+    <rect class="m-line-dim" x="169" y="44" width="11" height="4" rx="2" />
+    <path class="m-rule" d="M188 40V52M240 40V52" />
+    <rect class="m-line-dim" x="194" y="44" width="40" height="4" rx="2" />
+    <rect class="m-line-dim" x="258" y="44" width="6" height="4" rx="2" />
+    <g class="m-leave" style="--m-at: 4.82">
+      <g>
+        <rect class="m-well" x="58" y="38.5" width="30" height="15" rx="3" />
+        <path class="m-glyph-on" d="M62 49.5l7-7" />
+        <rect class="m-line-dim" x="73" y="44" width="11" height="4" rx="2" />
+      </g>
+    </g>
+  </g>
+  <g class="m-light" style="--m-at: 4.82">
+    <rect class="m-well" x="122" y="38.5" width="30" height="15" rx="3" />
+    <path class="m-glyph-on" d="M125.5 42.5h8v7h-8z" />
+    <rect class="m-line-dim" x="137" y="44" width="11" height="4" rx="2" />
+  </g>
+
+  <!-- the strip: its two runs move apart as the Shapes button comes in -->
+  <g class="m-move" style="--m-at: 3.04; --m-dx: -6; --m-dy: 0">
+    <rect class="m-shadow" x="190" y="18" width="78" height="20" rx="5" />
+    <path class="m-card" d="M180 16H263a5 5 0 0 1 5 5V31a5 5 0 0 1-5 5H180" />
+  </g>
+  <g class="m-move" style="--m-at: 3.04; --m-dx: 6; --m-dy: 0">
+    <rect class="m-shadow" x="52" y="18" width="126" height="20" rx="5" />
+    <path class="m-card" d="M188 16H57a5 5 0 0 0-5 5V31a5 5 0 0 0 5 5H188" />
+    <path class="m-rule" d="M127.5 21V31" />
+    <path class="m-glyph" d="M62 21L58.5 26.5M72 21L68.5 26.5M82 21L78.5 26.5M92 21L88.5 26.5M102.5 21.5L100 20L97.5 24L100 25.5zM112.5 21.5L110 20L107.5 24L110 25.5zM122.5 21.5L120 20L117.5 24L120 25.5zM132.5 27.5l3.5-4.5h3.5l-3.5 4.5zM132.5 29.5h7M144 24.5c0-2.6 8-2.6 8 0s-8 2.6-8 0M146 26.8c0 1.6-1 2.6-2 3.4M156.5 22.5h7M160 22.5v7.5M168 22.5h8v7h-8zM169 28.5l2.5-2.5 2 2 1.5-1.5 1.5 1.5" />
+    <rect class="m-line" x="57.5" y="29" width="5" height="2" rx="1" />
+    <rect class="m-line" x="67.5" y="29" width="5" height="2" rx="1" />
+    <rect class="m-line" x="77.5" y="29" width="5" height="2" rx="1" />
+    <rect class="m-line" x="87.5" y="29" width="5" height="2" rx="1" />
+    <rect class="m-wash-yellow" x="97.5" y="29" width="5" height="3" rx="1" />
+    <rect class="m-wash-yellow" x="97.5" y="29" width="5" height="3" rx="1" />
+    <rect class="m-wash-green" x="107.5" y="29" width="5" height="3" rx="1" />
+    <rect class="m-wash-green" x="107.5" y="29" width="5" height="3" rx="1" />
+    <rect class="m-wash-purple" x="117.5" y="29" width="5" height="3" rx="1" />
+    <rect class="m-wash-purple" x="117.5" y="29" width="5" height="3" rx="1" />
+    <g class="m-leave" style="--m-at: 3.04">
+      <g>
+        <rect class="m-well" x="55.5" y="18.5" width="9" height="15" rx="3" />
+        <path class="m-glyph-on" d="M62 21L58.5 26.5" />
+        <rect class="m-line" x="57.5" y="29" width="5" height="2" rx="1" />
+      </g>
+    </g>
+  </g>
+  <g class="m-move" style="--m-at: 3.04; --m-dx: -6; --m-dy: 0">
+    <g class="m-leave" style="--m-at: 3.01">
+      <rect class="m-well m-light" style="--m-at: 1" x="212" y="18.5" width="12" height="15" rx="3" />
+    </g>
+    <path class="m-rule" d="M192.5 21V31M209.5 21V31M238.5 21V31" />
+    <path class="m-glyph" d="M199 26.5v-4M201 26v-5M203 26.5v-4M199 26.5c-1.6-1.6-3 0-1.6 1.4l2.4 2.6h3.4c1.2 0 1.8-1 1.8-2.4v-2.6M214.5 26h.01M218 26h.01M221.5 26h.01M227 23l6 6M233 23l-6 6M243.5 25h4.5a2.75 2.75 0 0 1 0 5.5h-2M245.5 22.5l-2 2.5 2 2.5M262.5 25h-4.5a2.75 2.75 0 0 0 0 5.5h2M260.5 22.5l2 2.5-2 2.5" />
+  </g>
+  <g transform="translate(184 26)">
+    <g class="m-pop" style="--m-at: 3.14">
+      <rect class="m-shadow" x="-6" y="-8" width="12" height="20" />
+      <g class="m-pulse" style="--m-at: 3.64">
+        <rect class="m-well" x="-6" y="-7.5" width="12" height="15" rx="3" />
+        <path class="m-glyph-on" d="M-4 -3.5h4.5v4.5h-4.5zM0.5 3.5l3.5-5" />
+      </g>
+    </g>
+  </g>
+
+  <!-- More's menu, until Shapes is picked -->
+  <g class="m-leave" style="--m-at: 3.01">
+    <g transform="translate(202 38)">
+      <g class="m-pop" style="--m-at: 1.5">
+        <rect class="m-shadow" x="0" y="3" width="100" height="146" rx="6" />
+        <rect class="m-card" x="0" y="0" width="100" height="146" rx="6" />
+        <g class="m-dim" style="--m-at: 0.25">
+          <path class="m-glyph" d="M9 7h4M8 8h-1.5v8h9v-8h-1.5" />
+          <rect class="m-line-dim" x="24" y="9" width="44" height="4" rx="2" />
+          <rect class="m-line-dim" x="78" y="9" width="14" height="4" rx="2" />
+        </g>
+        <path class="m-glyph" d="M8 25h9v8h-9z" />
+        <rect class="m-line-dim" x="24" y="27" width="48" height="4" rx="2" />
+        <rect class="m-line-dim" x="78" y="27" width="14" height="4" rx="2" />
+        <path class="m-rule" d="M6 42H94" />
+        <path class="m-glyph" d="M7 58l8-8 2.5 2.5-8 8zM10 55l1.2 1.2M12.5 52.5l1.2 1.2" />
+        <rect class="m-line-dim" x="24" y="53" width="28" height="4" rx="2" />
+        <rect class="m-line-dim" x="86" y="53" width="6" height="4" rx="2" />
+        <g class="m-dim" style="--m-at: 0.25">
+          <path class="m-glyph" d="M7 77h10M9 74h6v-5h-6z" />
+          <rect class="m-line-dim" x="24" y="71" width="40" height="4" rx="2" />
+        </g>
+        <rect class="m-well m-light" style="--m-at: 2.69" x="4" y="82" width="92" height="18" rx="4" />
+        <path class="m-glyph" d="M7 87h4.5v4.5h-4.5zM12 95l4-5.5" />
+        <text class="m-label" x="24" y="95">Shapes</text>
+        <rect class="m-line-dim" x="86" y="89" width="6" height="4" rx="2" />
+        <path class="m-glyph" d="M7 105h10v8h-10zM11 109h5v4" />
+        <rect class="m-line-dim" x="24" y="107" width="48" height="4" rx="2" />
+        <rect class="m-line-dim" x="86" y="107" width="6" height="4" rx="2" />
+        <path class="m-rule" d="M6 122H94" />
+        <path class="m-glyph" d="M12 135m-2.2 0a2.2 2.2 0 1 0 4.4 0a2.2 2.2 0 1 0-4.4 0M12 130v1.5M12 138.5v1.5M7 135h1.5M15.5 135h1.5" />
+        <rect class="m-line-dim" x="24" y="133" width="56" height="4" rx="2" />
+      </g>
+    </g>
+  </g>
+
+  <!-- the hand: More, Shapes, Rectangle, the drag, aside -->
+  <circle class="m-ripple m-press" style="--m-at: 1.45" cx="215" cy="30" r="7" />
+  <circle class="m-ripple m-press" style="--m-at: 2.89" cx="278" cy="133" r="7" />
+  <circle class="m-ripple m-press" style="--m-at: 4.77" cx="148" cy="50" r="7" />
+  <circle class="m-ripple m-press" style="--m-at: 5.79" cx="66" cy="100" r="7" />
+  <g class="m-move" style="--m-at: 6.54; --m-dx: 130; --m-dy: -10">
+    <g class="m-move" style="--m-at: 5.79; --m-dx: -88; --m-dy: -56">
+      <g class="m-move" style="--m-at: 5.07; --m-dx: 82; --m-dy: -50">
+        <g class="m-move" style="--m-at: 3.84; --m-dx: 130; --m-dy: 83">
+          <g class="m-move" style="--m-at: 2; --m-dx: -63; --m-dy: -103">
+            <g class="m-move" style="--m-at: 0.3; --m-dx: -15; --m-dy: 184">
+              <g transform="translate(22.4 164.4) scale(0.8)">
+                <path class="m-pointer" d="M2 2 L2 20 L7 15.5 L10.5 23 L14 21.5 L10.5 14 L17 14 Z" />
+              </g>
+            </g>
+          </g>
+        </g>
+      </g>
+    </g>
+  </g>
+</svg>

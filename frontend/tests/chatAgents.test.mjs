@@ -3,8 +3,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  GAMMA, agentChoice, agentKind, agentPeople, asksNewChat, chatAgents, computerAgents, farAgents, gammaAgent, localAgent, madeBy,
-  commentAgents, newChatQuestion, pickAgent, showsLocalAgents, stampLabel,
+  GAMMA, agentChoice, agentKind, agentPeople, asksNewChat, authorLabel, chatAgents, computerAgents, farAgents, gammaAgent, isYou,
+  localAgent, madeBy, commentAgents, namedAuthors, newChatQuestion, pickAgent, setViewer, showsLocalAgents, stampLabel,
 } from "../src/chat/agents.js";
 import { blockAgent } from "../src/shared/model/blockModel.js";
 import { readAccountComputers } from "../src/vault/vaultState.js";
@@ -169,6 +169,46 @@ test("who made what an agent made: its kind by its id, its name, its computer an
   assert.equal(stampLabel({ ...stamp, for: "bob", owner: "alice" }), "alice's Codex on TIM-PC, for bob");
 });
 
+test("the person an agent acted for is named only to someone else", (t) => {
+  t.after(() => setViewer(""));
+  setViewer("tim");
+  const stamp = { id: "computer:PC:codex", name: "Codex", on: "TIM-PC", for: "tim" };
+  assert.equal(stampLabel(stamp), "Codex on TIM-PC", "tim's own block");
+  assert.equal(madeBy({ id: GAMMA, name: "Gamma AI", person: "tim" }), "Gamma AI");
+  assert.equal(stampLabel({ ...stamp, for: "bob" }), "Codex on TIM-PC, for bob", "a collaborator's");
+  assert.equal(madeBy({ name: "Codex", person: "tim", owner: "alice" }), "alice's Codex", "a co-author's agent, for tim");
+  setViewer(null);
+  assert.equal(stampLabel(stamp), "Codex on TIM-PC, for tim", "signed out, or a share link's visitor");
+});
+
+test("who made a suggestion: a person by username, the viewer as themselves, an agent as its stamp says", (t) => {
+  t.after(() => setViewer(""));
+  setViewer("tim");
+  assert.equal(authorLabel({ person: "alice" }), "alice");
+  assert.equal(authorLabel({ person: "" }), "Someone", "an account deleted since");
+  assert.equal(authorLabel({ stamp: { id: "tok1", name: "Claude Code", for: "bob" } }), "Claude Code, for bob", "bob's agent, to tim");
+  assert.equal(authorLabel({ stamp: { id: GAMMA, name: "Gamma AI", for: "tim" } }), "Gamma AI", "tim's own");
+  assert.equal(authorLabel({ stamp: null }), "Gamma AI", "a reply's change before the journal names it");
+  assert.deepEqual([isYou({ person: "tim" }), isYou({ person: "alice" }), isYou({ stamp: { name: "tim", for: "tim" } }), isYou(null)],
+    [true, false, false, false], "only the viewer as a person is \"you\"");
+  setViewer("");
+  assert.equal(isYou({ person: "" }), false, "signed out: no one is");
+});
+
+test("a suggestion's authors in one phrase: the viewer apart, the others joined so the sentence's own \"and you\" ends the list", (t) => {
+  t.after(() => setViewer(""));
+  setViewer("tim");
+  const gamma = { stamp: { id: GAMMA, name: "Gamma AI", for: "tim" } };
+  const ands = (s) => s.split(" and ").length - 1;
+  const others = namedAuthors([gamma, { person: "alice" }]);
+  assert.deepEqual([others.you, ands(others.others)], [false, 1], "Gamma AI and alice");
+  const withYou = namedAuthors([gamma, { person: "alice" }, { person: "tim" }, { person: "alice" }]);
+  assert.equal(withYou.you, true);
+  assert.deepEqual([ands(withYou.others), ["Gamma AI", "alice"].every((n) => withYou.others.includes(n)), withYou.others.includes("tim")],
+    [0, true, false], "Gamma AI, alice — and you: one \"and\" in the sentence, each named once");
+  assert.deepEqual(namedAuthors([{ person: "tim" }]), { you: true, others: "" }, "the viewer alone");
+});
+
 test("an agent another account lends: offered to the person it serves as theirs to use, its owner named", () => {
   const lent = localAgent(found({ id: "computer:here1:codex", mine: false, lent: { by: "alice" }, people: [{ account: "x" }] }));
   assert.deepEqual([lent.owner, lent.lentBy, lent.people], [true, "alice", []], "whom it serves is its owner's alone");
@@ -191,6 +231,6 @@ test("whom an agent serves and whom it may still: by workspace, its server named
   const { named, offered } = agentPeople(people, places);
   assert.deepEqual(named.map((p) => [p.username, p.where]), [["bob", "Lab"], ["kim", "https://far.example"]],
     "a place not read is named by its server");
-  assert.deepEqual(offered.map((o) => o.label), ["eve in Lab", "bob in Group on https://nas.example"]);
+  assert.deepEqual(offered.map((o) => [o.person.username, o.where]), [["eve", "Lab"], ["bob", "Group on https://nas.example"]]);
   assert.deepEqual(agentPeople([], null), { named: [], offered: [] });
 });

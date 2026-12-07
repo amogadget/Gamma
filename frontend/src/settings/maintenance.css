@@ -1,0 +1,120 @@
+/* Settings › Maintenance (SettingsMaintenance.jsx): the papers table in its
+   ScrollBox, a gutter under the tiles, a grid row per paper under a head
+   that stays put while the rows scroll, its column names buttons that
+   sort; and the batch row, the box's foot. A row is a data line on a
+   card row's lines: the checkbox in the icon slot on S1, the title on S2,
+   the state columns a gutter apart, the row's Index button ending on E1,
+   a hairline between two from the titles. The cells' dots (.metaCell,
+   .setDot) are settings.css's, since the metadata popover shows them too;
+   a cell's word is cut with an ellipsis (.metaCellText), its title saying
+   it whole. In a narrow pane (where a card's rows stack) a row takes two
+   lines: the checkbox, the title and the row's button, then the four
+   states under the title, the head's column names over them, the words'
+   columns wider than the dates' and the counts'. */
+.metaStatBox { margin-block-start: var(--layout-gutter); }
+.metaStatTable { font-size: var(--fs-xs); line-height: var(--lh-caption); }
+.metaStatRow {
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--layout-icon) minmax(0, 1fr) calc(112px * var(--ui-font-scale, 1)) calc(72px * var(--ui-font-scale, 1))
+    calc(76px * var(--ui-font-scale, 1)) calc(76px * var(--ui-font-scale, 1)) calc(var(--ctl-icon-btn-xs) * var(--ui-scale, 1));
+  align-items: center;
+  column-gap: var(--layout-gutter);
+  min-height: var(--layout-row-data);
+  padding: var(--space-1) var(--set-pad-x);
+}
+.metaStatRow:not(.metaStatHeader) + .metaStatRow::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  inset-inline: calc(var(--layout-text) - 1px) 0;
+  height: 1px;
+  background: var(--border-subtle);
+  pointer-events: none;
+}
+.metaStatRow:not(.metaStatHeader):hover { background: var(--bg-hover); }
+/* on the hover's fill a dash or a muted state reads a step brighter */
+.metaStatRow:not(.metaStatHeader):hover .metaCell.muted { color: var(--text-secondary); }
+.metaStatRow input[type="checkbox"] { margin: 0; }
+.metaStatRow > [data-col="act"] { display: flex; justify-content: flex-end; }
+.metaStatRow .searchToggle { width: var(--ctl-icon-btn-xs); height: var(--ctl-icon-btn-xs); color: var(--text-dim); }
+.metaStatRow .searchToggle:hover { color: var(--text-primary); }
+/* the head paints the box's fill under the rows it stands over */
+.metaStatHeader { position: sticky; top: 0; z-index: 1; background: var(--scroll-fill); border-block-end: 1px solid var(--border-subtle); }
+.metaCellText { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.metaSortBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-family: inherit;
+  font-weight: 600;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.metaSortBtn:hover, .metaSortBtn.on { color: var(--text-primary); }
+.metaStatTitleCell { display: flex; min-width: 0; }
+.metaStatTitle {
+  min-width: 0;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-family: inherit;
+  text-align: start;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+button.metaStatTitle { cursor: pointer; }
+button.metaStatTitle:hover { text-decoration: underline; }
+/* nothing matches: one line, its words on the titles' line */
+.metaStatEmpty {
+  display: flex;
+  align-items: center;
+  min-height: var(--layout-row-compact);
+  padding: var(--space-4) var(--set-pad-x) var(--space-4) calc(var(--layout-text) - 1px);
+  color: var(--text-hint);
+}
+/* the foot's end takes the line after the count: the selection or the
+   progress, then the buttons at its end, 8 apart */
+.metaStatBox .scrollBoxFootEnd { flex: 1 1 auto; }
+.metaStatBatch { display: flex; flex: 1 1 auto; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-4); min-width: 0; }
+.metaStatProgress {
+  flex: 1;
+  min-width: 0;
+  color: var(--text-hint);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@container settings-pane (max-width: 36rem) {
+  .metaStatRow {
+    grid-template-columns: var(--layout-icon) minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.4fr)
+      calc(var(--ctl-icon-btn-xs) * var(--ui-scale, 1));
+    row-gap: var(--space-1);
+    padding-block: var(--space-2);
+    font-size: var(--fs-2xs);
+  }
+  .metaStatRow > [data-col="check"] { grid-area: 1 / 1; }
+  .metaStatRow > [data-col="paper"] { grid-area: 1 / 2 / 2 / 6; }
+  .metaStatRow > [data-col="act"] { grid-area: 1 / 6; }
+  .metaStatRow > [data-col="meta"] { grid-area: 2 / 2; }
+  .metaStatRow > [data-col="fetched"] { grid-area: 2 / 3; }
+  .metaStatRow > [data-col="text"] { grid-area: 2 / 4; }
+  .metaStatRow > [data-col="index"] { grid-area: 2 / 5; }
+  .metaStatRow:not(.metaStatHeader) .metaStatTitle { font-size: var(--fs-xs); }
+  /* the foot: the selection or the progress on a line of its own (none
+     while it says nothing), so the buttons beside it never cut it to an
+     ellipsis, and the buttons sharing the next line from S1 to E1 */
+  .metaStatBox .scrollBoxFootEnd { flex-basis: 100%; }
+  .metaStatProgress { flex-basis: 100%; }
+  .metaStatProgress:empty { display: none; }
+  .metaStatBatch > .uiBtn { flex: 1 1 0; }
+}

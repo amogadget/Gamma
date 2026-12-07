@@ -41,6 +41,10 @@
 //   uppercase        text-transform: uppercase
 //   transition-all   a transition or transition-property that lists all
 //   font-inherit     font: inherit with no font-size after it, off a field
+//   inherit-size     font-size: inherit off a field: on a control (a button)
+//                    the Interface size's zoom scales the inherited, already
+//                    scaled size a second time; a rule that sizes no control
+//                    says so in a ui-allow
 //   field-focus      a :focus rule (not -visible or -within) that sets a border
 //   accent-color     accent-color off :root and html
 //
@@ -93,7 +97,8 @@ export const RULES = {
   "hover-reveal": { fix: "hide it under @media (hover: hover), or pair opacity: 0 with pointer-events: none", doc: "#sizes-and-reveals-css-asks-capability" },
   "uppercase": { fix: "a label keeps its own case: no text-transform: uppercase", doc: "#section-labels" },
   "transition-all": { fix: "a transition names the properties it animates, never all", doc: "#motion" },
-  "font-inherit": { fix: "a control writes font-family: inherit (and weight, line height), not font: inherit", doc: "#interface-size-and-text-size" },
+  "font-inherit": { fix: "a control writes font-family: inherit (and weight; a line height a --lh-* token or unitless), not font: inherit", doc: "#interface-size-and-text-size" },
+  "inherit-size": { fix: "leave a control's size to the control reset (its parent's, scaled once) or give it a --fs-* token, never font-size: inherit", doc: "#interface-size-and-text-size" },
   "field-focus": { fix: "a field joins the field list beside the focus ring in app.css instead of a :focus border", doc: "#keyboard-focus" },
   "accent-color": { fix: "native controls take the accent from the root's accent-color", doc: "#buttons" },
 };
@@ -104,7 +109,12 @@ export const RULE_IDS = Object.keys(RULES);
 export const OWNED = {
   "shared/ui/Menus.jsx": ["ctxMenu", "ctxMenuItem", "ctxMenuLabel", "ctxMenuDivider", "ctxSubMenu", "rowMenuBtn", "uiSelectBtn", "uiSelectMenu"],
   "shared/ui/Surfaces.jsx": ["reportOverlay", "popover"],
-  "settings/SettingsKit.jsx": ["settingRow", "setRow", "setSection", "setSectionLabel", "setDangerBox"],
+  "settings/SettingsKit.jsx": ["settingRow", "setRow", "setSection", "setSectionLabel", "setDangerBox", "setGroup", "btnRow", "setFold", "setFoldBtn"],
+  "settings/SettingsPaneKit.jsx": ["setStatBtn"],
+  "settings/ScrollBox.jsx": ["scrollBox", "scrollBoxBody", "setFilter"],
+  "settings/Timeline.jsx": ["tlLine", "tlDot", "tlPanel"],
+  "settings/SearchSelect.jsx": ["searchSelectMenu"],
+  "settings/PaneIndex.jsx": ["paneIndex", "paneIndexChip"],
   "shared/ui/KeyCaps.jsx": ["keyCap", "keyCaps"],
 };
 
@@ -401,7 +411,7 @@ const classesOf = (compound) => [...compound.replace(/:(?:not|has|is|where)\([^)
 const underHover = (media) => media.some((m) => /\(\s*hover\s*:\s*hover\s*\)/.test(m));
 const inputLike = (sel) => { const last = compounds(sel).at(-1) || ""; return /(?:^|[^\w-])(?:input|textarea)\b/.test(last) || /\.[\w-]*(?:Input|Textarea)\b/.test(last); };
 
-function scanStyles(css, hit) {
+function scanStyles(css, hit, file = "") {
   const decls = declarations(css);
   const line = (d) => [d.line, d.line];
   const say = (d) => `${d.selector} { ${d.prop}: ${d.value} }`.slice(0, 140);
@@ -413,6 +423,7 @@ function scanStyles(css, hit) {
     if (d.prop === "font" && /^inherit(?:\s*!important)?$/.test(d.value)
       && !decls.slice(i + 1).some((e) => e.rule === d.rule && e.prop === "font-size")
       && !selectors(d.selector).every(inputLike)) hit("font-inherit", d.line, line(d), say(d));
+    if (d.prop === "font-size" && /^inherit\b/.test(d.value) && !selectors(d.selector).every(inputLike)) hit("inherit-size", d.line, line(d), say(d));
   }
   // A control hidden at rest and shown by its row's :hover, where nothing
   // hovers too: hidden by opacity alone it still takes a tap.
@@ -463,7 +474,7 @@ function scanStyles(css, hit) {
 export function scanSource(code, file) {
   const raw = [];
   const hit = (rule, line, span, text) => raw.push({ rule, line, span, text });
-  const comments = file.endsWith(".css") ? scanStyles(code, hit) : scanScript(code, file, hit);
+  const comments = file.endsWith(".css") ? scanStyles(code, hit, file) : scanScript(code, file, hit);
   const { entries, problems } = readAllows(code, comments);
   const found = [];
   for (const f of raw) {

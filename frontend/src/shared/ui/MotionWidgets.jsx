@@ -152,7 +152,8 @@ export function Chevron({ open, dir = "down", size = 14, className = "" }) {
 // next (motion.css .slidePill): render a `<span className="slidePill" />`
 // as the group's first child and call this with the group's ref and the
 // chosen value. The chosen option is the child marked aria-pressed or
-// aria-checked; the pill takes its box and its corners, in the group's own
+// aria-checked, or aria-current="true" (where it is, not what was chosen:
+// a pane index's section in view); the pill takes its box and its corners, in the group's own
 // CSS pixels (an option carries the interface zoom the group does not; a
 // surface arriving around the group scales both). Placed still the first
 // time, when the group resizes, and under reduced motion.
@@ -161,7 +162,7 @@ export function useSlidingPill(ref, value) {
   const place = useCallback((slide) => {
     const group = ref.current;
     if (!group) return;
-    const on = group.querySelector(':scope > [aria-pressed="true"], :scope > [aria-checked="true"]');
+    const on = group.querySelector(':scope > [aria-pressed="true"], :scope > [aria-checked="true"], :scope > [aria-current="true"]');
     if (!on) { group.removeAttribute("data-pill"); placed.current = false; return; }
     const still = !slide || !placed.current;
     if (still) group.setAttribute("data-pill-still", "");
@@ -169,8 +170,10 @@ export function useSlidingPill(ref, value) {
     const g = group.getBoundingClientRect(), r = on.getBoundingClientRect();
     const k = group.offsetWidth ? g.width / group.offsetWidth : 1; // the group's px to the window's
     const z = on.offsetWidth ? r.width / on.offsetWidth / k : 1; // the option's px to the group's
-    set("--pill-x", `${(r.left - g.left) / k - group.clientLeft}px`);
-    set("--pill-y", `${(r.top - g.top) / k - group.clientTop}px`);
+    // A group that scrolls (a Segmented too long for its line) carries the
+    // pill with its content: it is placed where the option is in that.
+    set("--pill-x", `${(r.left - g.left) / k - group.clientLeft + group.scrollLeft}px`);
+    set("--pill-y", `${(r.top - g.top) / k - group.clientTop + group.scrollTop}px`);
     set("--pill-w", `${r.width / k}px`);
     set("--pill-h", `${r.height / k}px`);
     set("--pill-r", getComputedStyle(on).borderRadius.replace(/[\d.]+px/g, (v) => `${parseFloat(v) * z}px`));

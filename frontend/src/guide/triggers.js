@@ -8,8 +8,8 @@
 //   offered once the tour's `requires` hold (something that happened to the
 //   user, e.g. being added to a shared workspace).
 // - requires: facts that gate the OFFER only, never a manual start (the
-//   first-run tour is offered on the library, and stays startable from the
-//   Tours menu everywhere). anyOf: a list of such fact sets, at least one of
+//   first-run tour is offered on the library, and stays startable from
+//   Help everywhere). anyOf: a list of such fact sets, at least one of
 //   which must hold too (a demo server's library, or an empty one).
 // - count: offer on the count-th matching event of this page load.
 // - doneOn: an event ({event, match?}) showing the user already knows the
@@ -25,12 +25,65 @@ export function factsMatch(requires, facts) {
   return Object.entries(requires || {}).every(([key, value]) => (Array.isArray(value) ? value.includes(facts[key]) : facts[key] === value));
 }
 
-// Does `step` belong in a run started with these facts? Its `requires` must
-// hold. A tour with a `sibling` teaches some of the same controls (the PDF
-// and the notebook viewer share their zoom and pen): its `shared` steps are
-// for a user who has not finished the sibling.
-export function stepApplies(step, facts, siblingDone = false) {
-  return factsMatch(step.requires, facts) && !(step.shared && siblingDone);
+// A Help topic's `needs` line (docs/dev/help.md "Topics"): its `fact` names
+// one of these facts, "!fact" its absence. True or false once the fact is
+// known; undefined while this client cannot know it (the Connector in the
+// desktop app, whose browser is the system's; the AI service until it
+// answers), and the line is then neither met nor unmet.
+export function needHolds(fact, facts) {
+  const name = String(fact || "");
+  const key = name.replace(/^!/, "");
+  if (!key || facts?.[key] === undefined) return undefined;
+  return name.startsWith("!") ? facts[key] !== true : facts[key] === true;
+}
+
+// The steps a run of `tour` shows with these facts: those whose `requires`
+// hold, each on the phone layout's own control where it names one
+// (`phoneAnchor`).
+export function runSteps(tour, facts) {
+  return tour.steps.filter((s) => factsMatch(s.requires, facts))
+    .map((s) => (s.phoneAnchor && facts.phone ? { ...s, anchor: s.phoneAnchor } : s));
+}
+
+// The step a run would open on: the first that will show here; an optional
+// step whose anchor is missing would be passed over. None: the tour has
+// nothing to show.
+export const firstShownStep = (steps, present = () => false) =>
+  steps.find((s) => !s.intro && (!s.optional || present(s.anchor))) || null;
+
+// Can a run of `tour` (a registered tour, or a topic's show: showTour) start
+// where the user is? Its prerequisites hold and its first step's anchor, or
+// the control that reveals it (the anchor's registry `open` path), is on
+// screen; or the run brings up its own surface: the step's `open` command,
+// a step in Settings (whose pane opens) or one with no anchor (a centred
+// card). `anchors` is guide/anchors.js ANCHORS.
+export function canStartTour(tour, { enabled = true, facts = {}, present = () => false, anchors = {} } = {}) {
+  if (!tour || tour.hint || !enabled || !factsMatch(tour.requires, facts)) return false;
+  const first = firstShownStep(runSteps(tour, facts), present);
+  if (!first) return false;
+  if (first.open || !first.anchor || anchors[first.anchor]?.settings) return true;
+  return present([...(anchors[first.anchor]?.open || []), first.anchor][0]);
+}
+
+// A Help topic's Show me (its `show.steps`, docs/dev/help.md): a transient
+// run of one to three steps that rings the real control. Nothing of it is
+// kept: no progress, no ticks, never listed or offered. Its steps take only
+// these fields; anything else a step carries (a demo's `do`, `advanceOn`)
+// is dropped, so a show never acts for the user or waits on them. `open`
+// names a command (app/appCommands.js) run before the step
+// shows when its anchor is not on screen (the Files window).
+export const SHOW_FIELDS = Object.freeze(["anchor", "phoneAnchor", "title", "body", "bodyTouch", "scene", "placement", "requires", "optional", "open"]);
+export function showTour(topic, steps, requires = null) {
+  return {
+    id: topic,
+    version: 0,
+    transient: true,
+    ...(requires ? { requires } : {}),
+    steps: (steps || []).map((step, i) => ({
+      ...Object.fromEntries(SHOW_FIELDS.filter((key) => key in step).map((key) => [key, step[key]])),
+      id: `${topic}/${i}`,
+    })),
+  };
 }
 
 // Whether `event` is the tour's trigger event (its `count` is checked by
@@ -48,15 +101,6 @@ export function canOffer(tour, { facts, progress, event = null, seen = 0 }) {
   if (trigger.anyOf && !trigger.anyOf.some((requires) => factsMatch(requires, facts))) return false;
   if (!trigger.event) return !event;
   return triggerMatches(tour, event) && seen >= (trigger.count || 1);
-}
-
-// The steps an offer counts, of those a run would show: a step that has the
-// user make what the trigger's own event says was just made is passed over
-// once the tour runs, though its thing may not be on screen yet (a sub-page
-// offered as it opens).
-export function offerSteps(tour, steps) {
-  const made = tour.trigger?.event;
-  return steps.filter((s) => !(s.creates && made && s.advanceOn?.event === made));
 }
 
 // Does this event retire the tour's offer (the user found the feature)?
@@ -94,7 +138,7 @@ export function normalizeTourProgress(value) {
 }
 
 // Of two records of one tour, the one to believe: the higher version, and
-// of one version a "done" (a sibling tour asks whether the other was finished).
+// of one version a "done".
 function newer(a, b) {
   if (!a || !b) return a || b;
   if (a.version !== b.version) return a.version > b.version ? a : b;
@@ -201,6 +245,21 @@ export function createGuideProgress(storage = () => globalThis.localStorage, syn
         const mine = local(tour, scope), theirs = shared(tour);
         return mine && newer(theirs, mine) === mine ? [[tour.id, { state: mine.state, version: mine.version }]] : [];
       }));
+    },
+    // Forgets these tours' progress, in this browser and in the account's
+    // copy, so each may be offered again (the tips, Settings › Help &
+    // diagnostics › Show tips again). Another browser's own records of them
+    // stay there.
+    clear(tours, scope) {
+      const ids = new Set(tours.map((tour) => tour.id));
+      for (const tour of tours) {
+        const key = guideProgressKey(tour, scope);
+        memory.delete(key);
+        try { storage().removeItem(key); } catch { /* unavailable storage */ }
+      }
+      if (!synced?.get() || !ids.size) return;
+      synced.set((all) => (all && Object.keys(all).some((id) => ids.has(id))
+        ? Object.fromEntries(Object.entries(all).filter(([id]) => !ids.has(id))) : all));
     },
   };
 }

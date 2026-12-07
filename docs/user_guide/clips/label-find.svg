@@ -1,0 +1,306 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 200" width="640" height="400" role="img">
+<!-- Generated from frontend/src/help/clips/label-find.svg by npm run help-clips. Edit the source. -->
+<title>A label typed into search becomes a filter with Tab: its papers, and only those</title>
+<style><![CDATA[
+svg { --accent: #92620e; --accent-bg: #f4e8cf; --accent-fill: #80530a; --accent-text: #7c561a; --bg-block: #e8e5dc; --bg-card: #efeee9; --bg-page: #e6e5e0; --border: #c7c2b6; --border-hover: #a5a197; --border-subtle: #d3cec2; --danger: #b53d35; --font-mono: ui-monospace, "SF Mono", SFMono-Regular, "Cascadia Mono", Menlo, Consolas, "Liberation Mono", monospace; --font-sans: "Inter Variable", Inter, -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", system-ui, Roboto, "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif; --ok: #287956; --presence-1: #e0534f; --presence-2: #2f8f9d; --presence-3: #7a5cc7; --text-muted: #6b6a65; --text-primary: #292822; --text-secondary: #44423c; --warn: #d9822b; --wash-blue: rgba(155, 205, 255, 0.65); --wash-green: rgba(170, 235, 170, 0.65); --wash-purple: rgba(230, 180, 255, 0.65); --wash-yellow: rgba(255, 226, 143, 0.65); --m-mix-0: #dbdad5; --m-mix-1: rgba(146, 98, 14, 0.22); --m-mix-2: #e3dac9; --m-mix-3: rgba(128, 83, 10, 0.25); --m-len: 5.6; animation: m-loop 5.6s linear 2.96; }
+@media (prefers-color-scheme: dark) { svg { --accent: #e8b451; --accent-bg: #493b23; --accent-fill: #dba13b; --accent-text: #e8b451; --bg-block: #32312e; --bg-card: #272725; --bg-page: #1b1b19; --border: #45443f; --border-hover: #787264; --border-subtle: #3a3934; --danger: #f08b80; --font-mono: ui-monospace, "SF Mono", SFMono-Regular, "Cascadia Mono", Menlo, Consolas, "Liberation Mono", monospace; --font-sans: "Inter Variable", Inter, -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", system-ui, Roboto, "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif; --ok: #6fc89f; --presence-1: #e87069; --presence-2: #559fab; --presence-3: #8c75d1; --text-muted: #a9a69e; --text-primary: #f0ede6; --text-secondary: #ded9cd; --warn: #d9822b; --wash-blue: rgba(53, 154, 255, 0.3); --wash-green: rgba(58, 245, 58, 0.3); --wash-purple: rgba(190, 61, 255, 0.3); --wash-yellow: rgba(255, 200, 41, 0.3); --m-mix-0: #3b3b38; --m-mix-1: rgba(232, 180, 81, 0.22); --m-mix-2: #4d4534; --m-mix-3: rgba(219, 161, 59, 0.25); } }
+@media (prefers-reduced-motion: reduce) { svg { animation: none; } }
+.m-box { fill: var(--bg-page); stroke: var(--border-subtle); stroke-width: 1; }
+.m-fade { opacity: var(--m-o); }
+@property --m-t {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 1;
+}
+@property --m-o {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 1;
+}
+@keyframes m-loop {
+  0% { --m-t: 0; --m-o: 0; }
+  3% { --m-o: 1; }
+  97% { --m-o: 1; }
+  100% { --m-t: 1; --m-o: 0; }
+}
+.m-card { fill: var(--bg-card); stroke: var(--border); stroke-width: 1; }
+.m-well { fill: var(--m-mix-0); stroke: var(--border-subtle); stroke-width: 1; }
+.m-line { fill: var(--text-muted); }
+.m-line-dim { fill: var(--text-muted); fill-opacity: 0.7; }
+.m-rule { fill: none; stroke: var(--border); stroke-width: 1; }
+.m-chip { fill: var(--bg-block); stroke: var(--border); stroke-width: 1; }
+.m-chip-on { fill: var(--accent-bg); stroke: var(--accent); stroke-width: 1.2; }
+.m-glyph,
+.m-glyph-on,
+.m-link,
+.m-ink,
+.m-text,
+.m-ok,
+.m-warn,
+.m-err { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.m-glyph { stroke: var(--text-muted); stroke-width: 1.4; }
+.m-glyph-on { stroke: var(--accent); stroke-width: 1.4; }
+.m-link { stroke: var(--accent); stroke-width: 1.6; }
+.m-ink { stroke: var(--text-secondary); stroke-width: 1.6; }
+.m-text { stroke: var(--text-muted); stroke-opacity: 0.7; stroke-width: 4; }
+.m-ok { stroke: var(--ok); stroke-width: 1.6; }
+.m-warn { stroke: var(--warn); stroke-width: 1.6; }
+.m-err { stroke: var(--danger); stroke-width: 1.6; }
+.m-scrim { fill: black; fill-opacity: 0.32; }
+.m-shadow { fill: black; fill-opacity: 0.14; }
+.m-mark { fill: none; stroke: var(--accent); stroke-opacity: 0.3; stroke-width: 9; stroke-linecap: butt; }
+.m-wash-yellow { fill: var(--wash-yellow); stroke: var(--wash-yellow); }
+.m-wash-green { fill: var(--wash-green); stroke: var(--wash-green); }
+.m-wash-blue { fill: var(--wash-blue); stroke: var(--wash-blue); }
+.m-wash-purple { fill: var(--wash-purple); stroke: var(--wash-purple); }
+.m-wash-yellow:not(.m-mark),
+.m-wash-green:not(.m-mark),
+.m-wash-blue:not(.m-mark),
+.m-wash-purple:not(.m-mark) { stroke: none; }
+.m-mark.m-wash-yellow,
+.m-mark.m-wash-green,
+.m-mark.m-wash-blue,
+.m-mark.m-wash-purple { fill: none; stroke-opacity: 1; }
+.m-key { fill: var(--bg-block); stroke: var(--border-hover); stroke-width: 1; }
+.m-avatar-1 { fill: var(--presence-1); stroke: var(--bg-card); stroke-width: 1.5; }
+.m-avatar-2 { fill: var(--presence-2); stroke: var(--bg-card); stroke-width: 1.5; }
+.m-avatar-3 { fill: var(--presence-3); stroke: var(--bg-card); stroke-width: 1.5; }
+.m-label,
+.m-label-on,
+.m-label-dim { font-family: var(--font-sans); font-size: 12px; }
+.m-label { font-weight: 500; fill: var(--text-secondary); }
+.m-label-on { font-weight: 500; fill: var(--accent-text); }
+.m-label-dim { font-weight: 400; fill: var(--text-muted); }
+.m-title { font-family: var(--font-sans); font-size: 14px; font-weight: 600; fill: var(--text-primary); }
+.m-code { font-family: var(--font-mono); font-size: 11px; fill: var(--text-secondary); }
+.m-pointer { fill: white; stroke: black; stroke-width: 1.4; stroke-linejoin: round; }
+.m-halo { fill: var(--m-mix-1); }
+.m-ripple { fill: var(--m-mix-1); stroke: var(--accent); stroke-width: 1.4; }
+.m-ghost { fill: var(--m-mix-2); stroke: var(--accent); stroke-width: 1.2; stroke-dasharray: 3 2; }
+.m-slot { fill: none; stroke: var(--border-hover); stroke-width: 1; stroke-dasharray: 3 3; }
+.m-zone { fill: var(--m-mix-3); stroke: var(--accent-fill); stroke-width: 1.5; }
+.m-appear,
+.m-light,
+.m-leave,
+.m-dim,
+.m-blink,
+.m-draw,
+.m-type,
+.m-move,
+.m-press,
+.m-fold,
+.m-pop,
+.m-pulse,
+.m-grow-x,
+.m-grow-y,
+.m-focus {
+  --m-p: clamp(0, (var(--m-t) * var(--m-len, 4.8) - var(--m-at, 0)) / var(--m-span), 1);
+  --m-e: calc(var(--m-p) * var(--m-p) * (3 - 2 * var(--m-p)));
+}
+.m-appear {
+  --m-span: 0.45;
+  opacity: var(--m-e);
+  transform: translateY(calc((1 - var(--m-e)) * 4px));
+}
+.m-light {
+  --m-span: 0.45;
+  opacity: var(--m-e);
+}
+.m-leave {
+  --m-span: 0.4;
+  opacity: calc(1 - var(--m-e));
+}
+.m-dim {
+  --m-span: 0.45;
+  opacity: calc(1 - 0.65 * var(--m-e));
+}
+.m-blink {
+  --m-span: 0.9;
+  opacity: clamp(0, var(--m-p) * (1 - var(--m-p)) * 6, 1);
+}
+.m-draw {
+  --m-span: 1;
+  stroke-dasharray: 1px 1px;
+  stroke-dashoffset: calc((1 - var(--m-e)) * 1px);
+  opacity: clamp(0, var(--m-p) * 30, 1);
+}
+.m-quick { --m-span: 0.5; }
+.m-type {
+  --m-span: var(--m-dur, 1);
+  clip-path: inset(0 calc((1 - var(--m-p)) * 100%) 0 0);
+}
+.m-move {
+  --m-span: clamp(0.38, 0.3 + hypot(var(--m-dx), var(--m-dy)) * 0.0028, 0.9);
+  transform: translate(calc((1 - var(--m-e)) * var(--m-dx) * 1px), calc((1 - var(--m-e)) * var(--m-dy) * 1px));
+}
+.m-press {
+  --m-span: 0.52;
+  opacity: calc(var(--m-p) * (1 - var(--m-p)) * 4);
+  transform: scale(calc(0.5 + var(--m-e) * 0.8));
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.m-fold {
+  --m-span: 0.48;
+  opacity: calc(1 - var(--m-e) * 0.6);
+  transform: scaleY(calc(1 - var(--m-e)));
+  transform-box: fill-box;
+  transform-origin: top;
+}
+.m-pop {
+  --m-span: 0.45;
+  --m-q: calc(var(--m-p) - 1);
+  opacity: clamp(0, var(--m-p) * 4, 1);
+  transform: scale(calc(0.6 + 0.4 * (1 + 2.70158 * var(--m-q) * var(--m-q) * var(--m-q) + 1.70158 * var(--m-q) * var(--m-q))));
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.m-pulse {
+  --m-span: 0.6;
+  transform: scale(calc(1 + 0.32 * var(--m-p) * (1 - var(--m-p))));
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.m-grow-x {
+  --m-span: 0.6;
+  transform: scaleX(var(--m-e));
+  transform-box: fill-box;
+  transform-origin: left;
+}
+.m-grow-y {
+  --m-span: 0.6;
+  transform: scaleY(var(--m-e));
+  transform-box: fill-box;
+  transform-origin: top;
+}
+.m-focus {
+  --m-span: 0.7;
+  transform: scale(calc(1 + (var(--m-z) - 1) * var(--m-e)));
+  transform-box: view-box;
+  transform-origin: calc(var(--m-ox) * 1px) calc(var(--m-oy) * 1px);
+}
+]]></style>
+<rect class="m-box" x="0.5" y="0.5" width="319" height="199" rx="8" />
+<g class="m-fade">
+  <rect class="m-card" x="12" y="12" width="296" height="20" rx="6" />
+  <rect class="m-line" x="22" y="20" width="44" height="4" rx="2" />
+  <rect class="m-well m-light" style="--m-at: 0.9500000000000001" x="228" y="14" width="72" height="16" rx="4" />
+  <circle class="m-glyph" cx="236" cy="21.5" r="3.5" />
+  <path class="m-glyph" d="M238.5 24l2.5 2.5" />
+  <text class="m-label" x="246" y="26.5">Search</text>
+  <rect class="m-well" x="12" y="40" width="152" height="148" rx="6" />
+  <rect class="m-card" x="20" y="44" width="64" height="44" rx="3" />
+  <path class="m-glyph" d="M26 50h5l3 3v8h-8Z" />
+  <rect class="m-line" x="38" y="52" width="36" height="4" rx="2" />
+  <rect class="m-line-dim" x="38" y="60" width="22" height="4" rx="2" />
+  <rect class="m-chip" x="26" y="68" width="54" height="16" rx="8" />
+  <rect class="m-chip-on m-light" style="--m-at: 3.75" x="26" y="68" width="54" height="16" rx="8" />
+  <g transform="translate(31 72.5) scale(0.75)"><path class="m-glyph" d="M0 0v4.5l5 5 4.5-4.5-5-5Z" /></g>
+  <text class="m-label-dim" x="43" y="80">todo</text>
+  <rect class="m-card" x="92" y="44" width="64" height="44" rx="3" />
+  <path class="m-glyph" d="M98 50h5l3 3v8h-8Z" />
+  <rect class="m-line" x="110" y="52" width="40" height="4" rx="2" />
+  <rect class="m-line-dim" x="110" y="60" width="26" height="4" rx="2" />
+  <rect class="m-chip" x="98" y="68" width="42" height="16" rx="8" />
+  <g transform="translate(103 72.5) scale(0.75)"><path class="m-glyph" d="M0 0v4.5l5 5 4.5-4.5-5-5Z" /></g>
+  <rect class="m-line-dim" x="115" y="74" width="14" height="4" rx="2" />
+  <rect class="m-card" x="20" y="92" width="64" height="44" rx="3" />
+  <path class="m-glyph" d="M26 98h5l3 3v8h-8Z" />
+  <rect class="m-line" x="38" y="100" width="30" height="4" rx="2" />
+  <rect class="m-line-dim" x="38" y="108" width="16" height="4" rx="2" />
+  <rect class="m-chip" x="26" y="116" width="42" height="16" rx="8" />
+  <g transform="translate(31 120.5) scale(0.75)"><path class="m-glyph" d="M0 0v4.5l5 5 4.5-4.5-5-5Z" /></g>
+  <rect class="m-line-dim" x="43" y="122" width="14" height="4" rx="2" />
+  <rect class="m-card" x="92" y="92" width="64" height="44" rx="3" />
+  <path class="m-glyph" d="M98 98h5l3 3v8h-8Z" />
+  <rect class="m-line" x="110" y="100" width="24" height="4" rx="2" />
+  <rect class="m-line-dim" x="110" y="108" width="16" height="4" rx="2" />
+  <rect class="m-chip" x="98" y="116" width="54" height="16" rx="8" />
+  <rect class="m-chip-on m-light" style="--m-at: 3.95" x="98" y="116" width="54" height="16" rx="8" />
+  <g transform="translate(103 120.5) scale(0.75)"><path class="m-glyph" d="M0 0v4.5l5 5 4.5-4.5-5-5Z" /></g>
+  <text class="m-label-dim" x="115" y="128">todo</text>
+  <rect class="m-card" x="20" y="140" width="64" height="44" rx="3" />
+  <path class="m-glyph" d="M26 146h5l3 3v8h-8Z" />
+  <rect class="m-line" x="38" y="148" width="44" height="4" rx="2" />
+  <rect class="m-line-dim" x="38" y="156" width="30" height="4" rx="2" />
+  <rect class="m-chip" x="26" y="164" width="54" height="16" rx="8" />
+  <rect class="m-chip-on m-light" style="--m-at: 4.15" x="26" y="164" width="54" height="16" rx="8" />
+  <g transform="translate(31 168.5) scale(0.75)"><path class="m-glyph" d="M0 0v4.5l5 5 4.5-4.5-5-5Z" /></g>
+  <text class="m-label-dim" x="43" y="176">todo</text>
+  <rect class="m-card" x="92" y="140" width="64" height="44" rx="3" />
+  <path class="m-glyph" d="M98 146h5l3 3v8h-8Z" />
+  <rect class="m-line" x="110" y="148" width="34" height="4" rx="2" />
+  <rect class="m-line-dim" x="110" y="156" width="20" height="4" rx="2" />
+  <rect class="m-chip" x="98" y="164" width="42" height="16" rx="8" />
+  <g transform="translate(103 168.5) scale(0.75)"><path class="m-glyph" d="M0 0v4.5l5 5 4.5-4.5-5-5Z" /></g>
+  <rect class="m-line-dim" x="115" y="170" width="14" height="4" rx="2" />
+  <g class="m-pop" style="--m-at: 1.1">
+    <rect class="m-shadow" x="172" y="39" width="136" height="104" rx="6" />
+    <rect class="m-card" x="172" y="36" width="136" height="104" rx="6" />
+    <rect class="m-well" x="176" y="44" width="16" height="16" rx="2" />
+    <path class="m-glyph" d="M180.5 50.5l3.5 3.5 3.5-3.5" />
+    <rect class="m-well" x="194" y="42" width="70" height="20" rx="4" />
+    <path class="m-glyph" d="M270.5 56l2.75-8 2.75 8M271.5 53.5h3.5M281.3 52.2v3.8" />
+    <circle class="m-glyph" cx="279.5" cy="54.2" r="1.8" />
+    <path class="m-glyph" d="M296.3 51.7v3.8M298.5 48v7.5M292.5 58.5h10" />
+    <circle class="m-glyph" cx="294.5" cy="53.7" r="1.8" />
+    <circle class="m-glyph" cx="300.3" cy="53.7" r="1.8" />
+  </g>
+  <g class="m-leave" style="--m-at: 3.1">
+    <path class="m-text m-type" style="--m-at: 1.6; --m-dur: 0.45" d="M202 52H224" />
+  </g>
+  <g transform="translate(198 45)">
+    <g class="m-pop" style="--m-at: 3.2">
+      <rect class="m-chip-on" x="0" y="0" width="60" height="14" rx="2" />
+      <g transform="translate(5 2.5) scale(0.75)"><path class="m-glyph-on" d="M0 0v4.5l5 5 4.5-4.5-5-5Z" /></g>
+      <text class="m-label-on" x="18" y="11">todo</text>
+      <path class="m-glyph-on" d="M48 5l4 4M52 5l-4 4" />
+    </g>
+  </g>
+  <rect class="m-line-dim m-appear" style="--m-at: 3.35" x="180" y="70" width="48" height="4" rx="2" />
+  <g class="m-appear" style="--m-at: 3.75">
+    <path class="m-glyph" d="M182 80h5l3 3v8h-8Z" />
+    <rect class="m-line" x="196" y="82" width="36" height="4" rx="2" />
+    <rect class="m-line-dim" x="196" y="90" width="16" height="4" rx="2" />
+  </g>
+  <g class="m-appear" style="--m-at: 3.95">
+    <path class="m-glyph" d="M182 100h5l3 3v8h-8Z" />
+    <rect class="m-line" x="196" y="102" width="24" height="4" rx="2" />
+    <rect class="m-line-dim" x="196" y="110" width="16" height="4" rx="2" />
+  </g>
+  <g class="m-appear" style="--m-at: 4.15">
+    <path class="m-glyph" d="M182 120h5l3 3v8h-8Z" />
+    <rect class="m-line" x="196" y="122" width="44" height="4" rx="2" />
+    <rect class="m-line-dim" x="196" y="130" width="16" height="4" rx="2" />
+  </g>
+  <g class="m-leave" style="--m-at: 3.1">
+    <g transform="translate(186 64)">
+      <g class="m-pop" style="--m-at: 1.75">
+        <rect class="m-shadow" x="0" y="2" width="116" height="26" rx="5" />
+        <rect class="m-card" x="0" y="0" width="116" height="26" rx="5" />
+        <rect class="m-well" x="4" y="4" width="108" height="18" rx="4" />
+        <g transform="translate(10 8.5) scale(0.85)"><path class="m-glyph" d="M0 0v4.5l5 5 4.5-4.5-5-5Z" /></g>
+        <text class="m-label" x="26" y="17">todo</text>
+        <g transform="translate(92 13)">
+          <g class="m-pulse" style="--m-at: 3">
+            <rect class="m-key" x="-16" y="-8" width="32" height="16" rx="4" />
+            <text class="m-code" x="-10" y="4">Tab</text>
+          </g>
+        </g>
+      </g>
+    </g>
+  </g>
+  <g class="m-pop" style="--m-at: 3">
+    <rect class="m-key" x="180" y="152" width="34" height="20" rx="4" />
+    <text class="m-code" x="187" y="166">Tab</text>
+  </g>
+  <circle class="m-ripple m-press" style="--m-at: 0.9" cx="292" cy="23" r="7" />
+  <g class="m-move" style="--m-at: 1.25; --m-dx: -8; --m-dy: -157">
+    <g class="m-move" style="--m-at: 0.25; --m-dx: -8; --m-dy: 41">
+      <g transform="translate(298.4 178.4) scale(0.8)">
+        <path class="m-pointer" d="M2 2 L2 20 L7 15.5 L10.5 23 L14 21.5 L10.5 14 L17 14 Z" />
+      </g>
+    </g>
+  </g>
+</g>
+</svg>

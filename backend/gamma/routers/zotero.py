@@ -65,11 +65,11 @@ router = APIRouter(prefix="/api", tags=["zotero"])
 
 GUESTS_REFUSED = "Guest accounts cannot connect a Zotero account."
 NO_SIGN_IN = "This server cannot connect Zotero by signing in. Use an API key instead."
-EXPIRED = "This connection expired or was already used. Start again in Gamma: Settings → Account & sync."
+EXPIRED = "This connection expired or was already used. Start again in Gamma: Settings → Workspaces › Zotero."
 CANCELLED = "You cancelled connecting Zotero."
 ACCOUNT_GONE = "The Gamma account that started connecting Zotero no longer exists."
 OTHER_ACCOUNT = ("Zotero was not connected: this browser is signed in to a different Gamma account than the one "
-                 "that started connecting. Start again in Gamma: Settings → Account & sync.")
+                 "that started connecting. Start again in Gamma: Settings → Workspaces › Zotero.")
 CALLBACK_PATH = "/api/zotero/oauth/callback"
 CONFIRM_PATH = "/api/zotero/oauth/confirm"
 COOKIE = "gamma_zotero_oauth"  # the browser's half of the binding (module doc)

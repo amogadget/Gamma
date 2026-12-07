@@ -56,7 +56,16 @@
 //     the merge behind it;
 //   - holds a page's edits while the page is in Recently deleted (the
 //     server's 404 for it, or a `trashed` message): nothing is dropped or
-//     sent until the page loads again (restored).
+//     sent until the page loads again (restored);
+//   - hands on the journal's rows a batch made or changed (`changes`: a
+//     tracked edit's suggestion, gamma/change_tracking.py), which its ack
+//     and its fan-out carry, in the batches' order and before the batch's
+//     ops land (onChanges), so one render shows the text and its
+//     suggestion together (an ack whose batch landed first from a copy
+//     without them, the log's, has the page's suggestions read again
+//     instead: onAiChanges); and tells which blocks have text of this tab's
+//     on its way (`textPending`), whose drawing of a suggestion waits for
+//     the server's word on it.
 //
 // The "base" tree is what the server is known to hold from this tab's point
 // of view once the queue has landed: every commit diffs against it and
@@ -67,6 +76,9 @@ import {
 } from "../shared/model/blockOps.js";
 import { t } from "../shared/i18n/i18n.js";
 import { refusalWords } from "./conflictKinds.js";
+
+// The nudges a socket passes on whichever page it is of.
+const ANY_PAGE = new Set(["hello", "inbox", "ai_changes", "computer", "ocr", "reading", "review_mode"]);
 
 export const TYPING_DEBOUNCE_MS = 350;
 export const STRUCTURAL_DEBOUNCE_MS = 80;
@@ -91,6 +103,7 @@ function pageSession(pageId = "") {
     out: null, // the batch out ({id, ops, cursor}), kept until the server answers it
     sealed: [], // the queue's first batches as hide() named them, [{id, n}]: n ops under that id (send)
     acked: 0, // the seq of our newest answered batch: an own batch after it is the one out
+    handed: new Set(), // the seqs of our batches out whose journal rows a copy of them handed on (handOn)
     inflight: new Map(), deferred: new Map(), retries: 0, rescues: 0, seq: 0,
     remote: 0, // remote batches applied so far; `queueMark`: the count when the queue last started
     queueMark: 0,
@@ -194,6 +207,23 @@ function dependents(ops, gone) {
   return { kept, dropped };
 }
 
+// The blocks `ops` make (inserts) under the page's top-level block that
+// holds `refused`, an insert the server would not keep as a suggestion,
+// itself included: the paste it is part of, which goes whole. A paste
+// longer than a batch goes on in a suggestion of its own on the server
+// (gamma/change_tracking.py), whose refusal names one of its blocks under
+// blocks an earlier batch made; taking every block made under the same
+// top leaves none of it to be refused again.
+function pasteOf(s, refused, ops) {
+  const here = indexTree(s.base, s.pageId);
+  let top = refused.id;
+  for (let at = refused.parent, n = 0; at && at !== s.pageId && n < 10000; at = here.get(at)?.parent, n++) top = at;
+  const under = new Set([top]);
+  const hit = here.get(top);
+  if (hit) someNode(hit.node, (node) => { under.add(node.id); return false; });
+  return new Set([refused.id, ...ops.filter((op) => op.op === "insert" && under.has(op.id)).map((op) => op.id)]);
+}
+
 // The blocks a merge in `ops` joins to, each with its text before the first
 // of `ops` wrote to it. The base holds what those ops come to, so a rescue
 // sending the base's text would have the merge add its block's a second time.
@@ -280,6 +310,11 @@ function resealed(s, kept) {
 //                                     began or came round again (msg null): refetch
 //                                     the recognition of that file, or of the one
 //                                     on screen (pdf/ocrState.js refresh)
+//       onChanges(pageId, changes)    a batch on the page made or changed journal
+//                                     rows ({rows, dropped, closed}: its ack's, or its
+//                                     fan-out's to a member who edits), in the
+//                                     batches' order, called before its ops land
+//                                     (chat/noteReview.js merge)
 //     onRemoteOps also gets the base the ops were applied to (`before`, what
 //     the server held before them), for the undo history's text rebase.
 //   onPeers(peers), onMe(me) — presence changes (the hook's React state); me is
@@ -288,14 +323,28 @@ function resealed(s, kept) {
 //   onQueued()                — a local edit was queued (the clone's sync pill shows it as pending)
 //   onInbox()                 — the account has something new in its inbox ({t: "inbox"},
 //                               content-free; the hook dispatches the window event gamma:inbox)
+//   onAiChanges(pageId)       — a suggestion on the page was made, dropped, accepted,
+//                               rejected, undone or redone, anyone's ({t: "ai_changes",
+//                               ws, page_id}, content-free, on any page: its page_id), and
+//                               on every hello for the socket's page, as a poll run
+//                               begins, comes round again or reads others' batches (the
+//                               log carries no rows), and when our ack's rows come after
+//                               the log's copy of its batch; the hook dispatches the window event
+//                               gamma:ai-changes
+//   onReading(msg)            — the account set a page to Reading or lifted it ({t:
+//                               "reading", ws, page_id, on}, on any page); the hook
+//                               dispatches the window event gamma:reading
+//   onReviewMode()            — the account's Editing / Reviewing changed ({t:
+//                               "review_mode"}, on any page), or the socket joined again
+//                               after it dropped; the hook dispatches gamma:review-mode
 //   timers                — {set(fn, ms) → id, clear(id)}; default the globals
 //   fallback              — poll the op log while the socket can't connect (the
 //                           hook passes true; without it none of that is armed:
 //                           no hello deadline, no poll)
 //   hidden()              — whether the tab is hidden: a hidden tab polls nothing
 //                           (default: never)
-export function createCollabSession({ clientId, api, openSocket, keepalivePost, opts, onPeers, onMe, onQueued, onInbox, timers,
-  fallback = false, hidden = () => false }) {
+export function createCollabSession({ clientId, api, openSocket, keepalivePost, opts, onPeers, onMe, onQueued, onInbox, onAiChanges,
+  onReading, onReviewMode, timers, fallback = false, hidden = () => false }) {
   const later = timers?.set || ((fn, ms) => globalThis.setTimeout(fn, ms));
   const cancel = timers?.clear || ((id) => globalThis.clearTimeout(id));
   const o = () => opts();
@@ -343,6 +392,17 @@ export function createCollabSession({ clientId, api, openSocket, keepalivePost, 
     me = v;
     onMe?.(me);
   };
+
+  // The open page's blocks with text of this tab's on its way (content sets
+  // queued or out, `inflight`), as a store a row reads (editor/BlockTree.jsx:
+  // its suggestion's drawing waits for the server's word on that text):
+  // `has(id)`, and `subscribe(fn)`, told when a block comes or goes.
+  const pendingListeners = new Set();
+  const textPending = {
+    has: (id) => st.session.inflight.has(id),
+    subscribe: (fn) => { pendingListeners.add(fn); return () => pendingListeners.delete(fn); },
+  };
+  const pendingMoved = (s) => { if (s === st.session) for (const fn of pendingListeners) fn(); };
 
   // --- presence out: state ---------------------------------------------------
 
@@ -465,7 +525,7 @@ export function createCollabSession({ clientId, api, openSocket, keepalivePost, 
   function settle(s, id) {
     const n = (s.inflight.get(id) || 1) - 1;
     if (n > 0) { s.inflight.set(id, n); return false; }
-    s.inflight.delete(id);
+    if (s.inflight.delete(id)) pendingMoved(s);
     const d = s.deferred.get(id) || null;
     s.deferred.delete(id);
     return d;
@@ -580,9 +640,22 @@ export function createCollabSession({ clientId, api, openSocket, keepalivePost, 
         }
         const ackSeq = res.seq || 0;
         s.acked = Math.max(s.acked, ackSeq);
+        // Its rows already handed on by a copy of it (its fan-out); an older
+        // batch of ours is answered already, or never will be.
+        const handed = s.handed.has(ackSeq);
+        for (const n of s.handed) if (n <= ackSeq) s.handed.delete(n);
+        // The batch is behind this tab already: a copy of it from the log,
+        // which carries no rows, or a load read past it, came first. Its
+        // rows may be older than those a later batch brought, so the page's
+        // suggestions are read again instead of merged.
+        const behind = s === st.session && !!ackSeq && ackSeq <= s.seq;
         // An ack proves only that this batch committed; earlier remote
-        // batches may still be missing. Use the same ordered inbox as WS.
+        // batches may still be missing. Use the same ordered inbox as WS
+        // (its journal rows with it). A page left meanwhile has no inbox
+        // here, nor a fan-out: its acks, one at a time, hand its rows on.
         if (s === st.session) await receive({ ...res, client: clientId, mark: batch.mark });
+        else if (res.changes) o().onChanges?.(page, res.changes);
+        if (behind && res.changes && !handed) onAiChanges?.(page);
         const late = [], lateCursors = [];
         const moved = new Set(ops.filter((op) => op.op === "move").map((op) => op.id));
         for (const op of ops) {
@@ -677,17 +750,26 @@ export function createCollabSession({ clientId, api, openSocket, keepalivePost, 
     const failed = batch.ops[data.index];
     if (data.conflict && failed) {
       // The page changed under the batch (the block is gone, lives in
-      // another page, the move would make a cycle), or the op is one only a
-      // work folder's vault makes (`locked`): that op no longer applies,
-      // nor, for a vanished block, does any op of the batch or the queue
-      // behind it on that block (its subtree) — they all go at once, not one
-      // per round trip. The rest goes out again — text edits keep the base
-      // they were made from, so the server merges them — and the page is
+      // another page, the move would make a cycle), the op is one only a
+      // work folder's vault makes (`locked`), or one too large to keep as
+      // a suggestion while the account reviews (`untrackable`: a huge paste
+      // or deletion): that op no longer applies, nor, for a vanished block
+      // or one never made, does any op of the batch or the queue behind it
+      // on that block (its subtree) — they all go at once, not one per
+      // round trip. The rest goes out again — text edits keep the base they
+      // were made from, so the server merges them — and the page is
       // refetched: this screen still shows the refused change.
       let rest = batch.ops.filter((_, i) => i !== data.index), dropped = [failed];
-      if (data.conflict !== "cycle" && data.conflict !== "locked") {
+      // A change too large to keep as a suggestion is that op alone (a huge
+      // text, a deletion: its block stays as it is), unless it would make
+      // a block: then the paste it is part of goes at once, what the batch
+      // and the queue make with it (pasteOf) — what earlier batches made of
+      // it stays — so none of it comes back to be refused again.
+      const pasted = data.conflict === "untrackable" && failed.op === "insert" ? pasteOf(s, failed, [...rest, ...s.queue]) : null;
+      const alone = data.conflict === "cycle" || data.conflict === "locked" || (data.conflict === "untrackable" && !pasted);
+      if (!alone) {
         const named = /^(block|parent) (\S+) is outside this page/.exec(err?.message || "");
-        const gone = new Set([data.missing || named?.[2] || failed.id]);
+        const gone = pasted || new Set([data.missing || named?.[2] || failed.id]);
         if (failed.op === "insert") gone.add(failed.id);
         const inBatch = dependents(rest, gone);
         const inQueue = dependents(s.queue, gone);
@@ -726,12 +808,17 @@ export function createCollabSession({ clientId, api, openSocket, keepalivePost, 
     // rest of the queue still goes out. A workspace being deleted (423,
     // `workspace_deleting`) takes no edit any more: App, told by the fetch
     // wrapper, turns the tab read-only and says why on the status line, so
-    // the dropped edit is only the save notice's.
+    // the dropped edit is only the save notice's. Nor does a page the
+    // account set to Reading (423, `page_reading`: this tab had not heard
+    // yet), which the fetch wrapper tells App of too (gamma:page-reading),
+    // locking the page here.
     forget(s, batch.ops);
     s.out = null;
     const deleting = status === 423 && data.error === "workspace_deleting";
+    const reading = status === 423 && data.error === "page_reading";
     const text = deleting ? t("This workspace is being deleted, so that edit was not saved.")
-      : t("Save rejected: {message}", { message: err?.message || "" });
+      : reading ? t("This page is set to Reading, so that edit was not saved.")
+        : t("Save rejected: {message}", { message: err?.message || "" });
     if (!deleting) o().onStatus?.(text);
     o().onSaveNotice?.(text, "rejected");
     if (s === st.session) o().onReload?.(page);
@@ -742,6 +829,7 @@ export function createCollabSession({ clientId, api, openSocket, keepalivePost, 
     const s = st.session;
     st.sessions.add(s);
     if (!s.queue.length) s.queueMark = s.remote; // what this tab had applied when these edits were made
+    let pending = false;
     for (const op of ops) {
       // inflight counts the content sets queued or out per block (the ack
       // settles once per op of the batch, so the two must agree): a
@@ -749,9 +837,11 @@ export function createCollabSession({ clientId, api, openSocket, keepalivePost, 
       // nothing; text folded into a queued props-only set makes one more.
       const into = pushOp(s.queue, op, sealedOps(s)); // never into a batch hide() named
       if (textOf(op) !== null && into?.content === undefined) {
+        pending ||= !s.inflight.has(textOf(op));
         s.inflight.set(textOf(op), (s.inflight.get(textOf(op)) || 0) + 1);
       }
     }
+    if (pending) pendingMoved(s);
     onQueued?.();
     // The page is in Recently deleted: the edits wait for it to come back.
     if (s.gone) { park(s); return; }
@@ -790,6 +880,7 @@ export function createCollabSession({ clientId, api, openSocket, keepalivePost, 
       }
       if (cursor.timer) cancel(cursor.timer);
       cursor.latest = cursor.last = cursor.pending = cursor.timer = null;
+      pendingMoved(s);
       s.seq = seq || 0;
       seedPositions(tree, s.pos);
       s.base = heldBack(s, tree);
@@ -813,7 +904,14 @@ export function createCollabSession({ clientId, api, openSocket, keepalivePost, 
         o().onReload?.(page);
       } else if (seq != null) {
         s.seq = Math.max(s.seq, seq);
-        for (const n of s.pending.keys()) if (n <= s.seq) s.pending.delete(n);
+        // The tree holds the ops of the batches waiting up to its seq, not
+        // the journal's rows they carried: those are handed on, in order.
+        for (const n of [...s.pending.keys()].sort((a, b) => a - b)) {
+          if (n > s.seq) continue;
+          const m = s.pending.get(n);
+          s.pending.delete(n);
+          handOn(s, m);
+        }
         s.reloading = false;
         receive({ seq: s.seq });
       }
@@ -889,8 +987,10 @@ export function createCollabSession({ clientId, api, openSocket, keepalivePost, 
     }));
   }
 
-  function hasPending() {
-    return [...st.sessions].some((s) => s.queue.length > 0 || !!s.sending || !!s.out);
+  // Edits still unsaved: page `pageId`'s alone when given (another page's,
+  // waiting in Recently deleted, say, are not its), else any page's.
+  function hasPending(pageId = "") {
+    return [...st.sessions].some((s) => (!pageId || s.pageId === pageId) && (s.queue.length > 0 || !!s.sending || !!s.out));
   }
 
   // The server is answering again (the socket's hello, a poll run's first
@@ -1006,17 +1106,31 @@ export function createCollabSession({ clientId, api, openSocket, keepalivePost, 
 
   // --- incoming ---------------------------------------------------------------
 
+  // The journal's rows a batch made or changed (its ack's or its fan-out's,
+  // whichever came first), handed on. A copy of one of ours still out
+  // (its fan-out) is noted, so its ack hands them on no more.
+  function handOn(s, m) {
+    if (!m.changes) return;
+    o().onChanges?.(s.pageId, m.changes);
+    if (m.client === clientId && m.seq > s.acked) s.handed.add(m.seq);
+  }
+
   function applyRemoteBatch(msg) {
     const s = st.session;
     const page = s.pageId;
     if (msg.seq > s.seq) {
-      // (a copy from the socket or the log keeps the mark our ack put on it)
+      // (a copy from the socket or the log keeps the mark our ack put on
+      // it, and the journal's rows the ack or the fan-out carried: the log
+      // has none)
       const had = s.pending.get(msg.seq);
-      s.pending.set(msg.seq, had?.mark != null && msg.mark == null ? { ...msg, mark: had.mark } : msg);
+      s.pending.set(msg.seq, had ? { ...msg, mark: msg.mark ?? had.mark, changes: msg.changes ?? had.changes } : msg);
     }
     while (!s.reloading && s.pending.has(s.seq + 1)) {
       const m = s.pending.get(++s.seq);
       s.pending.delete(s.seq);
+      // Its journal rows before its ops: the suggestion and the text it
+      // draws land in one render.
+      handOn(s, m);
       if (m.client === clientId) {
         // Ours, in its place in the order (its ack, or its fan-out while it
         // is still out): remote batches applied here since its edits were
@@ -1181,11 +1295,15 @@ export function createCollabSession({ clientId, api, openSocket, keepalivePost, 
     // A page in Recently deleted answers 404: this one is back (restored).
     if (s.gone) { s.reloading = true; o().onReload?.(s.pageId); }
     takeLog(s, d);
-    // Comments, a vault's, a computer's and a recognition's nudges have no
-    // op log: the threads, the page's standing with this computer, the
-    // computers that keep it and the recognized text of the PDF on screen
-    // are refetched as a run begins (a hello's refetch) and every
-    // POLL_COMMENTS_EVERY answers after.
+    // Comments, a vault's, a computer's, a recognition's and a
+    // suggestion's nudges have no op log: the threads, the page's standing
+    // with this computer, the computers that keep it, the recognized text
+    // of the PDF on screen and the page's suggestions are refetched as a
+    // run begins (a hello's refetch) and every POLL_COMMENTS_EVERY answers
+    // after. The log's batches carry no journal rows either: others' edits
+    // read from it (a suggestion they made, or typed on) read the page's
+    // suggestions again too.
+    const theirs = (d.batches || []).some((b) => b.client !== clientId);
     if (st.pollFresh) {
       st.pollFresh = false;
       st.pollAnswers = 0;
@@ -1193,6 +1311,7 @@ export function createCollabSession({ clientId, api, openSocket, keepalivePost, 
       o().onVault?.();
       o().onComputer?.();
       o().onOcr?.(null);
+      onAiChanges?.(s.pageId);
       retrySaves(); // the server answers again: a save waiting goes now
     } else if (++st.pollAnswers >= POLL_COMMENTS_EVERY) {
       st.pollAnswers = 0;
@@ -1200,7 +1319,8 @@ export function createCollabSession({ clientId, api, openSocket, keepalivePost, 
       o().onVault?.();
       o().onComputer?.();
       o().onOcr?.(null);
-    }
+      onAiChanges?.(s.pageId);
+    } else if (theirs) onAiChanges?.(s.pageId);
     armPoll(POLL_MS);
   }
 
@@ -1317,9 +1437,11 @@ export function createCollabSession({ clientId, api, openSocket, keepalivePost, 
         let msg;
         try { msg = JSON.parse(ev.data); } catch { return; }
         const session = st.session;
-        // (the inbox's and a computer's nudges are the account's, and a
-        // recognition's the workspace file's, whichever page carries them)
-        if (session.pageId !== pageId && msg.t !== "hello" && msg.t !== "inbox" && msg.t !== "computer" && msg.t !== "ocr") return;
+        // (the inbox's, a suggestion's, a computer's, a page's Reading and
+        // the review mode's nudges are the account's or the workspace's
+        // editors', and a recognition's the workspace file's, whichever page
+        // carries them)
+        if (session.pageId !== pageId && !ANY_PAGE.has(msg.t)) return;
         switch (msg.t) {
           case "hello": {
             greeted = true;
@@ -1346,12 +1468,17 @@ export function createCollabSession({ clientId, api, openSocket, keepalivePost, 
             retrySaves();
             // Comments written while the socket was away reach no nudge,
             // nor does a vault's round that touched the page meanwhile, nor
-            // a computer that came or went, nor, once a socket dropped, a
+            // a computer that came or went, nor a suggestion made, dropped,
+            // kept or undone (the first hello too: the page's read of them may have
+            // gone before the socket joined), nor, once a socket dropped, a
             // recognition that ended meanwhile (the page's first load read
             // its PDF's).
+            // The account's switch of Editing / Reviewing reaches no nudge
+            // either while the socket is away.
             if (session.pageId === pageId) {
               o().onComments?.(null); o().onVault?.(); o().onComputer?.();
-              if (again) o().onOcr?.(null);
+              onAiChanges?.(pageId);
+              if (again) { o().onOcr?.(null); onReviewMode?.(); }
             }
             break;
           }
@@ -1395,6 +1522,15 @@ export function createCollabSession({ clientId, api, openSocket, keepalivePost, 
             break;
           case "inbox":
             onInbox?.();
+            break;
+          case "ai_changes":
+            onAiChanges?.(msg.page_id);
+            break;
+          case "reading":
+            onReading?.(msg);
+            break;
+          case "review_mode":
+            onReviewMode?.();
             break;
           default:
         }
@@ -1442,9 +1578,19 @@ export function createCollabSession({ clientId, api, openSocket, keepalivePost, 
     try { st.ws.send(JSON.stringify({ ...msg, t: "ink-live" })); return true; } catch { return false; }
   }
 
+  // The open page and the seq of the newest batch its tree on screen
+  // holds, -1 while a reload is on its way (the tree on screen may be a
+  // read from before batches this tab applied). The handwriting keeps a
+  // drawing it saved on screen until the tree has applied that save's seq
+  // (ink/inkStore.js setTreeApplied).
+  function applied() {
+    const s = st.session;
+    return { pageId: s.pageId, seq: s.reloading ? -1 : s.seq };
+  }
+
   return {
     commit, flush, hasPending, sendCursor, sendInkLive, hide, pendingKeepaliveBodies, connect, disconnect,
-    overlay, retryNow, reloadFailed, tooLong, gone,
+    overlay, retryNow, reloadFailed, tooLong, gone, applied, textPending,
     get peers() { return peers; },
     get me() { return me; },
   };

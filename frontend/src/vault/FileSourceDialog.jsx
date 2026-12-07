@@ -13,7 +13,8 @@ import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { API, apiJson } from "../shared/lib/utils";
 import { t } from "../shared/i18n/i18n.js";
 import { CheckIcon, FileTextIcon } from "../shared/ui/Icons";
-import { DialogButtons, Empty, SubDialog } from "../settings/SettingsKit";
+import { Empty } from "../settings/SettingsKit";
+import { DialogButtons, SubDialog } from "../settings/DialogKit";
 import "./vault.css";
 
 const fileUrl = (pageId) => `${API}/folder-links/page/${encodeURIComponent(pageId)}/file`; // i18n-ignore: a URL

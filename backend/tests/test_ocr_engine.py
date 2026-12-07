@@ -1,4 +1,4 @@
-"""The text recognition engine (gamma/ocr_engine.py) and the page pictures it
+"""The OCR engine (gamma/ocr_engine.py) and the page pictures it
 reads (pdf_text.page_raster drawn grey, without annotations): the zoom a
 page is drawn at, where a server's text is recognized (on the server, in
 the window that asks, nowhere) and the check at startup, the walk over
@@ -17,7 +17,7 @@ import pymupdf
 import pytest
 from ocr_fixtures import PRINTED_TEXT, printed_scan_pdf
 
-from gamma import config, ocr_engine, pdf_ocr, pdf_text, server_options, server_settings
+from gamma import config, ocr_engine, ocr_run, pdf_ocr, pdf_text, server_options, server_settings
 
 TESSDATA = Path(__file__).resolve().parents[1] / "tessdata"
 
@@ -52,7 +52,7 @@ def test_the_switch_and_where_it_is_off_by_default(monkeypatch, client, server_o
     monkeypatch.delenv("GAMMA_HOSTED", raising=False)
     assert server_options.ocr_enabled()
     server_option("ocr", False)
-    assert not server_options.ocr_enabled(), "the admin turned it off (Settings → Server → Text recognition)"
+    assert not server_options.ocr_enabled(), "the admin turned it off (Settings → Maintenance → OCR)"
     assert server_options.ocr_rows()["switch"], "and can turn it on again: the models are here"
     server_option("ocr", True)
     monkeypatch.setattr(server_settings, "demo_mode", lambda: True)
@@ -68,7 +68,7 @@ def test_the_switch_and_where_it_is_off_by_default(monkeypatch, client, server_o
     monkeypatch.setenv("GAMMA_OCR", "off")
     assert not server_options.ocr_enabled()
     assert ocr_engine.probe() is None
-    assert ocr_engine.check() == "Text recognition is turned off on this server."
+    assert ocr_engine.check() == "OCR is turned off on this server."
 
 
 def test_workers_and_the_models_folder(monkeypatch, tmp_path, client, server_option):
@@ -88,16 +88,16 @@ def test_without_models_or_engine_or_on_a_mobile_app_nothing_is_offered(monkeypa
     monkeypatch.setattr(ocr_engine.importlib.util, "find_spec", lambda name: installed)
     monkeypatch.setenv("GAMMA_TESSDATA_DIR", str(tmp_path))  # an empty folder
     assert ocr_engine.probe() is None
-    assert ocr_engine.check() == "The text recognition models are missing on this server."
+    assert ocr_engine.check() == "The OCR models are missing on this server."
     assert str(tmp_path) not in ocr_engine.check(), "a reason without paths"
     ocr_engine.reset()
     monkeypatch.delenv("GAMMA_TESSDATA_DIR")
     monkeypatch.setattr(ocr_engine.importlib.util, "find_spec", lambda name: None)
     assert ocr_engine.probe() is None
-    assert ocr_engine.check() == "The text recognition engine is not installed on this server."
+    assert ocr_engine.check() == "The OCR engine is not installed on this server."
     ocr_engine.reset()
     monkeypatch.setattr(ocr_engine, "_mobile", lambda: True)
-    assert ocr_engine.check() == "This server does not read text itself: the pages are read in the window that asks."
+    assert ocr_engine.check() == "This server does not run OCR itself: the pages are read in the window that asks."
 
 
 def test_an_older_macos_installs_no_engine_and_is_told_so(monkeypatch):
@@ -113,7 +113,7 @@ def test_an_older_macos_installs_no_engine_and_is_told_so(monkeypatch):
     assert installed("darwin", "24.1.0") and installed("linux", "6.8.0-45-generic") and installed("win32", "10")
     monkeypatch.setattr(ocr_engine.importlib.util, "find_spec", lambda name: None)  # what the marker leaves there
     monkeypatch.setattr(ocr_engine, "_old_macos", lambda: True)
-    assert ocr_engine.probe() is None and ocr_engine.check() == "Text recognition needs macOS 15 or later."
+    assert ocr_engine.probe() is None and ocr_engine.check() == "OCR needs macOS 15 or later."
 
 
 def test_a_failed_full_check_turns_the_probe_off(monkeypatch):
@@ -123,7 +123,7 @@ def test_a_failed_full_check_turns_the_probe_off(monkeypatch):
     monkeypatch.setattr(ocr_engine.importlib.util, "find_spec", lambda name: object())
     monkeypatch.setattr(ocr_engine, "_new_api", broken)
     assert ocr_engine.probe() == {"engine": "tesseract", "langs": ["eng", "fra", "deu"]}, "cheap: no Init"
-    assert ocr_engine.check() == "The text recognition engine does not start on this server."
+    assert ocr_engine.check() == "The OCR engine does not start on this server."
     assert ocr_engine.probe() is None
 
 
@@ -182,7 +182,7 @@ def test_an_engine_that_fails_its_check_leaves_the_reading_to_the_window(monkeyp
     ocr_engine.start_check()  # what the app does at startup
     ocr_engine._startup.join(10)
     assert ocr_engine.capability() == _in_window(), "known before anyone asks for a run"
-    assert ocr_engine.check() == "The text recognition engine does not start on this server."
+    assert ocr_engine.check() == "The OCR engine does not start on this server."
 
 
 def test_the_startup_check_runs_only_where_it_can_pass(monkeypatch):
@@ -375,7 +375,7 @@ def test_stored_lines_are_fractions_of_the_page_as_drawn():
     class Raster:  # drawn at 2 px a point: what MuPDF's rounding makes of the pixel size does not count
         scale, width_pt, height_pt, width, height = 2.0, 500.0, 250.0, 1001, 501
 
-    stored = pdf_ocr.to_lines([[("Zeno", 100, 50, 300, 100, 95.0)]], Raster)
+    stored = ocr_run.to_lines([[("Zeno", 100, 50, 300, 100, 95.0)]], Raster)
     assert stored == [[["Zeno", 1000, 1000, 3000, 2000, 95.0]]], "the confidence kept for the page rules"
 
 
@@ -405,8 +405,8 @@ def test_the_engine_reads_a_printed_scan(tesserocr):
     raster, _ = pdf_text.page_raster(printed_scan_pdf(), 1, ocr_engine.render_zoom, annots=False, grey=True)
     lines = ocr_engine.recognize(raster)
     assert [" ".join(word[0] for word in line) + "\n" for line in lines] == PRINTED_TEXT.splitlines(keepends=True)
-    assert all(word[5] >= pdf_ocr.PICTURE_CONF for line in lines for word in line)
-    stored = pdf_ocr.to_lines(lines, raster)
+    assert all(word[5] >= ocr_run.PICTURE_CONF for line in lines for word in line)
+    stored = ocr_run.to_lines(lines, raster)
     assert pdf_ocr.page_text(stored) == PRINTED_TEXT
     x0, y0, x1, y1 = stored[0][0][1:5]  # "Quantum", printed at 72 pt from the left on a 110 pt baseline
     assert abs(x0 - round(10000 * 72 / 612)) < 40 and round(10000 * 80 / 792) < y0 < y1 < round(10000 * 116 / 792)
@@ -420,7 +420,7 @@ def test_models_under_a_path_outside_ascii_open(tesserocr, tmp_path, monkeypatch
     monkeypatch.setenv("GAMMA_TESSDATA_DIR", str(folder))
     assert ocr_engine.check() is None
     raster, _ = pdf_text.page_raster(printed_scan_pdf(dpi=150), 1, ocr_engine.render_zoom, grey=True)
-    assert "resonance" in pdf_ocr.page_text(pdf_ocr.to_lines(ocr_engine.recognize(raster), raster))
+    assert "resonance" in pdf_ocr.page_text(ocr_run.to_lines(ocr_engine.recognize(raster), raster))
 
 
 def test_a_blank_picture_reads_as_no_words(tesserocr):

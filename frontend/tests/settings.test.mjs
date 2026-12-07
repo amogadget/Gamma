@@ -84,13 +84,26 @@ test("settings search finds controls on nested AI pages without exposing inacces
 });
 
 test("a section entry point opens its pane at a row the pane has; any other name is a pane's own", () => {
-  const sections = { topbar: ["toolbars", "Top bar"], "viewer-tools": ["toolbars", "Viewer tools"], highlighters: ["toolbars", "Text highlighters"] };
+  const sections = { topbar: ["toolbars", "Top bar"], "viewer-tools": ["toolbars", "Viewer tools"], highlighters: ["toolbars", "Text highlighters"],
+    "citation-styles": ["citations", "Your styles"], "shared-ai": ["ai", "Shared with everyone"],
+    storage: ["account", "Storage"], cloud: ["account", "Gamma Cloud"], publishing: ["account", "Publishing"],
+    "cloud-setup": ["users", "Sign in with Gamma Cloud"], "join-requests": ["users", "Waiting to join"], reports: ["users", "Reports"],
+    "backup-tasks": ["backups", "Automatic backups"], zotero: ["workspaces", "Zotero"], "synced-workspaces": ["workspaces", "Your workspaces"] };
   for (const [name, [pane, label]] of Object.entries(sections)) {
     assert.equal(resolveSettingsPane(name), pane, name);
     assert.equal(settingsSection(name), label, name);
     // the jump focuses the row whose data-setting is the label: a row's label or a section's title on that pane
     assert.ok(SETTINGS_SEARCH.some((entry) => entry.pane === pane && (entry.label === label || entry.section === label)), `${name}: ${label} on ${pane}`);
   }
+  // Customize… on an item: Toolbars at that item's chip (its label), a
+  // search entry of the section; an id the bar lacks falls back to the section
+  for (const [name, label, section] of [["topbar:search", "Search", "Top bar"], ["viewer-tools:record", "Record audio", "Viewer tools"]]) {
+    assert.equal(resolveSettingsPane(name), "toolbars", name);
+    assert.equal(settingsSection(name), label, name);
+    assert.ok(SETTINGS_SEARCH.some((entry) => entry.pane === "toolbars" && entry.label === label && entry.section === section), name);
+  }
+  assert.equal(settingsSection("topbar:ghost"), "Top bar");
+  assert.equal(resolveSettingsPane("notes:x"), "notes:x", "a colon makes no entry point of another name");
   // the strip's Handwriting settings… names the Handwriting pane itself
   for (const id of ["appearance", "toolbars", "reading", "handwriting", "agents", "ai", "assistant", "tools", "account", "users", "server"]) {
     assert.equal(resolveSettingsPane(id), id);
@@ -111,7 +124,7 @@ test("every preference declares one scope; the profile carries exactly the accou
   }
   const account = new Set(ACCOUNT_PREFS);
   // Appearance, reading, library, chat behaviour, budgets and prompts follow the account…
-  for (const name of ["theme", "pdfDarkPage", "embAnnots", "translateLang", "enterNewBlock", "searchDetailsHome",
+  for (const name of ["theme", "pdfDarkPage", "embAnnots", "translateLang", "enterNewBlock", "searchDetailsPaper",
     "fileLabels", "recentThumbs", "agentEnabled", "agentPerms", "chatEffort", "chatContextChars", "toolRounds",
     "toolRoundsUnlimited", "chatSystem", "inkTools"]) {
     assert.ok(account.has(name), `${name} is account-scoped`);

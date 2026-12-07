@@ -1,23 +1,34 @@
 import React from "react";
 
-// Small, abstract reading scenes: the same shapes make palettes easy to compare.
-// Each scene is painted from its theme's own tokens: it carries the theme's
-// data-theme / data-scheme, and tokens.css resolves the colours inside any
-// element that does (illustrations.css picks the roles: chrome, content,
-// text, accent). System is Light with Dark over its right half.
+// A small window of the app in each theme, so the themes compare at a
+// glance (Settings → Appearance › Theme): the chrome with its tab and a
+// sidebar whose open item is lit, and a page with a title, lines of text,
+// a highlight, a figure and a button. Each scene is painted from its
+// theme's own tokens: it carries the theme's data-theme / data-scheme, and
+// tokens.css resolves the colours inside any element that does
+// (illustrations.css picks the roles: chrome, content, text, accent).
+// System is Light with Dark over its right half.
 function ThemeScene({ theme, scheme }) {
   return (
     <g className="themeScene" data-theme={theme} data-scheme={scheme}>
-      <rect className="themeChrome" width="180" height="72" />
-      <rect className="themeContent" x="19" y="14" width="142" height="64" rx="5" />
-      <path className="themeInk" d="M48 14v64" opacity=".1" />
-      <g className="themeInk" strokeWidth="3" strokeLinecap="round" opacity=".25">
-        <path d="M28 25h10M28 34h7M28 43h10M61 49h38M61 56h49M61 63h32" />
+      <rect className="themeChrome" width="160" height="100" />
+      <circle className="themeInkFill" cx="10" cy="9.5" r="2.5" opacity=".35" />
+      <rect className="themeContent" x="20" y="4" width="38" height="11" rx="3" />
+      <path className="themeInk" d="M26 9.5h20" strokeWidth="2.5" strokeLinecap="round" opacity=".45" />
+      <rect className="themeAccentSoft" x="5" y="22" width="24" height="9" rx="2.5" />
+      <g className="themeInk" strokeWidth="2.5" strokeLinecap="round">
+        <path d="M9 26.5h14" opacity=".55" />
+        <path d="M9 39h12M9 48h16M9 57h10M9 66h14" opacity=".25" />
       </g>
-      <path className="themeInk" d="M61 29h35" strokeWidth="4" strokeLinecap="round" opacity=".8" />
-      <path className="themeAccentLine" d="M61 38h23" strokeWidth="4" strokeLinecap="round" opacity=".55" />
-      <circle className="themeAccent" cx="134" cy="37" r="12" opacity=".18" />
-      <path className="themeAccent" d="M119 56l13-19 16 19z" opacity=".48" />
+      <rect className="themeContent" x="35" y="20" width="120" height="76" rx="5" />
+      <path className="themeInk" d="M46 33h44" strokeWidth="4.5" strokeLinecap="round" opacity=".85" />
+      <rect className="themeAccent" x="44" y="42" width="40" height="8" rx="2" opacity=".2" />
+      <g className="themeInk" strokeWidth="2.5" strokeLinecap="round" opacity=".28">
+        <path d="M46 46h50M46 55h52M46 64h44M46 73h50M46 82h34" />
+      </g>
+      <circle className="themeAccent" cx="127" cy="52" r="11" opacity=".18" />
+      <path className="themeAccent" d="M113 70l13-18 15 18z" opacity=".5" />
+      <rect className="themeAccent" x="118" y="79" width="28" height="9" rx="4.5" />
     </g>
   );
 }
@@ -25,17 +36,19 @@ function ThemeScene({ theme, scheme }) {
 export function ThemePreview({ theme, scheme }) {
   const clipId = React.useId();
   if (theme !== "system") {
-    return <svg className="setPicturePreview" viewBox="0 0 180 72" aria-hidden="true"><ThemeScene theme={theme} scheme={scheme} /></svg>;
+    return <svg className="setPicturePreview" viewBox="0 0 160 100" aria-hidden="true"><ThemeScene theme={theme} scheme={scheme} /></svg>;
   }
   return (
-    <svg className="setPicturePreview" viewBox="0 0 180 72" aria-hidden="true">
-      <defs><clipPath id={clipId}><path d="M90 0h90v72H90z" /></clipPath></defs>
+    <svg className="setPicturePreview" viewBox="0 0 160 100" aria-hidden="true">
+      <defs><clipPath id={clipId}><path d="M80 0h80v100H80z" /></clipPath></defs>
       <ThemeScene theme="light" scheme="light" />
       <g clipPath={`url(#${clipId})`}><ThemeScene theme="dark" scheme="dark" /></g>
     </svg>
   );
 }
 
+// A PDF page as the viewer draws it, light or (`dark`) dark: the Dark PDF
+// pages row's icon. Its paper is light whatever the theme (illustrations.css).
 export function PdfPreview({ dark }) {
   return (
     <svg className={`appearancePdfPreview${dark ? " isDark" : ""}`} viewBox="0 0 64 78" aria-hidden="true">

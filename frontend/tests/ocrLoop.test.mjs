@@ -11,7 +11,7 @@ import { ENGINE, LANGS, OCR_VERSION } from "../src/pdf/ocrRaster.js";
 
 const CAPABILITY = { where: "window", engine: ENGINE, langs: ["eng", "fra", "deu"], models: "/api/ocr/models/0123456789ab" };
 const OWN = { client: "c1", engine: ENGINE, langs: LANGS, ver: OCR_VERSION };
-const STOPPED_ANSWERING = "The server stopped answering; recognizing again goes on from the pages read.";
+const STOPPED_ANSWERING = "The server stopped answering; running OCR again goes on from the pages read.";
 const refused = (status, detail) => Object.assign(new Error(detail || `HTTP ${status}`), { status, data: detail ? { detail } : null });
 
 // A clock that moves only when told (`advance`, and each sleep), and a
@@ -227,16 +227,16 @@ test("which failures are sent again: no answer, the rate limit, a proxy's 5xx an
   assert.equal(retryable(new TypeError("Failed to fetch")), true);
   for (const status of [429, 502, 504]) assert.equal(retryable(refused(status)), true);
   assert.equal(retryable(refused(503)), true);
-  assert.equal(retryable(refused(503, "the recognized text cannot be kept now — try again")), true, "a page's words not kept now");
-  assert.equal(retryable(refused(503, "Text recognition is turned off on this server.")), false);
+  assert.equal(retryable(refused(503, "the OCR text cannot be kept now — try again")), true, "a page's words not kept now");
+  assert.equal(retryable(refused(503, "OCR is turned off on this server.")), false);
   for (const status of [400, 403, 404, 409, 413, 500]) assert.equal(retryable(refused(status)), false);
   assert.equal(retryable(refused(429, "you already have 20 background tasks waiting or running — let some of them finish first"),
     { limited: false }), false, "a 429 that is no rate limit's: waiting does not change it");
 });
 
 test("Gamma's own refusal ends the run with its reason", async () => {
-  const server = fakeServer([1], { start: async () => { throw refused(503, "Text recognition is turned off on this server."); } });
-  assert.deepEqual(await go(server, fakeEngine(), fakeEnv()), { state: "failed", error: "Text recognition is turned off on this server." });
+  const server = fakeServer([1], { start: async () => { throw refused(503, "OCR is turned off on this server."); } });
+  assert.deepEqual(await go(server, fakeEngine(), fakeEnv()), { state: "failed", error: "OCR is turned off on this server." });
   assert.equal(server.calls.length, 1);
 });
 
@@ -253,7 +253,7 @@ test("a page the server could not keep now goes again, and the run goes on", asy
   let tries = 0;
   const server = fakeServer([1, 2], {
     put: async (n, body, put) => {
-      if (n === 1 && ++tries <= 2) throw refused(503, "the recognized text cannot be kept now — try again");
+      if (n === 1 && ++tries <= 2) throw refused(503, "the OCR text cannot be kept now — try again");
       return put(n, body);
     },
   });
@@ -272,7 +272,7 @@ test("a 409 after the server restarted its job away starts the job again, and th
         if (first) {
           first = false;
           lost(server, "job1");
-          throw refused(409, "This PDF's recognition stopped.");
+          throw refused(409, "This PDF's OCR stopped.");
         }
         return put(n, body);
       },
@@ -291,7 +291,7 @@ test("after MAX_RESTARTS restarts the run fails", async () => {
   const server = fakeServer([1], {
     put: async () => {
       server.jobs.clear();
-      throw refused(409, "This PDF's recognition stopped.");
+      throw refused(409, "This PDF's OCR stopped.");
     },
   });
   assert.deepEqual(await go(server, fakeEngine(), fakeEnv()), { state: "failed", error: STOPPED_ANSWERING });
@@ -309,7 +309,7 @@ test("a job a person stopped ends the run as stopped; one its idle timer stopped
           first = false;
           env.advance(wait);
           Object.assign(server.jobs.get("job1"), { state: "cancelled", progress: { phase: "recognizing", ...(idle ? { idle } : {}) } });
-          throw refused(409, "This PDF's recognition stopped.");
+          throw refused(409, "This PDF's OCR stopped.");
         }
         return put(n, body);
       },
@@ -338,7 +338,7 @@ test("a Stop the job has not reached yet ends the run as stopped, whether a page
   // report): the PUT's 409 meets a job still running.
   const stopping = (server) => Object.assign(server.jobs.get("job1"), { stopping: true, progress: { phase: "recognizing" } });
   const atPage = fakeServer([1, 2], {
-    put: async () => { stopping(atPage); throw refused(409, "This PDF's recognition stopped."); },
+    put: async () => { stopping(atPage); throw refused(409, "This PDF's OCR stopped."); },
   });
   assert.deepEqual(await go(atPage, fakeEngine(), fakeEnv()), { state: "stopped" });
   assert.equal(atPage.named("start").length, 1);
@@ -350,7 +350,7 @@ test("a Stop the job has not reached yet ends the run as stopped, whether a page
   ]) {
     const atDone = fakeServer([1, 3], {
       put: async () => ({ outcome: "staged", todo: [1, 3], done: 0, total: 2 }),
-      done: async () => { stop(atDone); throw refused(409, "This PDF's recognition stopped."); },
+      done: async () => { stop(atDone); throw refused(409, "This PDF's OCR stopped."); },
     });
     assert.deepEqual(await go(atDone, fakeEngine({ numPages: 2 }), fakeEnv()), end);
     assert.equal(atDone.named("start").length, 1);
@@ -359,16 +359,16 @@ test("a Stop the job has not reached yet ends the run as stopped, whether a page
 
 test("a 409 while the job still recognizes is the server's refusal, and ends the run with it", async () => {
   const server = fakeServer([1, 2], {
-    put: async () => { throw refused(409, "This PDF's text is being recognized in another window now."); },
+    put: async () => { throw refused(409, "OCR is running on this PDF in another window now."); },
   });
   assert.deepEqual(await go(server, fakeEngine(), fakeEnv()),
-    { state: "failed", error: "This PDF's text is being recognized in another window now." });
+    { state: "failed", error: "OCR is running on this PDF in another window now." });
   assert.equal(server.named("start").length, 1);
   // one applying already took the page's place: the run is done
   const late = fakeServer([1], {
     put: async () => {
       late.jobs.get("job1").progress = { phase: "updating" };
-      throw refused(409, "This PDF's recognition stopped.");
+      throw refused(409, "This PDF's OCR stopped.");
     },
   });
   assert.deepEqual(await go(late, fakeEngine(), fakeEnv()), { state: "done" });
@@ -468,9 +468,9 @@ test("without the server's models or the browser's SIMD the run fails before any
   const server = fakeServer([1]);
   const noModels = runWindow({ docId: "d0c", pageId: "pg1", capability: { where: "window" }, client: "c1" },
     { api: server.api, engine: fakeEngine().engine, env: fakeEnv() });
-  assert.deepEqual(await noModels, { state: "failed", error: "This server sends no recognition models." });
+  assert.deepEqual(await noModels, { state: "failed", error: "This server sends no OCR models." });
   assert.deepEqual(await go(server, fakeEngine({ supported: false }), fakeEnv()),
-    { state: "failed", error: "This browser cannot recognize text: it lacks WebAssembly SIMD." });
+    { state: "failed", error: "This browser cannot run OCR: it lacks WebAssembly SIMD." });
   assert.equal(server.calls.length, 0);
 });
 
@@ -484,7 +484,7 @@ test("an engine that never gets ready ends the run, and is ended", async () => {
   };
   // its job waits for pages: the caller stops it (`local`)
   assert.deepEqual(await go(fakeServer([1]), engine, env),
-    { state: "failed", error: "The text recognition engine did not start in this window.", local: true });
+    { state: "failed", error: "The OCR engine did not start in this window.", local: true });
   assert.equal(ended, 1);
 });
 
@@ -497,13 +497,13 @@ test("a run that fails on this window's side says its job waits for pages; the s
   assert.deepEqual(await go(refusedPage, fakeEngine(), fakeEnv()), { state: "failed", error: "Internal Server Error", local: true });
   // the server's own word: its refusal while the job reads, a job that
   // failed, no answer, or a start refused before any job
-  const otherWindow = fakeServer([1], { put: async () => { throw refused(409, "This PDF's text is being recognized in another window now."); } });
+  const otherWindow = fakeServer([1], { put: async () => { throw refused(409, "OCR is running on this PDF in another window now."); } });
   assert.equal((await go(otherWindow, fakeEngine(), fakeEnv())).local, undefined, "the job is the other window's now");
   const failedJob = fakeServer([1], { job: async (id) => ({ id, state: "failed", error: "This PDF is too long to recognize." }) });
   assert.equal((await go(failedJob, fakeEngine(), fakeEnv())).local, undefined);
   const away = fakeServer([1], { put: async () => { throw refused(502); } });
   assert.equal((await go(away, fakeEngine(), fakeEnv())).local, undefined);
-  const notStarted = fakeServer([1], { start: async () => { throw refused(403, "Recognizing text needs an account."); } });
+  const notStarted = fakeServer([1], { start: async () => { throw refused(403, "OCR needs an account."); } });
   assert.equal((await go(notStarted, fakeEngine(), fakeEnv())).local, undefined);
 });
 

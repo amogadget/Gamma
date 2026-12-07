@@ -91,5 +91,6 @@ Tone: lead with what the reader does, state privacy as fact, no adjectives
 for their own sake. Testimonials, press and community counts were left out:
 there is nothing honest to show there yet, and the survey found them optional.
 The GitHub star count is fetched live. At first it showed only once it was
-large enough to say something; since November 2026 the hero's Star on GitHub
-button shows it whenever the API answers.
+large enough to say something; since November 2026 the hero's GitHub button
+(Star on GitHub until December 2026, when the count took GitHub's own star
+counter) shows it whenever the API answers.

@@ -477,7 +477,7 @@ export async function inkScenarios({ server, browser, alice, makePdf, step, unti
     await menu.getByRole("menuitem", { name: "Handwriting settings…", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Settings", exact: true });
     await dialog.waitFor();
-    await until(() => page.locator(".settingsPane [data-setting='Pens & eraser']").first().isVisible(), { what: "the Handwriting section in view" });
+    await until(() => page.locator(".settingsPane [data-setting='Your pens']").first().isVisible(), { what: "the Handwriting section in view" });
     await page.getByRole("button", { name: "Close settings", exact: true }).click();
     await dialog.waitFor({ state: "hidden" });
     assertNoProblems(page);
@@ -1247,35 +1247,94 @@ export async function inkScenarios({ server, browser, alice, makePdf, step, unti
     return Math.max(...ys) - Math.min(...ys);
   };
 
-  await step("ink: Settings → Handwriting has the account's pen and eraser rows and this device's, and Undo with fingers is set to Double tap", async () => {
+  await step("ink: Settings → Handwriting edits the strip's pens as the strip does, with Reset, then the gestures and this device's rows; a finger's rows only on a touch screen", async () => {
     const dialog = await openHandwritingSettings();
     const row = settingRow;
-    for (const name of ["Pens & eraser", "Eraser returns to the last tool", "Erases", "Draw and hold", "Scribble to erase",
-      "This device", "Draws with", "Stylus draws on PDFs right away", "Pressure-sensitive strokes", "Undo with fingers", "Hover preview"]) {
+    for (const name of ["Your pens", "Pens and highlighters", "Gestures", "Draw and hold", "Scribble to erase",
+      "This device", "Stylus draws on PDFs right away", "Pressure-sensitive strokes", "Hover preview"]) {
       assert(await row(name).count(), `the row "${name}" is in Handwriting`);
     }
-    // Reset presets is the section's action, on its rule, as every reset in Settings is
-    assertEq(await page.locator('.settingsPane .setSection[data-setting="Pens & eraser"]').getByRole("button", { name: "Reset presets", exact: true }).count(),
-      1, "Reset presets on the Pens & eraser rule");
+    // the eraser's choices are the strip's eraser options alone, and a mouse's browser has no finger rows
+    for (const name of ["Eraser returns to the last tool", "Erases", "Back to last tool", "Draws with", "Undo with fingers"]) {
+      assertEq(await row(name).count(), 0, `no row "${name}"`);
+    }
+    // Your pens: the account's presets as the strip draws them, the shown ones in order with their keys, the hidden ones faded
+    // (what this browser draws with: the stored list, the defaults until one is)
+    const stored = () => page.evaluate(() => JSON.parse(localStorage.getItem("gamma-ink-tools") || "null"));
+    const tools = await stored() || DEFAULT_TOOLS;
+    const editor = page.locator(".settingsPane .penEditor");
+    const presets = editor.locator(".pdfInkRow .inkToolBtn");
+    assertEq(await presets.count(), tools.length, "a button per preset");
+    assertEq(await editor.locator(".pdfInkRow .inkToolBtn.off").count(), tools.filter((p) => p.hidden).length, "the hidden ones faded");
+    assertEq(await editor.locator(".pdfInkRow .inkToolInk").count(), tools.length, "each with its colour's line");
+    const first = await presets.first().getAttribute("aria-label");
+    assert(/ pt · key 1$/.test(first), `the first is named as the strip names it, with its key: ${first}`);
+    // A press picks one; its options are the strip's rows, and a change is the account's list's
+    assertEq(await presets.first().getAttribute("aria-pressed"), "true", "the first picked to start");
+    await presets.nth(1).click();
+    assertEq(await presets.nth(1).getAttribute("aria-pressed"), "true", "a press picks a preset");
+    const options = editor.locator(".inkPresetOptions");
+    const widths = options.getByRole("button", { name: /^Width \d+ pt$/ });
+    const size = Number((await widths.last().getAttribute("aria-label")).match(/\d+/)[0]);
+    const picked = tools[1];
+    await widths.last().click();
+    await until(async () => (await stored())?.[1]?.size === size, { what: "the width saved to the account's pens" });
+    // the arrow keys move a shown one along the strip, as a drag does
+    await presets.nth(1).focus();
+    await page.keyboard.press("ArrowLeft");
+    await until(async () => (await stored())[0].id === picked.id, { what: "the preset moved first" });
+    // Hide takes it off the strip, kept here faded and picked; Show puts it back
+    await options.getByRole("button", { name: "Hide", exact: true }).click();
+    await until(async () => (await stored()).find((p) => p.id === picked.id)?.hidden === true, { what: "the preset hidden" });
+    assertEq(await editor.locator(".pdfInkRow .inkToolBtn.off.modeActive").count(), 1, "hidden, still picked, faded");
+    await options.getByRole("button", { name: "Show", exact: true }).click();
+    await until(async () => !(await stored()).find((p) => p.id === picked.id)?.hidden, { what: "the preset shown again" });
+    // put back as it was: the list ends as it started
+    await editor.locator(`.pdfInkRow .inkToolBtn[data-order-id="${picked.id}"]`).focus();
+    await page.keyboard.press("ArrowRight");
+    await options.getByRole("button", { name: `Width ${picked.size} pt`, exact: true }).click();
+    const shape = (list) => JSON.stringify(list.map((p) => [p.id, p.kind, p.color, p.size, !!p.hidden]));
+    await until(async () => shape(await stored()) === shape(tools), { what: "the pens as they started" });
+    // Reset is the section's action, on its rule, as every reset in Settings is
+    assertEq(await page.locator('.settingsPane .setSection[data-setting="Your pens"]').getByRole("button", { name: "Reset pens", exact: true }).count(),
+      1, "Reset pens on the Your pens rule");
     // the Apple Pencil's gestures and haptics are the iPad app's alone (ipad.mjs shows them under its host)
     assertEq(await row("Apple Pencil").count(), 0, "no Apple Pencil section in a browser");
     assertEq(await row("Hover preview").locator("input[type=checkbox]").isChecked(), true, "the hover preview is on by default");
     const scope = (title) => page.locator(`.settingsPane .setSection[data-setting="${title}"] .setScope`).getAttribute("data-scope");
-    assertEq(await scope("Pens & eraser"), "account", "Pens & eraser follows the account");
+    assertEq(await scope("Your pens"), "account", "the pens follow the account");
+    assertEq(await scope("Gestures"), "account", "the gestures follow the account");
     assertEq(await scope("This device"), "browser", "This device stays with the browser");
     assertEq(await row("Draw and hold").locator("input[type=checkbox]").isChecked(), true, "draw and hold is on by default");
     assertEq(await row("Scribble to erase").locator("input[type=checkbox]").isChecked(), false, "scribble to erase is off by default");
-    assertEq(await row("Erases").getByRole("button", { name: "All", exact: true }).getAttribute("aria-pressed"), "true", "erases everything by default");
-    // a mouse's browser: finger undo is off until asked for
-    assertEq(await row("Undo with fingers").getByRole("button", { name: "Off", exact: true }).getAttribute("aria-pressed"), "true");
-    await row("Undo with fingers").getByRole("button", { name: "Double tap", exact: true }).click();
-    assertEq(await row("Undo with fingers").getByRole("button", { name: "Double tap", exact: true }).getAttribute("aria-pressed"), "true");
-    assertEq(await page.evaluate(() => localStorage.getItem("gamma-ink-finger-undo")), "double", "a browser preference");
-    // the search knows every row by its section
-    await page.getByRole("searchbox", { name: "Search settings" }).fill("fingers undo");
-    await page.locator(".settingsSearchResult").filter({ has: page.getByText("Undo with fingers", { exact: true }) }).first().waitFor();
+    // the search leads the eraser's choices to the pens, and finds no finger row here
+    const search = page.getByRole("searchbox", { name: "Search settings" });
+    await search.fill("back to last tool");
+    await page.locator(".settingsSearchResult").filter({ has: page.getByText("Back to last tool", { exact: true }) }).first().waitFor();
+    await search.fill("fingers undo");
+    await sleep(150);
+    assertEq(await page.locator(".settingsSearchResult").filter({ has: page.getByText("Undo with fingers", { exact: true }) }).count(), 0,
+      "no finger row to find without a touch screen");
     await closeSettings(dialog);
     assertNoProblems(page);
+
+    // a touch screen's browser: Draws with and Undo with fingers, and finger undo set to Tap is this browser's
+    const touchCtx = await account.context(browser, { hasTouch: true });
+    try {
+      const tablet = await openPage(touchCtx, `${server.base}/?page=${pageId}&ws=${account.ws}`);
+      await tablet.locator('[data-guide="header.account"]').click();
+      await tablet.getByRole("menuitem", { name: "Settings…", exact: true }).click();
+      await tablet.getByRole("navigation", { name: "Settings categories" }).getByRole("button", { name: "Handwriting", exact: true }).click();
+      const there = (name) => tablet.locator(`.settingsPane [data-setting="${name}"]`).first();
+      await there("Undo with fingers").waitFor();
+      assertEq(await there("Draws with").getByRole("group", { name: "Draws with", exact: true }).getByRole("button").count(), 2, "Draws with: two tiles");
+      await there("Undo with fingers").getByRole("button", { name: "Tap", exact: true }).click();
+      assertEq(await there("Undo with fingers").getByRole("button", { name: "Tap", exact: true }).getAttribute("aria-pressed"), "true");
+      assertEq(await tablet.evaluate(() => localStorage.getItem("gamma-ink-finger-undo")), "tap", "a browser preference");
+      await tablet.getByRole("searchbox", { name: "Search settings" }).fill("fingers undo");
+      await tablet.locator(".settingsSearchResult").filter({ has: tablet.getByText("Undo with fingers", { exact: true }) }).first().waitFor();
+      assertNoProblems(tablet);
+    } finally { await touchCtx.close(); }
   });
 
   await step("ink: a pen held still at the end of a stroke snaps it to a straight line (pen: false, shape line) with Undo on the pill", async () => {
@@ -1474,6 +1533,13 @@ export async function inkScenarios({ server, browser, alice, makePdf, step, unti
   });
 
   await step("ink: a two-finger double tap undoes the last stroke and says so once, with Turn off", async () => {
+    // A mouse's browser has no finger row in Settings and starts with finger
+    // undo off: this browser's preference, set as a touch screen's row sets it.
+    await page.evaluate(() => localStorage.setItem("gamma-ink-finger-undo", "double"));
+    await page.reload();
+    await waitForPdf(page, 1);
+    await openStrip();
+    await page.keyboard.press("1");
     box = await page.locator('[data-page="1"]').boundingBox();
     await drawLine(page, [box.x + 100, box.y + 620], [box.x + 240, box.y + 640]);
     const before = await pathCount();
@@ -1979,7 +2045,8 @@ export async function inkScenarios({ server, browser, alice, makePdf, step, unti
     const dialog = p.getByRole("dialog", { name: "Settings", exact: true });
     await dialog.waitFor();
     await p.getByRole("navigation", { name: "Settings categories" }).getByRole("button", { name: "Help & diagnostics", exact: true }).click();
-    await p.locator(".sysLogBox").waitFor();
+    // the log's section, there with no line yet too (an empty log is one line, no box)
+    await p.locator(".settingsPane .setSection[data-setting=\"This browser's log\"]").waitFor();
     const n = await p.locator(".sysLogMsg").evaluateAll((els, text) => els.filter((el) => el.textContent === text).length, ask);
     await p.getByRole("button", { name: "Close settings", exact: true }).click();
     await dialog.waitFor({ state: "hidden" });

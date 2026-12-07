@@ -13,6 +13,8 @@ import { generateNKeysBetween } from "fractional-indexing";
 import { assertMenuRoles, fakeAiModels, wanted } from "../harness.mjs";
 import { selectPdfText, waitForPdf } from "./pdf.mjs";
 import { PNG_1PX } from "./notes.mjs";
+import { chatProbes } from "./chatNavigation.mjs";
+import { TOPBAR } from "../../../src/app/topbarItems.js";
 
 // The tablet held in landscape (the docks) and upright (the compact shell).
 const TABLET = { hasTouch: true, isMobile: true, deviceScaleFactor: 2, viewport: { width: 1194, height: 834 } };
@@ -263,20 +265,24 @@ export async function touchScenarios({ server, browser, alice, makePdf, step, un
       await page.locator(".sidebar .blockRowWrap", { hasText: "Fold note 29" }).waitFor({ state: "attached" });
       const reads = [];
       page.on("request", (r) => { if (r.url().includes("/api/chats/")) reads.push(r.url()); });
-      const place = () => page.evaluate(() => {
-        const msgs = document.querySelector(".chatMessages");
-        return { chat: Math.round(msgs.scrollTop), notes: Math.round(document.querySelector(".sidebar .blockList").scrollTop),
-          draft: document.querySelector(".chatInputArea").value };
-      });
+      // The chat's place is the row at the top of its view and how far into
+      // it the view starts: a row drawn above as the window grows (Notes
+      // folded) moves scrollTop, not what is shown (ChatTranscript).
+      await chatProbes(page);
+      const place = () => page.evaluate(() => ({ chat: window.chatPlace(),
+        notes: Math.round(document.querySelector(".sidebar .blockList").scrollTop), draft: document.querySelector(".chatInputArea").value }));
+      const samePlace = (a, b, what) => assert(a.idx === b.idx && a.drawn && Math.abs(a.offset - b.offset) <= 1,
+        `${what}: ${JSON.stringify(b)} → ${JSON.stringify(a)}`);
       await page.evaluate(() => {
         const msgs = document.querySelector(".chatMessages");
         msgs.scrollTop = Math.round((msgs.scrollHeight - msgs.clientHeight) / 2);
         document.querySelector(".sidebar .blockList").scrollTop = 300;
       });
       await page.getByRole("combobox", { name: "Message AI" }).fill("half a thought");
-      await sleep(300);
+      await until(() => page.evaluate(() => window.chatSettled()), { what: "the rows near the chat's view drawn" });
       const before = await place();
-      assert(before.chat > 100 && before.notes > 100, `scrolled into both windows: ${JSON.stringify(before)}`);
+      const chatTop = await page.evaluate(() => document.querySelector(".chatMessages").scrollTop);
+      assert(chatTop > 100 && before.notes > 100 && before.chat.drawn, `scrolled into both windows: ${chatTop}, ${JSON.stringify(before)}`);
       await chatGrip(page).dblclick();
       await until(() => chatFolded(page), { what: "Chat folded" });
       assert(!(await page.locator(".chatBubbleRow").first().isVisible()), "folded, the conversation is out of sight");
@@ -286,19 +292,21 @@ export async function touchScenarios({ server, browser, alice, makePdf, step, un
         document.querySelector('.collapsedBar [data-guide="chat.grip"]').closest(".dockWindowHeader").click();
         requestAnimationFrame(() => {
           const msgs = document.querySelector(".chatMessages");
-          resolve({ bubbles: msgs.querySelectorAll(".chatBubbleRow").length, height: Math.round(msgs.clientHeight), chat: Math.round(msgs.scrollTop) });
+          resolve({ bubbles: msgs.querySelectorAll(".chatBubbleRow").length, height: Math.round(msgs.clientHeight), chat: window.chatPlace() });
         });
       }));
       assertEq(opened.bubbles, 24, "the first frame open shows the whole conversation");
       assert(opened.height > 100, `and its transcript has its room: ${opened.height}px`);
-      assertEq(opened.chat, before.chat, "at the place it was read");
+      samePlace(opened.chat, before.chat, "at the place it was read, drawn");
       await sleep(900); // past the opening click's echo
       await page.locator('[data-guide="notes.grip"]').dblclick();
       await page.locator('.dockWindow.collapsed [data-guide="notes.grip"]').waitFor();
       await sleep(900);
       await page.locator('[data-guide="notes.grip"]').click();
       await page.locator('.dockWindow:not(.collapsed) [data-guide="notes.grip"]').waitFor();
-      assertEq(JSON.stringify(await place()), JSON.stringify(before), "both windows keep their place, and the draft stays");
+      const after = await place();
+      samePlace(after.chat, before.chat, "the chat keeps its place");
+      assertEq(JSON.stringify({ ...after, chat: null }), JSON.stringify({ ...before, chat: null }), "the notes keep theirs, and the draft stays");
       assertEq(reads.length, 0, `nothing is read again: ${reads.join(", ")}`);
       assertNoProblems(page);
     } finally { await ctx.close(); }
@@ -1140,6 +1148,47 @@ export async function touchScenarios({ server, browser, alice, makePdf, step, un
     return JSON.stringify(sizes.finger);
   });
 
+  // Settings › Toolbars' tiles (settings/TileEditor.jsx): a held finger
+  // drags one, a swipe over them scrolls the pane.
+  if (browser.browserType().name() === "chromium") await step("touch: a held finger drags a Toolbars tile into the account menu's zone, and a swipe over the tiles scrolls the pane", async () => {
+    const ctx = await alice.context(browser, UPRIGHT);
+    const topbar = () => alice.api("/api/prefs/profile").then((r) => r.value?.topbar);
+    try {
+      const page = await openPage(ctx, `${server.base}/?settings=toolbars`);
+      const cdp = await ctx.newCDPSession(page);
+      const card = page.locator('.settingsPane .setSection[data-setting="Top bar"] + .tileCard');
+      const tile = card.locator('.tile[data-order-id="search"]');
+      await tile.waitFor();
+      const tray = card.locator('.tileZone[data-zone="menu"]');
+      await tray.scrollIntoViewIfNeeded();
+      const from = await centre(tile), to = await centre(tray);
+      // a swipe up from a tile, no hold: the pane scrolls, nothing moves
+      const pane = page.locator(".settingsPane");
+      const before = await pane.evaluate((el) => el.scrollTop);
+      await drag(cdp, from, { x: from.x, y: from.y - 240 }, { n: 8 });
+      await until(async () => (await pane.evaluate((el) => el.scrollTop)) > before + 40, { what: "the pane scrolled under the swipe" });
+      assertEq((await topbar())?.modes?.search ?? "always", "always", "the swipe moved no tile");
+      await pane.evaluate((el, y) => { el.scrollTop = y; }, before);
+      await sleep(200);
+      // held, then dragged into the tray: hidden
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [from] });
+      await sleep(650); // the gesture IS the wait: a finger held still
+      for (let i = 1; i <= 12; i++) {
+        await cdp.send("Input.dispatchTouchEvent", { type: "touchMove",
+          touchPoints: [{ x: from.x + (to.x - from.x) * i / 12, y: from.y + (to.y - from.y) * i / 12 }] });
+        await sleep(16);
+      }
+      await card.locator('.tileZone[data-zone="menu"].dropping').waitFor();
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      await until(async () => (await topbar())?.modes?.search === "hidden", { what: "Search hidden by the held drag" });
+      assertEq(await page.getByRole("menu", { name: /^Actions for / }).count(), 0, "the hold opened no menu");
+      assertNoProblems(page);
+    } finally {
+      await ctx.close();
+      await alice.api("/api/prefs/profile", { method: "PATCH", body: { set: { topbar: TOPBAR.DEFAULT } } });
+    }
+  });
+
   // --- 13. a menu as assistive technology reads it ------------------------------------
 
   // WAI-ARIA's menu (ui-design.md, "Menus and submenus"): the surface is the
@@ -1154,7 +1203,7 @@ export async function touchScenarios({ server, browser, alice, makePdf, step, un
     .filter((m) => !m.parentElement.closest('[role="menu"]')).length);
   const hasItem = (items, text, what) => assert(items.some((i) => i.text === text), `${what} has ${text}: ${items.map((i) => i.text).join(" | ")}`);
 
-  await step("touch: every menu is one role=menu around its items, named by what opens it: a page's ⋯ and its flyout, the sort, the account menu and Tours, View, a note's handle", async () => {
+  await step("touch: every menu is one role=menu around its items, named by what opens it: a page's ⋯ and its flyout, the sort, the account menu and its Help row, View, a note's handle", async () => {
     const ctx = await alice.context(browser);
     try {
       const page = await openPage(ctx, libUrl);
@@ -1195,7 +1244,7 @@ export async function touchScenarios({ server, browser, alice, makePdf, step, un
       assertEq(await sort.getAttribute("aria-expanded"), "false", "and collapsed once it closes");
 
       // The account menu, named by its button: the open workspace the one
-      // checked radio; its Tours flyout.
+      // checked radio; its Help row, a plain item that opens Help.
       const account = page.locator('[data-guide="header.account"]');
       await account.click();
       const accountMenu = named(page, "Account & settings");
@@ -1206,11 +1255,14 @@ export async function touchScenarios({ server, browser, alice, makePdf, step, un
       const workspaces = accountItems.filter((i) => i.role === "menuitemradio");
       assert(workspaces.length && workspaces.filter((w) => w.checked === "true").length === 1,
         `the open workspace is the one checked radio: ${JSON.stringify(workspaces)}`);
-      await page.locator('[data-guide="account.tour"]').click();
-      await named(page, "Tours").waitFor();
-      await assertMenuRoles(named(page, "Tours"), "the Tours flyout", 1);
-      await page.keyboard.press("Escape");
+      const helpRow = accountMenu.getByRole("menuitem", { name: /^Help\b/ });
+      assertEq(await helpRow.getAttribute("aria-haspopup"), null, "Help is no flyout");
+      await helpRow.click();
       await accountMenu.waitFor({ state: "detached" });
+      const help = page.getByRole("dialog", { name: "Help", exact: true });
+      await help.waitFor();
+      await page.keyboard.press("Escape");
+      await help.waitFor({ state: "detached" });
       assertNoProblems(page);
 
       // On a page: View, named by its button, a window a checkbox row; a

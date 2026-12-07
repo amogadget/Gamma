@@ -1,0 +1,49 @@
+/* LogBox (settings/LogBox.jsx): a log's lines in a ScrollBox of a fixed
+   height once it holds any (a log should not jump as lines come and go),
+   the level filter and the text filter in its head, the count and what
+   the log holds in its foot. The lines are selectable for a bug report; a
+   server's traceback keeps its lines (pre-wrap). A line is a data line
+   (--layout-row-data) from S1, a traceback's further lines a caption's
+   height each: its time in the hint voice, its message a step above
+   (secondary), a line with a level badge a step brighter still. Every
+   line keeps the badge's slot, one width whether it holds a badge or
+   not, so the messages start in one column. */
+.sysLogBox > .scrollBoxBody {
+  padding: var(--space-1) calc(var(--layout-inset) - 1px);
+  font-size: var(--fs-xs);
+  user-select: text;
+  -webkit-user-select: text;
+  cursor: text;
+}
+.sysLogRow { display: flex; gap: var(--layout-gutter); padding-block: calc((var(--layout-row-data) - var(--lh-caption)) / 2); line-height: var(--lh-caption); }
+.sysLogTime { flex: none; color: var(--text-hint); font-variant-numeric: tabular-nums; }
+.sysLogMsg { min-width: 0; color: var(--text-secondary); word-break: break-word; white-space: pre-wrap; }
+.sysLogRow.toned .sysLogMsg { color: var(--text-primary); }
+.sysLogLevel {
+  flex: none;
+  align-self: flex-start;
+  box-sizing: border-box;
+  width: 4em;
+  text-align: center;
+  padding: 1px 0;
+  border-radius: var(--radius-xs);
+  font-size: var(--fs-2xs);
+  line-height: calc(var(--lh-caption) - 2px); /* with its padding, the line's own height */
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+.sysLogLevel.warn { color: var(--warn-text); background: var(--warn-bg); }
+.sysLogLevel.error { color: var(--danger); background: color-mix(in srgb, var(--danger) 14%, transparent); }
+/* A filter that leaves no line: what it says and Show all, in the middle
+   of the box (its fixed height less the body's padding). */
+.sysLogEmpty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-4);
+  min-height: calc(var(--scroll-h) - 2 * var(--space-1));
+  color: var(--text-secondary);
+  text-align: center;
+  cursor: default;
+}

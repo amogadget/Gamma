@@ -78,7 +78,7 @@ default.
 ## What only a device can settle
 
 Run on desktop engines, Chromium 153, Firefox 155 and WebKit 26.6 (WebKit on both
-caret calls, since iPadOS before 26.2 has only the older): `penSelect.js` and the
+caret calls, since iPadOS before 26.2 has only the older): `penSelect.js` (now `textDrag.js`) and the
 hit-test rule over a layer shaped as pdf.js builds it, scaled absolute spans with a
 link box, a highlight and an ink path above them. Selections ran under the overlays
 and across lines, a gap kept the focus, and a tap selected nothing. That covers the
@@ -169,7 +169,7 @@ came back narrower than proposed. Effort is the checker's.
 **Medium**
 
 - **Auto-scroll at the viewer's edge.** A selection stops at what shows, and the pan
-  is off. A frame loop in `beginPenSelect`, stopped before the anchor's page can
+  is off. A frame loop in `beginTextDrag`, stopped before the anchor's page can
   drop its text layer. Do not gate selection on the press landing on text: a press
   in a gap is meant to select, as a mouse's does.
 - **A palette at the tip,** for `showContextualPalette` only, placed from the hover

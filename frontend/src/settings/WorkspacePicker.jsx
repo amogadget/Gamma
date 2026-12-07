@@ -25,7 +25,9 @@ const VIEWER_LEVELS = LEVELS.filter(([level]) => level !== "edit");
 // `roles`, each ticked one (or "All workspaces") also says the connection's
 // level there, View, Comment or Edit, as {commentAll, comments, editAll,
 // edits}; a workspace the account only views offers View and Comment.
-export function WorkspacePicker({ workspaces, value, onChange, disabled, label, roles = false }) {
+// `allLabel` words the first box for another list (a backup task's: "All
+// I own, and those made later").
+export function WorkspacePicker({ workspaces, value, onChange, disabled, label, roles = false, allLabel = "" }) {
   const edits = value.edits || [];
   const comments = value.comments || [];
   const pick = (id, on) => {
@@ -42,7 +44,7 @@ export function WorkspacePicker({ workspaces, value, onChange, disabled, label, 
       <label>
         <input type="checkbox" checked={value.all} disabled={disabled}
           onChange={(event) => onChange({ ...value, all: event.target.checked })} />
-        <span className="attachName">{t("All workspaces, and those added later")}</span>
+        <span className="attachName">{allLabel || t("All workspaces, and those added later")}</span>
       </label>
       {roles && value.all ? <Segmented value={value.editAll ? "edit" : value.commentAll ? "comment" : "view"}
         options={LEVELS} disabled={disabled}

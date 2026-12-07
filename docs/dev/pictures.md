@@ -314,8 +314,19 @@ paste"), and a selection's pictures ride on it with its strokes.
 - A picture under a sheet shows no `p.N` in the notes. A picture whose file
   is not named says "Picture missing" in its card and is drawn nowhere.
 - **Copy as markdown** on a picture's row copies its `![caption](url)` line.
-- **Read-only** (a view share, the Viewer role), a click on a picture shows
-  its note. In a share the file is read through the share token.
+- **Read-only** (a view share, the Viewer role, a page set to Reading), a
+  click on a picture shows its note. In a share the file is read through
+  the share token. A picture whose upload lands after the page was set to
+  Reading is not placed, and the status says "This page can't be changed
+  now, so nothing was added." (`usePictures.place`).
+- **As a suggestion** ([ai.md](ai.md#reviewing-changes)). In Reviewing, a
+  picture placed, moved, resized, turned, flipped, cropped or restyled is
+  a suggestion of its author, many saves of one picture one suggestion. It
+  is framed by its turned frame (`noteReview.placedBox`, over
+  `normalizePicture` and `turnedBox`), with a dashed ghost where its
+  first step found it. A deleted picture is a dashed red frame at its old
+  turned frame. Reject writes the frame back by the merge's parts
+  (`ops.placed_again`).
 - **An edit share's visitor** adds pictures too. The surface takes a drop
   itself, and the fresh upload reads back through the share at once
   ([Server and interchange](#server-and-interchange), "Share reads").
@@ -505,9 +516,11 @@ does ([text_boxes.md](text_boxes.md#model)).
   on the client, `text_box` and `picture`. `ops.py` merges a `set` by it, and
   `PUT /blocks/{id}` with `base_properties`. The mirror's diff names the
   base (`sync_tree._set_op`), and its resend of a lost push
-  (`sync_engine._placed_again`; [mirror.md](mirror.md)) judges a picture
+  (`ops.placed_again`; [mirror.md](mirror.md)) judges a picture
   by the parts the merge merges (`picture.resend_picture`): each key but
-  `x` and `y` on its own, then the centre as one. So a lost resize sent
+  `x` and `y` on its own, then the centre as one. A Reject of a person's
+  suggested move, resize, crop or turn writes its frame back the same way
+  (`ai_revert._plan_props`, [ai.md](ai.md#reviewing-changes)). So a lost resize sent
   again after someone moved the picture stays about the moved centre. The
   browser names the base in `diffTrees`, meets a remote change with its own still on the
   way (`collabSession.js` `ahead`, `storedPlaced`; [collab.md](collab.md)

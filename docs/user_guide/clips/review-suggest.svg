@@ -1,0 +1,279 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 200" width="640" height="400" role="img">
+<!-- Generated from frontend/src/help/clips/review-suggest.svg by npm run help-clips. Edit the source. -->
+<title>In Reviewing, an edit shows as a suggestion, struck out and tinted, to accept or reject</title>
+<style><![CDATA[
+svg { --accent: #92620e; --accent-bg: #f4e8cf; --accent-fill: #80530a; --accent-text: #7c561a; --bg-block: #e8e5dc; --bg-card: #efeee9; --bg-page: #e6e5e0; --border: #c7c2b6; --border-hover: #a5a197; --border-subtle: #d3cec2; --danger: #b53d35; --font-mono: ui-monospace, "SF Mono", SFMono-Regular, "Cascadia Mono", Menlo, Consolas, "Liberation Mono", monospace; --font-sans: "Inter Variable", Inter, -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", system-ui, Roboto, "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif; --ok: #287956; --presence-1: #e0534f; --presence-2: #2f8f9d; --presence-3: #7a5cc7; --text-muted: #6b6a65; --text-primary: #292822; --text-secondary: #44423c; --warn: #d9822b; --wash-blue: rgba(155, 205, 255, 0.65); --wash-green: rgba(170, 235, 170, 0.65); --wash-purple: rgba(230, 180, 255, 0.65); --wash-yellow: rgba(255, 226, 143, 0.65); --m-mix-0: #dbdad5; --m-mix-1: rgba(146, 98, 14, 0.22); --m-mix-2: #e3dac9; --m-mix-3: rgba(128, 83, 10, 0.25); --m-len: 10.6; animation: m-loop 10.6s linear 2.96; }
+@media (prefers-color-scheme: dark) { svg { --accent: #e8b451; --accent-bg: #493b23; --accent-fill: #dba13b; --accent-text: #e8b451; --bg-block: #32312e; --bg-card: #272725; --bg-page: #1b1b19; --border: #45443f; --border-hover: #787264; --border-subtle: #3a3934; --danger: #f08b80; --font-mono: ui-monospace, "SF Mono", SFMono-Regular, "Cascadia Mono", Menlo, Consolas, "Liberation Mono", monospace; --font-sans: "Inter Variable", Inter, -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", system-ui, Roboto, "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif; --ok: #6fc89f; --presence-1: #e87069; --presence-2: #559fab; --presence-3: #8c75d1; --text-muted: #a9a69e; --text-primary: #f0ede6; --text-secondary: #ded9cd; --warn: #d9822b; --wash-blue: rgba(53, 154, 255, 0.3); --wash-green: rgba(58, 245, 58, 0.3); --wash-purple: rgba(190, 61, 255, 0.3); --wash-yellow: rgba(255, 200, 41, 0.3); --m-mix-0: #3b3b38; --m-mix-1: rgba(232, 180, 81, 0.22); --m-mix-2: #4d4534; --m-mix-3: rgba(219, 161, 59, 0.25); } }
+@media (prefers-reduced-motion: reduce) { svg { animation: none; } }
+.m-box { fill: var(--bg-page); stroke: var(--border-subtle); stroke-width: 1; }
+.m-fade { opacity: var(--m-o); }
+@property --m-t {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 1;
+}
+@property --m-o {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 1;
+}
+@keyframes m-loop {
+  0% { --m-t: 0; --m-o: 0; }
+  3% { --m-o: 1; }
+  97% { --m-o: 1; }
+  100% { --m-t: 1; --m-o: 0; }
+}
+.m-card { fill: var(--bg-card); stroke: var(--border); stroke-width: 1; }
+.m-well { fill: var(--m-mix-0); stroke: var(--border-subtle); stroke-width: 1; }
+.m-line { fill: var(--text-muted); }
+.m-line-dim { fill: var(--text-muted); fill-opacity: 0.7; }
+.m-rule { fill: none; stroke: var(--border); stroke-width: 1; }
+.m-chip { fill: var(--bg-block); stroke: var(--border); stroke-width: 1; }
+.m-chip-on { fill: var(--accent-bg); stroke: var(--accent); stroke-width: 1.2; }
+.m-glyph,
+.m-glyph-on,
+.m-link,
+.m-ink,
+.m-text,
+.m-ok,
+.m-warn,
+.m-err { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.m-glyph { stroke: var(--text-muted); stroke-width: 1.4; }
+.m-glyph-on { stroke: var(--accent); stroke-width: 1.4; }
+.m-link { stroke: var(--accent); stroke-width: 1.6; }
+.m-ink { stroke: var(--text-secondary); stroke-width: 1.6; }
+.m-text { stroke: var(--text-muted); stroke-opacity: 0.7; stroke-width: 4; }
+.m-ok { stroke: var(--ok); stroke-width: 1.6; }
+.m-warn { stroke: var(--warn); stroke-width: 1.6; }
+.m-err { stroke: var(--danger); stroke-width: 1.6; }
+.m-scrim { fill: black; fill-opacity: 0.32; }
+.m-shadow { fill: black; fill-opacity: 0.14; }
+.m-mark { fill: none; stroke: var(--accent); stroke-opacity: 0.3; stroke-width: 9; stroke-linecap: butt; }
+.m-wash-yellow { fill: var(--wash-yellow); stroke: var(--wash-yellow); }
+.m-wash-green { fill: var(--wash-green); stroke: var(--wash-green); }
+.m-wash-blue { fill: var(--wash-blue); stroke: var(--wash-blue); }
+.m-wash-purple { fill: var(--wash-purple); stroke: var(--wash-purple); }
+.m-wash-yellow:not(.m-mark),
+.m-wash-green:not(.m-mark),
+.m-wash-blue:not(.m-mark),
+.m-wash-purple:not(.m-mark) { stroke: none; }
+.m-mark.m-wash-yellow,
+.m-mark.m-wash-green,
+.m-mark.m-wash-blue,
+.m-mark.m-wash-purple { fill: none; stroke-opacity: 1; }
+.m-key { fill: var(--bg-block); stroke: var(--border-hover); stroke-width: 1; }
+.m-avatar-1 { fill: var(--presence-1); stroke: var(--bg-card); stroke-width: 1.5; }
+.m-avatar-2 { fill: var(--presence-2); stroke: var(--bg-card); stroke-width: 1.5; }
+.m-avatar-3 { fill: var(--presence-3); stroke: var(--bg-card); stroke-width: 1.5; }
+.m-label,
+.m-label-on,
+.m-label-dim { font-family: var(--font-sans); font-size: 12px; }
+.m-label { font-weight: 500; fill: var(--text-secondary); }
+.m-label-on { font-weight: 500; fill: var(--accent-text); }
+.m-label-dim { font-weight: 400; fill: var(--text-muted); }
+.m-title { font-family: var(--font-sans); font-size: 14px; font-weight: 600; fill: var(--text-primary); }
+.m-code { font-family: var(--font-mono); font-size: 11px; fill: var(--text-secondary); }
+.m-pointer { fill: white; stroke: black; stroke-width: 1.4; stroke-linejoin: round; }
+.m-halo { fill: var(--m-mix-1); }
+.m-ripple { fill: var(--m-mix-1); stroke: var(--accent); stroke-width: 1.4; }
+.m-ghost { fill: var(--m-mix-2); stroke: var(--accent); stroke-width: 1.2; stroke-dasharray: 3 2; }
+.m-slot { fill: none; stroke: var(--border-hover); stroke-width: 1; stroke-dasharray: 3 3; }
+.m-zone { fill: var(--m-mix-3); stroke: var(--accent-fill); stroke-width: 1.5; }
+.m-appear,
+.m-light,
+.m-leave,
+.m-dim,
+.m-blink,
+.m-draw,
+.m-type,
+.m-move,
+.m-press,
+.m-fold,
+.m-pop,
+.m-pulse,
+.m-grow-x,
+.m-grow-y,
+.m-focus {
+  --m-p: clamp(0, (var(--m-t) * var(--m-len, 4.8) - var(--m-at, 0)) / var(--m-span), 1);
+  --m-e: calc(var(--m-p) * var(--m-p) * (3 - 2 * var(--m-p)));
+}
+.m-appear {
+  --m-span: 0.45;
+  opacity: var(--m-e);
+  transform: translateY(calc((1 - var(--m-e)) * 4px));
+}
+.m-light {
+  --m-span: 0.45;
+  opacity: var(--m-e);
+}
+.m-leave {
+  --m-span: 0.4;
+  opacity: calc(1 - var(--m-e));
+}
+.m-dim {
+  --m-span: 0.45;
+  opacity: calc(1 - 0.65 * var(--m-e));
+}
+.m-blink {
+  --m-span: 0.9;
+  opacity: clamp(0, var(--m-p) * (1 - var(--m-p)) * 6, 1);
+}
+.m-draw {
+  --m-span: 1;
+  stroke-dasharray: 1px 1px;
+  stroke-dashoffset: calc((1 - var(--m-e)) * 1px);
+  opacity: clamp(0, var(--m-p) * 30, 1);
+}
+.m-quick { --m-span: 0.5; }
+.m-type {
+  --m-span: var(--m-dur, 1);
+  clip-path: inset(0 calc((1 - var(--m-p)) * 100%) 0 0);
+}
+.m-move {
+  --m-span: clamp(0.38, 0.3 + hypot(var(--m-dx), var(--m-dy)) * 0.0028, 0.9);
+  transform: translate(calc((1 - var(--m-e)) * var(--m-dx) * 1px), calc((1 - var(--m-e)) * var(--m-dy) * 1px));
+}
+.m-press {
+  --m-span: 0.52;
+  opacity: calc(var(--m-p) * (1 - var(--m-p)) * 4);
+  transform: scale(calc(0.5 + var(--m-e) * 0.8));
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.m-fold {
+  --m-span: 0.48;
+  opacity: calc(1 - var(--m-e) * 0.6);
+  transform: scaleY(calc(1 - var(--m-e)));
+  transform-box: fill-box;
+  transform-origin: top;
+}
+.m-pop {
+  --m-span: 0.45;
+  --m-q: calc(var(--m-p) - 1);
+  opacity: clamp(0, var(--m-p) * 4, 1);
+  transform: scale(calc(0.6 + 0.4 * (1 + 2.70158 * var(--m-q) * var(--m-q) * var(--m-q) + 1.70158 * var(--m-q) * var(--m-q))));
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.m-pulse {
+  --m-span: 0.6;
+  transform: scale(calc(1 + 0.32 * var(--m-p) * (1 - var(--m-p))));
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.m-grow-x {
+  --m-span: 0.6;
+  transform: scaleX(var(--m-e));
+  transform-box: fill-box;
+  transform-origin: left;
+}
+.m-grow-y {
+  --m-span: 0.6;
+  transform: scaleY(var(--m-e));
+  transform-box: fill-box;
+  transform-origin: top;
+}
+.m-focus {
+  --m-span: 0.7;
+  transform: scale(calc(1 + (var(--m-z) - 1) * var(--m-e)));
+  transform-box: view-box;
+  transform-origin: calc(var(--m-ox) * 1px) calc(var(--m-oy) * 1px);
+}
+]]></style>
+<rect class="m-box" x="0.5" y="0.5" width="319" height="199" rx="8" />
+<g class="m-fade">
+  <rect class="m-card" x="12" y="12" width="296" height="176" rx="6" />
+  <rect class="m-line" x="24" y="23" width="96" height="6" rx="3" />
+  <path class="m-glyph" d="M290 26h.01M294 26h.01M298 26h.01" />
+  <path class="m-rule" d="M12 44H308" />
+  <rect class="m-line-dim" x="24" y="56" width="220" height="4" rx="2" />
+  <rect class="m-line-dim" x="24" y="64" width="176" height="4" rx="2" />
+  <rect class="m-line-dim" x="24" y="80" width="60" height="4" rx="2" />
+  <g class="m-leave" style="--m-at: 4.95">
+    <rect class="m-line-dim" x="88" y="80" width="18" height="4" rx="2" />
+  </g>
+  <g class="m-leave" style="--m-at: 4.75">
+    <rect class="m-line-dim" x="110" y="80" width="22" height="4" rx="2" />
+  </g>
+  <g class="m-move" style="--m-at: 7.3; --m-dx: -52; --m-dy: 0">
+    <rect class="m-line-dim m-type" style="--m-at: 5.5; --m-dur: 0.6" x="140" y="80" width="38" height="4" rx="2" />
+  </g>
+  <g class="m-move" style="--m-at: 7.3; --m-dx: -48; --m-dy: 0">
+    <rect class="m-line-dim" x="184" y="80" width="64" height="4" rx="2" />
+  </g>
+  <rect class="m-line-dim" x="24" y="88" width="120" height="4" rx="2" />
+  <rect class="m-line-dim" x="24" y="104" width="200" height="4" rx="2" />
+  <rect class="m-line-dim" x="32" y="112" width="148" height="4" rx="2" />
+  <rect class="m-line-dim" x="24" y="128" width="232" height="4" rx="2" />
+  <rect class="m-line-dim" x="24" y="136" width="96" height="4" rx="2" />
+  <rect class="m-line-dim" x="24" y="152" width="172" height="4" rx="2" />
+  <g class="m-leave" style="--m-at: 7.2">
+    <path class="m-link m-light" style="--m-at: 4.6" d="M18 78V94" />
+  </g>
+  <g class="m-light" style="--m-at: 7.75">
+    <g class="m-dim" style="--m-at: 0.3">
+      <rect class="m-line-dim" x="88" y="80" width="18" height="4" rx="2" />
+      <rect class="m-line-dim" x="110" y="80" width="22" height="4" rx="2" />
+    </g>
+  </g>
+  <rect class="m-err m-light" style="--m-at: 7.75" x="85" y="78" width="50" height="8" rx="2" />
+  <path class="m-err m-draw m-quick" pathLength="1" style="--m-at: 7.8" d="M134 82H86" />
+  <rect class="m-ok m-light" style="--m-at: 7.95" x="137" y="78" width="44" height="8" rx="2" />
+  <g class="m-pulse" style="--m-at: 9.1">
+    <g transform="translate(262 74)">
+      <g class="m-pop" style="--m-at: 8.6">
+        <rect class="m-key" x="0" y="0" width="38" height="16" rx="8" />
+        <path class="m-ok" d="M7 8.5l2.5 2.5 5-5" />
+        <path class="m-glyph" d="M24 5l6 6M30 5l-6 6" />
+      </g>
+    </g>
+  </g>
+  <g class="m-leave" style="--m-at: 2.78">
+    <rect class="m-well m-light" style="--m-at: 1.1" x="172" y="18" width="108" height="20" rx="4" />
+  </g>
+  <g class="m-leave" style="--m-at: 2.8">
+    <path class="m-glyph" d="M180 33l1-3.5 7-7 2.5 2.5-7 7Z" />
+    <text class="m-label-dim" x="196" y="32">Editing</text>
+    <path class="m-glyph" d="M266 26.5l3 3 3-3" />
+  </g>
+  <g class="m-light" style="--m-at: 3.0">
+    <path class="m-glyph-on" d="M179 23h7M179 27h4M179 31h4M190 30.5a3 3 0 1 0 0.01 0M192.2 32.7l2 2" />
+    <text class="m-label-on" x="196" y="32">Reviewing</text>
+    <path class="m-glyph-on" d="M266 26.5l3 3 3-3" />
+  </g>
+  <g class="m-leave" style="--m-at: 2.78">
+    <g transform="translate(152 42)">
+      <g class="m-pop" style="--m-at: 1.4">
+        <rect class="m-shadow" x="0" y="3" width="148" height="96" rx="6" />
+        <rect class="m-card" x="0" y="0" width="148" height="96" rx="6" />
+        <path class="m-glyph" d="M9 17l1-3.5 7-7 2.5 2.5-7 7Z" />
+        <rect class="m-line-dim" x="26" y="8" width="44" height="4" rx="2" />
+        <rect class="m-line-dim" x="26" y="16" width="96" height="4" rx="2" />
+        <path class="m-glyph" d="M130 12l2.5 2.5 5-5" />
+        <rect class="m-well m-light" style="--m-at: 2.45" x="4" y="32" width="140" height="30" rx="4" />
+        <path class="m-glyph" d="M8 38h7M8 42h4M8 46h4M19 45.5a3 3 0 1 0 0.01 0M21.2 47.7l2 2" />
+        <text class="m-label" x="26" y="46">Reviewing</text>
+        <rect class="m-line-dim" x="26" y="52" width="104" height="4" rx="2" />
+        <path class="m-glyph" d="M7 78s3-5 7-5 7 5 7 5-3 5-7 5-7-5-7-5ZM14 76.2a1.8 1.8 0 1 0 0.01 0" />
+        <rect class="m-line-dim" x="26" y="72" width="44" height="4" rx="2" />
+        <rect class="m-line-dim" x="26" y="80" width="100" height="4" rx="2" />
+      </g>
+    </g>
+  </g>
+  <circle class="m-ripple m-press" style="--m-at: 1.3" cx="226" cy="36" r="7" />
+  <circle class="m-ripple m-press" style="--m-at: 2.65" cx="262" cy="90" r="7" />
+  <circle class="m-ripple m-press" style="--m-at: 4.55" cx="132" cy="86" r="7" />
+  <circle class="m-ripple m-press" style="--m-at: 7.15" cx="60" cy="166" r="7" />
+  <g class="m-move" style="--m-at: 6.35; --m-dx: 72; --m-dy: -80">
+    <g class="m-move" style="--m-at: 3.65; --m-dx: 130; --m-dy: 4">
+      <g class="m-move" style="--m-at: 1.95; --m-dx: -36; --m-dy: -54">
+        <g class="m-move" style="--m-at: 0.3; --m-dx: -76; --m-dy: 156">
+          <g transform="translate(58.4 164.4) scale(0.8)">
+            <path class="m-pointer" d="M2 2 L2 20 L7 15.5 L10.5 23 L14 21.5 L10.5 14 L17 14 Z" />
+          </g>
+        </g>
+      </g>
+    </g>
+  </g>
+</g>
+</svg>

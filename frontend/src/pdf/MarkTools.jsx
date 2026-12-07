@@ -141,9 +141,10 @@ export function popupMarks(list, colors, style) {
   return { standIn: (i) => by.get(i) || null, rest: list.filter((p) => !taken.has(p.id)) };
 }
 
-// A group's first swatches as dots: a group row's icon.
+// A group's first swatches as dots: a group row's icon, and Settings →
+// Appearance › Colors' choice of a group.
 const GROUP_DOTS = 6;
-function GroupDots({ colors }) {
+export function GroupDots({ colors }) {
   return (
     <span className="markGroupDots" aria-hidden="true">
       {colors.slice(0, GROUP_DOTS).map((c, i) => <span key={i} style={{ background: swatchCss(c) }} />)}

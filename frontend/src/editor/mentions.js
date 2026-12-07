@@ -343,14 +343,14 @@ function remindTargets(rest, people, me) {
 //           `canInvite`
 //   pages   {kind: "page", id, title, format, file, path} — `pages` (App's
 //           page list, libraryUtils.pageBlocksOf) by title, chips and path
-//           (rankRefPages: the recent ones before anything is typed), not
-//           the open page (`rootId`); `format` is its document's ("" for
+//           (rankRefPages, with where the account is, `near`: the recent
+//           ones before anything is typed), not the open page (`rootId`); `format` is its document's ("" for
 //           none, FileGlyph's), `file` a synced folder's file's name (its
 //           kind's icon, "" for any other page); `path` is where the page
 //           is: a sub-page's pages above it (`_path`), else its first folder
 // Every row has a `key` and its `section`. Empty when nothing answers,
 // which closes the menu.
-export function mentionRows({ query = "", people = [], me = "", pages = [], rootId = "", canInvite = false, agents = [], now = new Date() }) {
+export function mentionRows({ query = "", people = [], me = "", pages = [], rootId = "", near = {}, canInvite = false, agents = [], now = new Date() }) {
   const q = query.trim().toLowerCase().replace(/\s+/g, " ");
   const rows = [];
   const add = (section, row) => rows.push({ section, ...row });
@@ -388,7 +388,7 @@ export function mentionRows({ query = "", people = [], me = "", pages = [], root
   if (canInvite && (!q || (q.length >= 2 && "invite".startsWith(q)))) add("people", { kind: "invite", key: "invite" });
 
   // Link to page.
-  rankRefPages(pages, q, rootId).slice(0, PAGE_ROWS).forEach((p) => add("pages", {
+  rankRefPages(pages, q, rootId, near).slice(0, PAGE_ROWS).forEach((p) => add("pages", {
     kind: "page", key: `page:${p.id}`, id: p.id, title: p.content, format: p._doc?.format || "", file: p._fileName || "",
     path: p._path || p._folderChips?.[0]?.name || "",
   }));

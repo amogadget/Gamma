@@ -1,0 +1,20 @@
+/* Toolbars › Text highlighters (settings/TextHighlighters.jsx), on the
+   tile editor the bars use (tileEditor.css: the card, the zones, the
+   tiles, the form of the selected one): what is the highlighters' own —
+   the notice at the card's head while the strip hides them, a look drawn
+   in a tile's round and in the form's tile, and the editor's head (the
+   name beside the look, its key at the end) and its last line of
+   actions, 8 apart, Remove at the end. */
+.hlStripOff { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-3) var(--space-4); margin: 0; line-height: var(--lh-caption); }
+.hlStripOff > span { flex: 1 1 14rem; min-width: 0; }
+.tileCardHead > .hlStripOff { flex: 1 1 auto; }
+.hlTileGlyph { position: relative; flex: none; display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; }
+.hlTileGlyph .inkToolInk { inset-inline: 15%; bottom: 0; height: 3px; } /* the glyph's own ink line, a share of it */
+/* the look follows the interface size with the form's tile, as a row's icon does */
+.tileFormIcon > .hlTileGlyph { zoom: var(--ui-font-scale, 1); }
+.hlEditorHead { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--layout-gutter); min-width: 0; }
+.hlEditorHead .hlName { flex: 1 1 10em; min-width: 6em; max-width: var(--layout-field); font-weight: 500; }
+.hlEditorWhere { flex: none; margin-inline-start: auto; font-size: var(--fs-2xs); line-height: var(--lh-caption); font-weight: 500; color: var(--text-hint); }
+.hlEditor .paletteEditor { margin: 0; }
+.hlEditorActions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4); }
+.hlEditorActions .hlEditorRemove { margin-inline-start: auto; }

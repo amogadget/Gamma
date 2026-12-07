@@ -113,6 +113,8 @@ export function usePictures({ blocks, blocksRef, setBlocks, readOnly, pageId, to
     for (const file of files) {
       const up = await uploadPicture(file, postFile);
       if (live.current.pageId !== page) return; // another page opened meanwhile
+      // the page turned read-only meanwhile (set to Reading, say)
+      if (live.current.readOnly) { live.current.setStatus(t("This page can't be changed now, so nothing was added.")); return; }
       if (up.error) { live.current.setStatus(UPLOAD_ERRORS[up.error]()); continue; }
       const frame = { url: up.url, ...placePicture(size, up.natural, at) };
       const select = turn === turnRef.current && !isTextField(document.activeElement);

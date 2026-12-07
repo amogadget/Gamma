@@ -32,11 +32,13 @@ import { t, tn } from "../shared/i18n/i18n.js";
 import { API, apiJson } from "../shared/lib/utils";
 import { IS_DESKTOP } from "../shared/lib/connector.js";
 import { fmtBytes } from "../shared/lib/format.js";
-import { FormNotice, SubDialog, Toggle } from "../settings/SettingsKit";
+import { FormNotice, Toggle } from "../settings/SettingsKit";
+import { SubDialog } from "../settings/DialogKit";
 import ImportTree from "../transfers/ImportTree.jsx";
 import { firstRow } from "../transfers/importReview";
 import { formatLabel } from "../library/libraryUtils";
 import { askShell } from "../vault/useVault.js";
+import { guideEvents } from "../guide/events.js";
 import { body, boxOf, initial, isSelected, ofFormat, tickChange, toggle, toggleAll, toggleFormat } from "./trackSelection.js";
 import { handsBack, secretsWarning, uploadsText } from "./trackRemote.js";
 import "../transfers/importReview.css";
@@ -248,6 +250,7 @@ export default function TrackDialog({ link, fresh, tick = "", onSaved, onCancell
         method: "PUT", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ selection, base_hash: read.rules.hash || "", library }),
       });
+      guideEvents.emit("track.saved", { fresh: !!fresh });
       if (handBack) tracked(false);
       else onSaved(tickRow ? !!box(tickRow).checked : null);
     } catch (err) {
@@ -284,7 +287,8 @@ export default function TrackDialog({ link, fresh, tick = "", onSaved, onCancell
   const secrets = secretsWarning(link, current);
 
   return (
-    <SubDialog title={t("Choose files")} onClose={close} guard={guard} draft={draft} className="trackDialog">
+    <SubDialog title={t("Choose files")} onClose={close} guard={guard} draft={draft} className="trackDialog"
+      help={{ topic: "synced-folders", part: 1 }}>
       <div className="importReviewHeader">
         <strong>{name}</strong>
         <p>{fresh ? t("Pick what this synced folder tracks: each file ticked becomes a page, and the rest stay on disk only.")

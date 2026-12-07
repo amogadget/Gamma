@@ -97,9 +97,9 @@ from .blocks_store import (FOLDERS, LABELS, PARENT_PAGE, TRASH, TREES, create_pa
 from .db import connect_pages_db, connect_users_db, page_now
 from .documents import formats
 from .logbuf import log
-from .ops import (MAX_OPS, PLACED_KEYS, SYNC_CLIENT, OpError, _went_with, commit_ops, kept_out_of, latest_seq,
-                  order_key_error, props_patch, restore_inside, restore_page, trash_page, went_inside)
-from .picture import resend_picture
+from .ops import (INK_KEYS, MAX_OPS, PLACED_KEYS, SYNC_CLIENT, OpError, _went_with, commit_ops, kept_out_of,
+                  latest_seq, order_key_error, placed_again, props_patch, restore_inside, restore_page, trash_page,
+                  went_inside)
 from .publisher_sessions import seal, unseal
 from .routers.sync import changes as local_changes
 from .storage import find_upload_file, matches_name, put_upload
@@ -1562,7 +1562,7 @@ def _unlanded(op: dict, base: dict, remote: dict) -> tuple[dict | None, dict | N
     placed = {}
     for k in PLACED_KEYS:
         if k in props and k in base_props:
-            again = _placed_again(k, props[k], base_props[k], now["props"].get(k))
+            again = placed_again(k, props[k], base_props[k], now["props"].get(k))
             if again is not False:
                 placed[k] = again
     for k, v in props.items():
@@ -1585,30 +1585,6 @@ def _unlanded(op: dict, base: dict, remote: dict) -> tuple[dict | None, dict | N
         if again:
             rest["base_props"] = {**rest.get("base_props", {}), k: now["props"][k]}
     return (landed if len(landed) > 2 else None), (rest if len(rest) > 2 + ("base_props" in rest) else None)
-
-
-def _placed_again(key, mine, base, now):
-    """A change ``base`` → ``mine`` of a placed object (a text box's
-    ``text_box``, a picture's ``picture``, the property ``key``) against
-    the remote's value ``now``: the value to send again (the remote's, with
-    the keys of ours it still shows as they were), None when it shows each
-    of them as ours or changed since, False when one of them is no such
-    object (the plain rule). A picture's frame goes again as merge_picture
-    merges it, its size key by key and its centre as one
-    (picture.py ``resend_picture``)."""
-    if key == "picture":
-        return resend_picture(mine, base, now)
-    normalize, _merge = PLACED_KEYS[key]
-    m, b, n = normalize(mine), normalize(base), normalize(now)
-    if m is None or b is None or n is None:
-        return False
-    pending = {k: v for k, v in m.items() if v != b[k] and n[k] == b[k]}
-    return {**n, **pending} if pending else None
-
-
-# An ink group's drawing and what is derived from it (gamma/ink.py): they
-# change together, so a resend sends them together.
-INK_KEYS = ("ink_url", "ink_strokes", "pdf_position")
 
 
 def _confirm_push(ws: str, remote: Remote, page_id: str, state: dict, *, resend: bool, report: dict) -> dict:

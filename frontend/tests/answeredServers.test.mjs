@@ -1,4 +1,4 @@
-// The rows of Settings → AI → Local agents → Servers this computer answers and the
+// The rows of Settings → AI → Local agents → Other servers using these agents and the
 // shell asks their controls send (src/settings/answeredServers.js).
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -32,8 +32,9 @@ test("each control's shell ask: Reconnect… on a refused link alone, Remove, th
   assert.deepEqual(linkRow(link()).remove, ["remove-server", { link: "L1" }]);
   assert.deepEqual(ADD_SERVER, ["add-server", { link: "new" }]);
   const off = linkRow(link()).asks;
-  assert.deepEqual([off.label, off.on, off.hint], ["nas.example may answer what the agents ask", false,
-    "On: the agents' asks may also be allowed from nas.example"]);
+  // nested under its link's row, the switch says what it lets; its accessible name says the server too
+  assert.deepEqual([off.label, off.name, off.on, off.hint], ["May answer what the agents ask",
+    "nas.example may answer what the agents ask", false, "Its windows may then allow what an agent here asks to run"]);
   assert.deepEqual(off.set(true), ["link-asks", { link: "L1", asks: true }]);
   const on = linkRow(link({ asks: true })).asks;
   assert.equal(on.on, true);

@@ -1,6 +1,6 @@
 // The guide engine: which tour is running and at which step, how a step
 // advances (Next, or the step's event firing — a light step keeps Next and
-// its event only ticks it; a `creates` one waits for it), demo steps that
+// its event only ticks it; a setup guide's waits for it), demo steps that
 // act on the UI themselves (`do: [...]`), which triggered tour or hint is
 // offered (guide/triggers.js), and where progress is kept. The overlay only
 // renders what this hook says, scenes included (guide/scene.js); anchors
@@ -12,8 +12,9 @@ import { TOURS } from "./tours/index.js";
 import { previewHighlight } from "./previewHighlight.js";
 import { previewArea } from "./previewArea.js";
 import { typeDemoNote } from "./typeDemoNote.js";
-import { answersOffer, canOffer, createGuideProgress, createGuideTicks, factsMatch, guideStorage, offerSteps, retiresOffer, setupDone, setupIndex,
-  setupTicks, stepApplies, triggerMatches } from "./triggers.js";
+import { answersOffer, canOffer, canStartTour, createGuideProgress, createGuideTicks, factsMatch, firstShownStep, guideStorage, needHolds,
+  retiresOffer, runSteps, setupDone, setupIndex, setupTicks, showTour, triggerMatches } from "./triggers.js";
+import { helpBus } from "../help/helpBus.js";
 import { createRunLog, madeItems, recordEvent } from "./finish.js";
 import { t, T } from "../shared/i18n/i18n.js";
 import { chordLabel } from "../shared/lib/hotkeys.js";
@@ -78,18 +79,9 @@ const belowField = (el) => {
 async function runAction(action, vars, live, cancelled, seen, onCleanup, services) {
   const check = () => { if (cancelled()) throw new Error("cancelled"); };
   if (action.previewHighlight) return previewHighlight(live, cancelled, onCleanup);
-  if (action.previewArea) return previewArea(live, cancelled, onCleanup,
-    { find: action.context ? services.findFigure : services.findEquation, context: action.context, services });
+  if (action.previewArea) return previewArea(live, cancelled, onCleanup, { find: services.findEquation, services });
   if (action.note) return typeDemoNote(t(action.note), services.prepareNote, live, cancelled);
   if (action.wait) { await sleep(action.wait); return; }
-  // Shows what the demo just made (the snapshot in the chat): the spotlight
-  // and the pointer go there and stay a moment; nothing is touched.
-  if (action.point) {
-    const el = await waitAnchor(action.point);
-    live({ anchor: action.point, cursor: centerOf(el) });
-    await sleep(action.wait ?? 1200);
-    return;
-  }
   if (action.waitFor) { await waitEvent(action.waitFor, seen, action.timeout); return; }
   if (action.click) {
     const el = await waitAnchor(action.click);
@@ -103,10 +95,6 @@ async function runAction(action, vars, live, cancelled, seen, onCleanup, service
   if (action.type) {
     const el = await waitAnchor(action.type);
     const text = fill(t(action.text), vars);
-    const original = el.value;
-    if (action.preserveDraft) onCleanup(() => {
-      if (el.isConnected && text.startsWith(el.value) && (original || el.value !== text)) setInputValue(el, original);
-    });
     live({ anchor: action.type, cursor: belowField(el) });
     await sleep(450); check();
     el.focus();
@@ -137,14 +125,6 @@ async function runAction(action, vars, live, cancelled, seen, onCleanup, service
   throw new Error(`unknown action ${JSON.stringify(action)}`);
 }
 
-// The account menu's Tours list, opened as if clicked: the menu first, then
-// the Tours entry unless it is open already.
-async function showToursMenu() {
-  await revealAnchor("account.tour", () => false);
-  const el = await waitAnchor("account.tour").catch(() => null);
-  if (el && el.getAttribute("aria-expanded") !== "true") el.click();
-}
-
 // Reveal an anchor inside a closed surface: click through its registered
 // `open` path, skipping the parts that are already open.
 async function revealAnchor(id, cancelled) {
@@ -169,16 +149,18 @@ const TRIGGER_EVENTS = new Set(TRIGGERED.flatMap((tour) => [tour.trigger.event, 
   .filter(Boolean));
 // Setup guides (guide/triggers.js): their steps tick from these events wherever the user is.
 const SETUP = Object.values(TOURS).filter((tour) => tour.setup);
+// The tips: Settings › Help & diagnostics › Show tips again forgets them.
+const HINTS = Object.values(TOURS).filter((tour) => tour.hint);
 const SETTLE_MS = 3000; // state-triggered offers wait for the app to settle after load
-const CREATES_GRACE_MS = 1500; // what turns up this soon was there already
 
 // enabled: the guide may run at all (signed in, not a share view). suggest:
-// the account's "Suggest tours" preference — off, nothing is offered by
-// itself; the Tours menu still works. facts: what App knows (view, hasPdf,
-// demo…), matched against `requires`. services: App's hands — show(surface) brings
-// up a tour's `show` surface, restore(what) restores what a tour's `restore`
-// names once its last step is done, openSettings(pane) serves the finish
-// card's AI tile, plus the demo helpers. tidy: closes App's transient
+// the account's "Show tips" preference (`suggestTours`) — off, nothing is
+// offered by itself; Help still starts every tour. facts: what App knows
+// (view, hasPdf, demo…), matched against `requires`. services: App's hands —
+// openSettings(pane) and openHelp(topic, part) serve the finish card's
+// tiles, a tip's Learn more and a Show me's Back to Help (Help:
+// help/helpBus.js), runCommand(id) runs an app/appCommands.js command (a
+// Show me step's `open`), plus the demo helpers. tidy: closes App's transient
 // popovers when a step needs none of them. synced: the account's copy of the
 // progress (App's `tourProgress` preference) as {value, set, ready}, ready
 // once the profile has loaded.
@@ -239,27 +221,24 @@ export function useGuide({ enabled = true, suggest = true, scope = "", synced = 
   const factsRef = useRef(facts);
   factsRef.current = facts;
 
-  // Steps whose `requires` don't hold are dropped from this run, and so are
-  // the steps a finished `sibling` tour already taught (stepApplies), and a
-  // step that has the user make something (`creates: anchor`) when that
-  // thing is already there — the tour points at the existing one instead.
+  // Steps whose `requires` don't hold are dropped from this run (runSteps).
   const steps = run?.steps || [];
   // A step may name the phone layout's own control for the same thing
   // (`phoneAnchor`, as `bodyTouch` words the copy for touch): the server bar
   // row sits in the View menu, whose button a phone — an iPad held upright
   // among them — has not got, so the card points at More there.
-  const stepsFor = (tour) => {
-    const siblingDone = !!tour.sibling && progress.current.read(TOURS[tour.sibling], scope)?.state === "done";
-    return tour.steps.filter((s) => stepApplies(s, factsRef.current, siblingDone)
-      && !(s.creates && anchorElement(s.creates)))
-      .map((s) => (s.phoneAnchor && factsRef.current.phone ? { ...s, anchor: s.phoneAnchor } : s));
+  const present = (id) => !!anchorElement(id);
+  const stepsFor = (tour) => runSteps(tour, factsRef.current);
+  // The step a run would open on (triggers.js firstShownStep). None means
+  // the tour has nothing to show here (its steps optional and their anchors
+  // missing), so it is neither listed nor offered.
+  const firstShown = (tour) => firstShownStep(stepsFor(tour), present);
+  // Settings closes before a run, unless the step it opens on is in a
+  // Settings pane: Help docked in Settings can start a tour (a topic's Take
+  // the tour) or a Show me, whose steps would otherwise run behind it.
+  const leaveSettingsFor = (steps) => {
+    if (!ANCHORS[firstShownStep(steps, present)?.anchor]?.settings) servicesRef.current.closeSettings?.();
   };
-  // The step a run would open on: the first one that will show here — an
-  // optional step whose anchor is missing would be passed over. None means
-  // the tour has nothing to show (the PDF tour after the notebook view's,
-  // on a paper with no contents and translation off), so it is neither
-  // listed nor offered.
-  const firstShown = (tour) => stepsFor(tour).find((s) => !s.intro && (!s.optional || anchorElement(s.anchor)));
 
   const start = useCallback((tourId) => {
     const tour = TOURS[tourId];
@@ -271,7 +250,7 @@ export function useGuide({ enabled = true, suggest = true, scope = "", synced = 
     const steps = stepsFor(tour).filter((s) => !s.intro);
     const index = tour.setup ? setupIndex(steps, ticks.current.read(tour, scope)) : 0;
     if (!steps.length || index < 0 || index >= steps.length) return false;
-    if (tour.show) servicesRef.current.show?.(tour.show);
+    leaveSettingsFor(steps.slice(index));
     activity.current = "running";
     log.current = createRunLog();
     setOffer(null);
@@ -280,25 +259,44 @@ export function useGuide({ enabled = true, suggest = true, scope = "", synced = 
     return true;
   }, [enabled, scope]);
 
-  // Can this tour start where the user is? What the Tours menu lists: its
-  // prerequisites hold and its first step's anchor (or the control that
-  // reveals it) is on screen — or the tour brings up its own surface. An
-  // optional first step whose anchor is missing would be passed over, so the
-  // step after it counts (a PDF without a table of contents).
-  const canStart = (tourId) => {
-    const tour = TOURS[tourId];
-    if (!tour || tour.hint || !enabled || !factsMatch(tour.requires, factsRef.current)) return false;
-    const first = firstShown(tour);
-    if (!first) return false;
-    // A step in Settings opens its pane (the anchor's `settings`).
-    if (tour.show || !first.anchor || ANCHORS[first.anchor]?.settings) return true;
-    return !!anchorElement([...(ANCHORS[first.anchor]?.open || []), first.anchor][0]);
-  };
+  // Can this tour (a TOURS entry, or a topic's show) start where the user
+  // is? What Help offers to start: its prerequisites hold and its first
+  // step's anchor (or the control that reveals it) is on screen — or the
+  // run brings up its own surface (triggers.js canStartTour). An optional
+  // first step whose anchor is missing would be passed over, so the step
+  // after it counts (a PDF without a table of contents). Reads the page:
+  // call it while rendering.
+  const canStart = (tour) => canStartTour(tour, { enabled, facts: factsRef.current, present, anchors: ANCHORS });
 
+  // A Help topic's Show me (docs/dev/help.md): its `show.steps` run as a
+  // transient tour (triggers.js showTour), steps `${topic}/${i}`. It keeps
+  // nothing — no progress, no ticks — and is never listed or offered.
+  // Before it starts Settings closes (leaveSettingsFor), and Help closes
+  // at once (its leaving copy rings nothing
+  // over: GuideOverlay's covered()). A tour left running for it counts as
+  // left. Returns whether it started; Help says the show's `missing` if not.
+  const show = useCallback((topicId, showSteps, requires = null) => {
+    const tour = showTour(topicId, showSteps, requires);
+    if (!canStart(tour)) return false;
+    const steps = stepsFor(tour);
+    leaveSettingsFor(steps);
+    helpBus.close();
+    activity.current = "running";
+    log.current = null;
+    setOffer(null);
+    setRun((r) => {
+      if (r && !r.transient && !r.finishing) progress.current.write(r.tour, r.scope, { state: "dismissed", step: r.index });
+      return { tour, scope, steps, index: 0, done: false, transient: true };
+    });
+    return true;
+  }, [enabled, scope]);
+
+  // A transient run (a Help topic's Show me) keeps nothing: leaving it, or
+  // finishing it, writes no progress.
   const stop = useCallback((state) => {
     setRun((r) => {
       // Closing the finish card keeps the "done" recorded when it opened.
-      if (r && !r.finishing) progress.current.write(r.tour, r.scope, { state, step: r.index });
+      if (r && !r.finishing && !r.transient) progress.current.write(r.tour, r.scope, { state, step: r.index });
       return null;
     });
     activity.current = null;
@@ -307,7 +305,6 @@ export function useGuide({ enabled = true, suggest = true, scope = "", synced = 
   // The step whose demo was skipped: on a step that also invites a try
   // (`do` and `advanceOn`), Skip stops watching and hands over.
   const [skippedDemo, setSkippedDemo] = useState(null);
-  const finished = useRef(null); // the tour whose last step just completed
   // Moves on from step `from`, or from wherever the run is (null): a pass-over
   // the engine scheduled for one step never moves a later one.
   // Past the last step the tour is done; one with a `finishCard` shows it
@@ -324,8 +321,8 @@ export function useGuide({ enabled = true, suggest = true, scope = "", synced = 
       if (read && !read.advanceOn && ticks.current.add(r.tour, r.scope, [read.id])) queueMicrotask(() => setTickCount((n) => n + 1));
       const to = r.tour.setup ? setupIndex(r.steps, ticks.current.read(r.tour, r.scope), r.index) : r.index + 1;
       if (to < 0 || to >= r.steps.length) {
+        if (r.transient) { activity.current = null; return null; }
         progress.current.write(r.tour, r.scope, { state: "done" });
-        finished.current = r.tour;
         if (r.tour.finishCard) return { ...r, finishing: true, done: false };
         activity.current = null;
         return null;
@@ -333,15 +330,6 @@ export function useGuide({ enabled = true, suggest = true, scope = "", synced = 
       return { ...r, index: to, done: false };
     });
   }, []);
-  // A tour that ran to its end hands App its `restore` (the handwriting tour
-  // ends with the eraser or lasso armed: "pen" re-arms the pen). Leaving a
-  // tour early restores nothing.
-  useEffect(() => {
-    const tour = finished.current;
-    if (run || !tour) return;
-    finished.current = null;
-    if (tour.restore) servicesRef.current.restore?.(tour.restore);
-  }, [run]);
   const next = useCallback(() => advance(), [advance]);
 
   const back = useCallback(() => {
@@ -355,6 +343,13 @@ export function useGuide({ enabled = true, suggest = true, scope = "", synced = 
   }, []);
 
   const dismiss = useCallback(() => stop("dismissed"), [stop]);
+  // A Show me's last card: Back to Help reopens Help on its topic (Settings,
+  // if the show closed it, stays closed).
+  const backToHelp = useCallback(() => {
+    const topic = run?.transient ? run.tour.id : null;
+    stop("done");
+    servicesRef.current.openHelp?.(topic);
+  }, [run, stop]);
 
   const closeOffer = useCallback((state) => {
     setOffer((o) => {
@@ -370,19 +365,43 @@ export function useGuide({ enabled = true, suggest = true, scope = "", synced = 
     if (offer.tour.hint) closeOffer("done");
     else start(offer.tour.id);
   }, [offer, start, closeOffer]);
+  // A tip's Learn more (its `topic`): the tip is settled, as Got it settles
+  // it, and Help opens on the topic.
+  const learnMore = useCallback(() => {
+    const topic = offer?.tour.hint ? offer.tour.topic : null;
+    if (!topic) return;
+    closeOffer("done");
+    servicesRef.current.openHelp?.(topic);
+  }, [offer, closeOffer]);
+  // Settings › Help & diagnostics › Show tips again: every tip's progress
+  // is forgotten (this browser and the account's copy), so each may come
+  // again, still at most one a page load. Tours keep theirs.
+  const resetTips = useCallback(() => {
+    if (scope) progress.current.clear(HINTS, scope);
+  }, [scope]);
   // The welcome deck's ways in: "tour" is its Start, the tour; "page" opens
   // the seeded Welcome page (App's openWelcome service), which answers the
   // offer, so the tour is not offered again. The deck was this load's one
-  // offer; going to the Welcome page hands the load back to the contextual
-  // tours, so the first thing done there may offer its own.
-  // A slide's setup guide closes the deck as its × does, and starts.
+  // offer; going to the Welcome page hands the load back to the tips, so
+  // the first thing done there may offer its own.
   const welcomeAction = useCallback((id) => {
     if (id === "tour") { acceptOffer(); return; }
-    if (TOURS[id]?.setup) { closeOffer("dismissed"); start(id); return; }
     closeOffer("done");
     offeredThisLoad.current = false;
+    // Browse Help: the deck answered, Help opens on its home.
+    if (id === "help") { servicesRef.current.openHelp?.(null); return; }
     servicesRef.current.openWelcome?.();
-  }, [acceptOffer, closeOffer, start]);
+  }, [acceptOffer, closeOffer]);
+
+  // Help's What's new (help/useWhatsNew.js) takes this load's one automatic
+  // surface, as an offer would: once the state offers have had their moment
+  // (settled), when none was made this load and nothing of the guide's, nor
+  // Settings or Help, is up. → whether it took it.
+  const claimLoad = useCallback(() => {
+    if (!enabled || !settled || offeredThisLoad.current || activity.current || factsRef.current.guideAvailable === false) return false;
+    offeredThisLoad.current = true;
+    return true;
+  }, [enabled, settled]);
 
   useEffect(() => {
     if (!enabled) return undefined;
@@ -419,7 +438,7 @@ export function useGuide({ enabled = true, suggest = true, scope = "", synced = 
     if (!event && !settled) return;
     // A setup guide the last load left running comes back as a card in the
     // corner, whether or not tours are suggested: the user started it.
-    const resumed = !event && SETUP.find((tour) => progress.current.read(tour, scope)?.state === "running" && canStart(tour.id));
+    const resumed = !event && SETUP.find((tour) => progress.current.read(tour, scope)?.state === "running" && canStart(tour));
     if (resumed) {
       offeredThisLoad.current = true;
       activity.current = "offered";
@@ -460,10 +479,9 @@ export function useGuide({ enabled = true, suggest = true, scope = "", synced = 
     && factsMatch(offer?.tour.requires, facts);
   useEffect(() => {
     if (run && !runAvailable) {
-      // Leaving on a last card that only explains has shown the whole tour:
-      // the notebook view's last card points at the button that leaves it.
+      // Leaving on a last card that only explains has shown the whole tour.
       const last = !run.finishing && run.index === run.steps.length - 1 && !run.steps[run.index].advanceOn;
-      if (last) progress.current.write(run.tour, run.scope, { state: "done" });
+      if (last && !run.transient) progress.current.write(run.tour, run.scope, { state: "done" });
       setRun(null); activity.current = null;
     }
     if (offer && !offerAvailable) { setOffer(null); activity.current = null; }
@@ -505,12 +523,7 @@ export function useGuide({ enabled = true, suggest = true, scope = "", synced = 
     const timer = setTimeout(() => advance(at), 1100);
     return () => clearTimeout(timer);
   }, [run?.done, step]);
-  // What a demo leaves for the rest of its tour (the AI chat tour's
-  // snapshot, pointed at by the next step) is taken back when the tour ends,
-  // however it ends; a step's own cleanups run when the step does.
-  const tourEnd = useRef([]);
-  const runningTour = run?.tour || null;
-  useEffect(() => () => { tourEnd.current.splice(0).forEach((fn) => fn()); }, [runningTour]);
+  // A step's own cleanups run when the step does.
   useEffect(() => {
     if (!step?.do) return undefined;
     if (skippedDemo === step.id) {
@@ -537,8 +550,7 @@ export function useGuide({ enabled = true, suggest = true, scope = "", synced = 
           // A wait that may be long says what it waits for ("Fetching the
           // paper…"), the card back beside the step's own anchor.
           if (action.status) show({ anchor: null, cursor: null, status: action.status });
-          await runAction(action, vars, show, () => cancelled, seen, (cleanup) => cleanups.push(cleanup),
-            { ...servicesRef.current, onTourEnd: (fn) => tourEnd.current.push(fn) });
+          await runAction(action, vars, show, () => cancelled, seen, (cleanup) => cleanups.push(cleanup), servicesRef.current);
           doneActions++;
           show({ ...last, status: null });
         }
@@ -562,39 +574,33 @@ export function useGuide({ enabled = true, suggest = true, scope = "", synced = 
   }, [step, advance]);
 
   // Before a step shows: an anchor inside a closed surface is revealed
-  // through its `open` path — or the step's `reveal` anchor is, when the
-  // spotlight points elsewhere but needs that surface up (the pen tools
-  // while the user draws on the page); any other step gets the app tidied
-  // (a popover the previous step opened goes away). An `optional` step whose
-  // anchor is not on screen — avatars on a block when nobody is on one — is
-  // passed over silently. So is a `creates` step whose thing turns up as the
-  // step opens, too soon for the user to have made it (the Share popover
-  // loads its link after it opens).
+  // through its `open` path; any other step gets the app tidied (a popover
+  // the previous step opened goes away). An `optional` step whose anchor is
+  // not on screen (the sync pill of a workspace with none) is passed over
+  // silently.
   const tidyRef = useRef(tidy);
   tidyRef.current = tidy;
   const settingsOpened = useRef(false); // the last step was in Settings
   useEffect(() => {
     if (!step) { settingsOpened.current = false; return undefined; }
     let cancelled = false;
-    const needed = step.reveal || step.anchor;
+    const anchor = step.anchor;
+    // A show's step brings up its own surface when its anchor is not on
+    // screen: its `open` command (the Files window), run through App.
+    const opens = !!step.open && !anchorElement(anchor);
+    if (opens) servicesRef.current.runCommand?.(step.open);
     // An anchor in Settings opens its pane first; leaving Settings for a
     // step outside it closes what the guide opened.
-    const pane = ANCHORS[needed]?.settings;
-    if (pane && !anchorElement(needed)) servicesRef.current.openSettings?.(pane);
+    const pane = ANCHORS[anchor]?.settings;
+    if (pane && !anchorElement(anchor)) servicesRef.current.openSettings?.(pane);
     else if (!pane && settingsOpened.current) servicesRef.current.closeSettings?.();
     settingsOpened.current = !!pane;
-    if (ANCHORS[needed]?.open) revealAnchor(needed, () => cancelled);
-    else if (!pane) tidyRef.current?.();
+    if (ANCHORS[anchor]?.open) revealAnchor(anchor, () => cancelled);
+    else if (!pane && !opens) tidyRef.current?.();
     const at = run.index;
     const timer = step.optional
-      ? setTimeout(() => { if (!anchorElement(step.anchor)) advance(at); }, pane ? 1500 : 300) : 0;
-    const until = performance.now() + CREATES_GRACE_MS;
-    const watch = step.creates ? setInterval(() => {
-      if (anchorElement(step.creates)) advance(at);
-      else if (performance.now() < until) return;
-      clearInterval(watch);
-    }, 50) : 0;
-    return () => { cancelled = true; clearTimeout(timer); clearInterval(watch); };
+      ? setTimeout(() => { if (!anchorElement(anchor)) advance(at); }, pane || opens ? 1500 : 300) : 0;
+    return () => { cancelled = true; clearTimeout(timer); };
   }, [step]);
 
   // Keys: Esc leaves, → / Enter advance, ← goes back — never inside an editor.
@@ -627,12 +633,10 @@ export function useGuide({ enabled = true, suggest = true, scope = "", synced = 
   const offerResume = offerAvailable && !!offer.resume;
   const offerCard = useMemo(() => {
     if (!offerTour) return null;
-    const steps = offerSteps(offerTour, stepsFor(offerTour));
+    const steps = stepsFor(offerTour);
     const intro = offerTour.welcome && steps[0]?.intro ? steps[0] : null;
-    // A slide with a setup guide gets its way in where the guide can start.
     if (intro) return { ...intro, id: offerTour.id, welcome: true, minutes: offerTour.minutes, anchor: null,
-      welcomePage: !!factsRef.current.welcomePage,
-      setups: intro.slides.map((s) => s.setup).filter((id) => id && canStart(id)) };
+      welcomePage: !!factsRef.current.welcomePage };
     // A setup guide's card says how much of it is done; resumed, it is a
     // card in the corner naming the next step.
     const ticked = offerTour.setup ? ticks.current.read(offerTour, scope) : null;
@@ -646,6 +650,8 @@ export function useGuide({ enabled = true, suggest = true, scope = "", synced = 
     return {
       id: offerTour.id,
       hint: !!offerTour.hint,
+      // a tip's Learn more: the Help topic it opens
+      topic: offerTour.hint ? offerTour.topic || null : null,
       setup: !!offerTour.setup,
       title: offerTour.hint ? steps[0]?.title : offerTour.offer?.title || offerTour.title,
       body: offerTour.hint ? steps[0]?.body : offerTour.offer?.line,
@@ -655,16 +661,16 @@ export function useGuide({ enabled = true, suggest = true, scope = "", synced = 
     };
   }, [offerTour, offerResume, factsKey, tickCount]);
   // The finish card: what the run made, and where to go next — "ai" asks
-  // the paper (the AI chat tour, or connecting a provider first), "tours"
-  // opens the account menu's Tours list.
+  // the paper (Help's AI chat topic, or connecting a provider first),
+  // "help" opens Help on its home.
   const finishing = !!run?.finishing && runAvailable;
   const finishCard = useMemo(() => {
     if (!finishing) return null;
     const spec = run.tour.finishCard;
     const ai = !!factsRef.current.aiConfigured;
     const tiles = {
-      ai: { id: "ai", title: T("Ask the paper"), sub: ai ? T("Take the AI chat tour") : T("Connect an AI provider") },
-      tours: { id: "tours", title: T("More tours"), sub: T("Sharing, tables, handwriting") },
+      ai: { id: "ai", title: T("Ask the paper"), sub: ai ? T("How the AI chat reads it") : T("Connect an AI provider") },
+      help: { id: "help", title: T("Open Help"), sub: T("Short animated guides to everything in Gamma") },
     };
     return { ...spec, id: run.tour.id, anchor: "header.account",
       made: madeItems(spec, log.current), next: (spec.next || []).map((id) => tiles[id]).filter(Boolean) };
@@ -672,10 +678,10 @@ export function useGuide({ enabled = true, suggest = true, scope = "", synced = 
   const finishAction = useCallback((id) => {
     stop("done");
     if (id === "ai") {
-      if (factsRef.current.aiConfigured) start("ai-chat");
+      if (factsRef.current.aiConfigured) servicesRef.current.openHelp?.("ai-chat");
       else servicesRef.current.openSettings?.("ai");
-    } else if (id === "tours") showToursMenu();
-  }, [stop, start]);
+    } else if (id === "help") servicesRef.current.openHelp?.(null);
+  }, [stop]);
   // A setup guide's card lists every step, each done or not.
   const checklist = useMemo(() => {
     if (!run?.tour.setup || run.finishing) return null;
@@ -692,6 +698,9 @@ export function useGuide({ enabled = true, suggest = true, scope = "", synced = 
     finishCard, finishAction,
     offer: offerCard,
     acceptOffer, dismissOffer, welcomeAction,
+    // The state offers have had their moment since load, and What's new's
+    // claim on the load's one automatic surface.
+    settled, claimLoad,
     tour: run?.tour || null,
     step,
     index: run?.index ?? 0,
@@ -703,7 +712,17 @@ export function useGuide({ enabled = true, suggest = true, scope = "", synced = 
     live: { ...live, busy },
     // next() also skips: a demo's actions stop when its step is left.
     start, next, back, dismiss, skipDemo,
-    // The tours the Tours menu lists here, in registry order.
-    startable: () => Object.values(TOURS).filter((tour) => canStart(tour.id)).map(({ id, title, setup }) => ({ id, title, setup: !!setup })),
+    // Whether the tour `id` can start here (canStart).
+    canStart: (id) => !!TOURS[id] && canStart(TOURS[id]),
+    // Help: a topic's Show me (a transient run: no step count, Back to
+    // Help on its last card), a tip's Learn more, Show tips again, whether
+    // a tour was finished (Start here moves to Help's foot), whether facts
+    // hold (its show's `requires`, Help's guest and Enter facts) and whether
+    // a `needs` line's fact holds, fails or is unknown here (needHolds).
+    transient: !!run?.transient && runAvailable,
+    show, backToHelp, learnMore, resetTips,
+    tourDone: (id) => !!TOURS[id] && !!scope && progress.current.read(TOURS[id], scope)?.state === "done",
+    meets: (requires) => factsMatch(requires, factsRef.current),
+    holds: (fact) => needHolds(fact, factsRef.current),
   };
 }

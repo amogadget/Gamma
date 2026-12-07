@@ -1,0 +1,222 @@
+<svg viewBox="0 0 320 200" xmlns="http://www.w3.org/2000/svg" focusable="false" data-len="12" data-beats="1.25 2.55 4.15 6.7 8.6 9.85" aria-label="A tab group: made from a tab, named, joined by another tab, folded and opened again">
+  <!-- Tab groups in the strip (docs/dev/strip_groups.md; App.jsx's tab
+       menu, workspace/useStripGroups.jsx, StripGroupMenu.jsx, OpenTabs.jsx,
+       stripGroups.js). One page with its strip: Draft, Report and Paper,
+       Paper open (its name a bar, as the name typed in the editor is: the
+       chip carries the word). A right-click on Draft opens its menu at the click,
+       drawn down to the pressed row as split-panes draws it (Pin tab, Pin
+       to library, Page properties; Add tab to new group; the rows below it,
+       Split right, New page inside, Move into page and Close tab, left
+       out); Add tab to new group is pressed. The tabs make room and the group's chip stands
+       before Draft, a square while it has no name, with the group's line
+       along the strip's foot from under the chip to its last tab; its
+       editor opens under the chip, the name field focused (Name this
+       group), the nine colours with the first one picked (the strip's
+       least used, blue first), Ungroup, Close group. The name is typed and
+       the chip widens with it as it is typed; Enter closes the editor.
+       Report is dragged onto Draft: it takes Draft's place and joins the
+       group, its stretch of the line lit (moveInStrip). A click on the chip
+       folds the group: its tabs leave the strip, the chip stays, and Paper,
+       the page on screen, in no group, glides up beside it. A second click
+       opens the group again (toggleGroup, no heir: Paper stays open):
+       Paper glides back, Report and Draft come back after the chip and the
+       line grows under them. The pointer, which came in from the viewer's
+       left margin, rests there. Beats: 1.25 right-click, 2.55 Add tab to
+       new group, 4.15 the editor (the name typed from 4.55), 6.7 the drag,
+       8.6 the fold, 9.85 the group opened again. The
+       accent is the group: its chip, its line and its picked colour. -->
+
+  <!-- the window: the strip over the viewer, Paper's page in it -->
+  <rect class="m-card" x="12" y="12" width="296" height="176" rx="6" />
+  <path class="m-rule" d="M12 36H308" />
+  <rect class="m-well" x="16" y="40" width="288" height="144" rx="4" />
+  <g transform="translate(112 48)">
+    <rect class="m-card" x="0" y="0" width="96" height="128" rx="2" />
+    <rect class="m-line" x="10" y="12" width="52" height="6" rx="3" />
+    <rect class="m-line-dim" x="10" y="22" width="36" height="4" rx="2" />
+    <rect class="m-line-dim" x="10" y="34" width="76" height="4" rx="2" />
+    <rect class="m-line-dim" x="10" y="42" width="72" height="4" rx="2" />
+    <rect class="m-line-dim" x="10" y="50" width="76" height="4" rx="2" />
+    <rect class="m-line-dim" x="10" y="58" width="48" height="4" rx="2" />
+    <rect class="m-well" x="10" y="68" width="40" height="28" rx="2" />
+    <path class="m-glyph" d="M14 90L22 82L29 85L37 75L46 79" />
+    <rect class="m-line-dim" x="56" y="70" width="30" height="4" rx="2" />
+    <rect class="m-line-dim" x="56" y="78" width="26" height="4" rx="2" />
+    <rect class="m-line-dim" x="56" y="86" width="30" height="4" rx="2" />
+    <rect class="m-line-dim" x="10" y="104" width="76" height="4" rx="2" />
+    <rect class="m-line-dim" x="10" y="112" width="60" height="4" rx="2" />
+  </g>
+
+  <!-- the group's chip: a square while unnamed, then a pill as wide as its
+       name, with its stretch of the line until the fold -->
+  <g class="m-leave" style="--m-at: 4.55">
+    <g transform="translate(24 15)">
+      <g class="m-pop" style="--m-at: 3.2">
+        <rect class="m-chip-on" x="0" y="0" width="20" height="20" rx="4" />
+      </g>
+    </g>
+    <path class="m-link m-light" style="--m-at: 3.2" d="M26 36H54" />
+  </g>
+  <g transform="translate(24 15)">
+    <rect class="m-chip-on m-grow-x" style="--m-at: 4.55" x="0" y="0" width="62" height="20" rx="4" />
+  </g>
+  <g class="m-leave" style="--m-at: 8.7">
+    <g transform="translate(26 36)">
+      <path class="m-link m-grow-x" style="--m-at: 4.55" d="M0 0H68" />
+    </g>
+  </g>
+  <text class="m-label-on m-type" style="--m-at: 4.55; --m-dur: 0.8" x="34" y="29">Thesis</text>
+
+  <!-- the tabs: Draft and Report make room for the chip twice, Report is
+       carried onto Draft's place, and both leave on the fold; Paper, open
+       and in no group, glides up beside the chip -->
+  <g class="m-leave" style="--m-at: 8.7">
+    <g class="m-move" style="--m-at: 7.15; --m-dx: -70; --m-dy: 0">
+      <g class="m-move" style="--m-at: 4.55; --m-dx: -40; --m-dy: 0">
+        <g class="m-move" style="--m-at: 2.8; --m-dx: -38; --m-dy: 0">
+          <g transform="translate(164 15)">
+            <text class="m-label" x="8" y="14">Draft</text>
+            <path class="m-glyph" d="M56 8l4 4M60 8l-4 4" />
+            <path class="m-link m-light" style="--m-at: 3.2" d="M-1 21H60" />
+          </g>
+        </g>
+      </g>
+    </g>
+  </g>
+  <g class="m-move" style="--m-at: 9.95; --m-dx: -140; --m-dy: 0">
+    <g class="m-move" style="--m-at: 8.95; --m-dx: 140; --m-dy: 0">
+      <g class="m-move" style="--m-at: 4.55; --m-dx: -40; --m-dy: 0">
+        <g class="m-move" style="--m-at: 2.8; --m-dx: -38; --m-dy: 0">
+          <g transform="translate(234 15)">
+            <rect class="m-card" x="0" y="0" width="68" height="20" rx="4" />
+            <rect class="m-line" x="8" y="8" width="32" height="4" rx="2" />
+            <path class="m-glyph" d="M56 8l4 4M60 8l-4 4" />
+          </g>
+        </g>
+      </g>
+    </g>
+  </g>
+  <g class="m-leave" style="--m-at: 8.7">
+    <g class="m-move" style="--m-at: 6.95; --m-dx: 70; --m-dy: 0">
+      <g class="m-move" style="--m-at: 4.55; --m-dx: -40; --m-dy: 0">
+        <g class="m-move" style="--m-at: 2.8; --m-dx: -38; --m-dy: 0">
+          <g transform="translate(94 15)">
+            <g class="m-leave" style="--m-at: 7.65">
+              <rect class="m-shadow m-light" style="--m-at: 6.7" x="0" y="2" width="68" height="20" rx="4" />
+            </g>
+            <g class="m-leave" style="--m-at: 7.65">
+              <rect class="m-card m-light" style="--m-at: 6.7" x="0" y="0" width="68" height="20" rx="4" />
+            </g>
+            <text class="m-label" x="8" y="14">Report</text>
+            <path class="m-glyph" d="M56 8l4 4M60 8l-4 4" />
+            <path class="m-link m-light" style="--m-at: 7.65" d="M-1 21H70" />
+          </g>
+        </g>
+      </g>
+    </g>
+  </g>
+
+  <!-- the group opened again: Report and Draft back after the chip, once
+       Paper has glided back, and the line grown under them to Draft -->
+  <g class="m-appear" style="--m-at: 10.35">
+    <g transform="translate(94 15)">
+      <text class="m-label" x="8" y="14">Report</text>
+      <path class="m-glyph" d="M56 8l4 4M60 8l-4 4" />
+    </g>
+  </g>
+  <g class="m-appear" style="--m-at: 10.6">
+    <g transform="translate(164 15)">
+      <text class="m-label" x="8" y="14">Draft</text>
+      <path class="m-glyph" d="M56 8l4 4M60 8l-4 4" />
+    </g>
+  </g>
+  <g transform="translate(26 36)">
+    <path class="m-link m-grow-x" style="--m-at: 10.45" d="M0 0H198" />
+  </g>
+
+  <!-- the group's editor under its chip: the name, the colours, Ungroup,
+       Close group; Enter closes it -->
+  <g class="m-leave" style="--m-at: 5.6">
+    <g transform="translate(16 40)">
+      <g class="m-pop" style="--m-at: 3.6">
+        <rect class="m-shadow" x="0" y="3" width="148" height="100" rx="6" />
+        <rect class="m-card" x="0" y="0" width="148" height="100" rx="6" />
+        <rect class="m-card" x="8" y="8" width="132" height="20" rx="4" />
+        <g class="m-leave" style="--m-at: 4.15">
+          <rect class="m-line-dim" x="16" y="16" width="64" height="4" rx="2" />
+        </g>
+        <path class="m-text m-type" style="--m-at: 4.55; --m-dur: 0.8" d="M18 18H50" />
+        <g transform="translate(96 10)">
+          <g class="m-pop" style="--m-at: 5.4">
+            <rect class="m-key" x="0" y="0" width="38" height="16" rx="3" />
+            <text class="m-code" x="4" y="12">Enter</text>
+          </g>
+        </g>
+        <circle class="m-chip-on" cx="14" cy="42" r="5" />
+        <circle class="m-link" cx="14" cy="42" r="7.5" />
+        <circle class="m-chip" cx="29" cy="42" r="5" />
+        <circle class="m-chip" cx="44" cy="42" r="5" />
+        <circle class="m-chip" cx="59" cy="42" r="5" />
+        <circle class="m-chip" cx="74" cy="42" r="5" />
+        <circle class="m-chip" cx="89" cy="42" r="5" />
+        <circle class="m-chip" cx="104" cy="42" r="5" />
+        <circle class="m-chip" cx="119" cy="42" r="5" />
+        <circle class="m-chip" cx="134" cy="42" r="5" />
+        <path class="m-rule" d="M6 56H142" />
+        <rect class="m-glyph" x="8.5" y="63.5" width="5" height="4" rx="1" />
+        <rect class="m-glyph" x="12.5" y="69.5" width="5" height="4" rx="1" />
+        <rect class="m-line-dim" x="24" y="67" width="40" height="4" rx="2" />
+        <path class="m-glyph" d="M10 83l6 6M16 83l-6 6" />
+        <rect class="m-line-dim" x="24" y="85" width="56" height="4" rx="2" />
+      </g>
+    </g>
+  </g>
+
+  <!-- Draft's menu at the click, down to Add tab to new group -->
+  <g class="m-leave" style="--m-at: 2.65">
+    <g transform="translate(62 20)">
+      <g class="m-pop" style="--m-at: 1.3">
+        <rect class="m-shadow" x="0" y="3" width="190" height="88" rx="6" />
+        <rect class="m-card" x="0" y="0" width="190" height="88" rx="6" />
+        <path class="m-glyph" d="M11 7h4M12 7v4l-2 2h6l-2-2v-4M13 13v5" />
+        <rect class="m-line-dim" x="24" y="11" width="40" height="4" rx="2" />
+        <path class="m-glyph" d="M10 28l3-3 3 3v4h-6z" />
+        <rect class="m-line-dim" x="24" y="29" width="60" height="4" rx="2" />
+        <path class="m-glyph" d="M11 43c-2 0-2 1-2 3s-1 2-1 2 1 0 1 2 0 3 2 3M15 43c2 0 2 1 2 3s1 2 1 2-1 0-1 2 0 3-2 3" />
+        <rect class="m-line-dim" x="24" y="47" width="56" height="4" rx="2" />
+        <path class="m-rule" d="M6 61H184" />
+        <rect class="m-well m-light" style="--m-at: 2.25" x="4" y="64" width="182" height="18" rx="4" />
+        <g transform="translate(0 64)">
+          <path class="m-glyph" d="M8 6V5a1 1 0 0 1 1-1h1M16 4h1a1 1 0 0 1 1 1v1M18 12v1a1 1 0 0 1-1 1h-1M10 14H9a1 1 0 0 1-1-1v-1" />
+          <rect class="m-glyph" x="10" y="6" width="4" height="3" rx="0.6" />
+          <rect class="m-glyph" x="12" y="9" width="4" height="3" rx="0.6" />
+        </g>
+        <text class="m-label" x="24" y="77">Add tab to new group</text>
+      </g>
+    </g>
+  </g>
+
+  <!-- the hand: in from the viewer's left margin, Draft's menu, Add tab to
+       new group, aside while the name is typed, Report carried onto Draft,
+       the chip twice, then back to the viewer's margin -->
+  <circle class="m-ripple m-press" style="--m-at: 1.25" cx="62" cy="20" r="7" />
+  <circle class="m-ripple m-press" style="--m-at: 2.55" cx="222" cy="92" r="7" />
+  <circle class="m-ripple m-press" style="--m-at: 6.7" cx="204" cy="31" r="7" />
+  <circle class="m-ripple m-press" style="--m-at: 8.6" cx="78" cy="30" r="7" />
+  <circle class="m-ripple m-press" style="--m-at: 9.85" cx="78" cy="30" r="7" />
+  <g class="m-move" style="--m-at: 10.1; --m-dx: 38; --m-dy: -90">
+    <g class="m-move" style="--m-at: 7.9; --m-dx: 56; --m-dy: 1">
+      <g class="m-move" style="--m-at: 6.95; --m-dx: 70; --m-dy: 0">
+        <g class="m-move" style="--m-at: 6; --m-dx: 18; --m-dy: 61">
+          <g class="m-move" style="--m-at: 1.55; --m-dx: -160; --m-dy: -72">
+            <g class="m-move" style="--m-at: 0.3; --m-dx: 2; --m-dy: 140">
+              <g transform="translate(38.4 118.4) scale(0.8)">
+                <path class="m-pointer" d="M2 2 L2 20 L7 15.5 L10.5 23 L14 21.5 L10.5 14 L17 14 Z" />
+              </g>
+            </g>
+          </g>
+        </g>
+      </g>
+    </g>
+  </g>
+</svg>

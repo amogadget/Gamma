@@ -14,9 +14,18 @@ export const themeScheme = (theme) => (DARK_THEMES.includes(theme) ? "dark" : "l
 
 // The theme the page shows for a preference value: a pinned one as it is,
 // "system" (or anything unknown) the OS scheme's.
+const SYSTEM_DARK = "(prefers-color-scheme: dark)";
 export function resolveTheme(theme) {
   if (THEMES.includes(theme) && theme !== "system") return theme;
-  return window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  return window.matchMedia?.(SYSTEM_DARK).matches ? "dark" : "light";
+}
+
+// Calls back when the OS turns light or dark, which changes what "system"
+// resolves to; returns the unsubscribe (useSyncExternalStore's subscribe).
+export function onSystemScheme(callback) {
+  const query = window.matchMedia?.(SYSTEM_DARK);
+  query?.addEventListener("change", callback);
+  return () => query?.removeEventListener("change", callback);
 }
 
 // Puts a resolved theme on the root. Every colour changes in one frame: the

@@ -145,6 +145,47 @@ when to ask was rejected: asking is your setting, not the model's call.
 The cards guard your intent; what protects a workspace is the role check
 on the server.
 
+## Editing, Reviewing or Reading
+
+The page header's switch says how edits reach a page, as Overleaf's editor
+and Word's Track Changes do. Editing and Reviewing are your account's: they
+hold for your own edits, Gamma AI's and every assistant's over MCP, in
+every tab and on every device.
+
+- **Editing**, the default: your edits go through as you make them, and an
+  AI's once you allow it, on the chat's card or in the assistant's own
+  question. Nothing more is drawn. Clicking the change in the reply shows
+  its diff where it landed, until you press elsewhere.
+- **Reviewing**: your edits, and an AI's that Gamma can draw where they
+  land, are made at once as suggestions. That is a note written, added,
+  moved or deleted, a highlight, a drawing, a text box, a picture or a page
+  of paper.
+  - A suggestion is drawn where it landed: an edit word by word, a new note
+    in green, a deleted note struck through at its old place, an object on
+    the PDF in a green frame, strokes added and erased on a drawing.
+  - Each has ✓ Accept and ✗ Reject at its right edge, and names who made
+    it. The header's menu steps through the page's suggestions, and accepts
+    or rejects them all.
+  - Many saves of one person's work on one block are one suggestion, and a
+    Reject never takes someone else's work with it.
+  - Other AI changes, such as renaming pages or making one, still ask. A
+    change too large to put back is refused rather than made untracked.
+- **Reading**: one page, for you alone. Neither you nor your AI can change
+  it: the notes, the title, the PDF's marks, handwriting, text boxes,
+  pictures and pages of paper. You still read, copy, translate, comment,
+  file and fold. Its suggestions are drawn without ✓ and ✗.
+
+**Shared review.** In a shared workspace a page's suggestions are its
+editors': every owner and editor sees them, named by their author, and any
+of them may accept or reject any suggestion. A viewer and a share link see
+none. Typing in Editing keeps your own suggestions and your AI's, since the
+words are yours; someone else's stays a suggestion.
+
+Off still blocks a tool in either mode. A suggestion stays one after you
+switch back to Editing, until it is decided. The agent is told its edit is
+a suggestion, so it does not make it again, and that a page set to Reading
+cannot change. A page's title, its filing and folds are never suggestions.
+
 ## What the AI may never do
 
 No setting allows:
@@ -159,9 +200,9 @@ No setting allows:
 
 Every call shows in the reply, reads included, with lists of what changed.
 A change to a note, and a page renamed, moved, labelled, deleted or
-restored, has *Revert* and *Redo*, in any order, and keeps later edits by
-others. If someone changed the agent's text since, the revert stops and
-shows what would be lost.
+restored, has *Undo* and *Redo*, in any order, and *Accept* while it is
+a suggestion. Undoing keeps later edits by others. If someone changed the
+agent's text since, undoing stops and shows what would be lost.
 
 ## Papers from the web
 
@@ -211,10 +252,14 @@ you give it each workspace at one of three levels:
 |---|---|
 | View | read and search |
 | Comment | also comment, resolve and highlight; never asks first, since a comment changes no note, is signed and can be deleted |
-| Edit | also edit, create and move notes; asks you before each change, through the assistant, with a diff (you can turn asking off for a connection) |
+| Edit | also edit, create and move notes; asks you before each change through the assistant, with a diff (you can turn asking off for a connection); in Reviewing its edits are suggestions instead |
 
-Edit is offered only where your account edits. An assistant never deletes
-a block, and never touches pages, folders, labels or settings. Gamma's own
+Edit is offered only where your account edits. An assistant deletes a note
+only where its connection may delete notes. It can make a page, but never
+changes an existing page's title or place, and never touches folders,
+labels or settings. Its changes follow your Editing or Reviewing mode as
+the chat's do, and are refused on a page you set to Reading. Only a person
+who edits the workspace, signed in, accepts its suggestions. Gamma's own
 AI connections are never used for it. A link pasted to an assistant grants
 nothing: its access is its token's.
 
@@ -246,6 +291,7 @@ written for them imports as it is.
   [Chat history](../dev/chat_history.md), [Skills](../dev/skills.md).
 - [Local agents](../dev/local_agents.md), [MCP](../dev/mcp.md).
 - [AI permissions](../research/ai-permissions.md),
+  [Reviewing AI changes](../research/ai-change-review.md),
   [Agents as participants](../research/agents-as-participants.md),
   [Skills in the chat](../research/chat-skills.md),
   [Models per task, providers and cost](../research/ai-model-settings.md).

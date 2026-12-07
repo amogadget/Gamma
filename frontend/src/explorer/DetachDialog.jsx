@@ -10,7 +10,8 @@
 // folder's menu and the vault chip (useWorkFolderActions.jsx). Its words:
 // detach.js.
 import React, { useEffect, useState } from "react";
-import { FormNotice, SubDialog } from "../settings/SettingsKit";
+import { FormNotice } from "../settings/SettingsKit";
+import { SubDialog } from "../settings/DialogKit";
 import { T, t } from "../shared/i18n/i18n.js";
 import { API, apiJson } from "../shared/lib/utils";
 import { MorphText } from "../shared/ui/MotionWidgets";

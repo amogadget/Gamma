@@ -1,6 +1,6 @@
 // Sign in with Gamma Cloud (docs/dev/cloud_accounts.md): while it is off the
 // account pane says what it gives (with Set up for an admin), the admin turns
-// it on under Settings → Users → Sign-in, the login page grows the button,
+// it on under Settings → Users › Sign-in, the login page grows the button,
 // and an account sees its link row. The round trip through a real account server
 // is covered by backend/tests/test_cloud_auth.py; here the browser is never
 // sent there (the button's target is asserted, not followed), except on the
@@ -20,7 +20,10 @@ export async function cloudSignInScenarios(env) {
     await settingsPane(page, pane);
   }
 
-  const cloudRow = (page) => page.locator('.setRow[data-setting="Gamma Cloud"]');
+  // Account & sync › Gamma Cloud's row of the account's own link
+  const cloudRow = (page) => page.locator('.setRow[data-setting="Cloud account"]');
+  // Users › Sign-in's Gamma Cloud switch
+  const signInSwitch = (page) => page.getByRole("checkbox", { name: "Sign in with Gamma Cloud", exact: true });
   // What the link in an invitation's mail ends in, for an invitation the fake
   // account server was asked to mail: its continue redirect to the inviting
   // Gamma's /api/auth/cloud/start with the landing path and the link secret.
@@ -28,9 +31,10 @@ export async function cloudSignInScenarios(env) {
     `${gamma.base}/api/auth/cloud/start?next=${encodeURIComponent(invitation.next)}&invite=${invitation.invite_id}`;
   const BENEFITS = "Publish pages for free and carry your settings to your other servers";
 
-  // Off, the account pane still says what Gamma Cloud gives: a member sees it
-  // marked off, an admin gets Set up, which lands on the switch.
-  await step("cloud sign-in: while it is off the account pane offers it", async () => {
+  // Off, the account pane's row says so in its hint, what to do included: a
+  // member waits for an admin, with nothing to press; an admin gets Set up,
+  // which lands on the switch.
+  await step("cloud sign-in: while it is off the account pane says so, and leads an admin to the switch", async () => {
     await server.manage("create-user", "cloud-member", "cloud-member-pw");
     const member = await new Account(server, "cloud-member", "cloud-member-pw").login();
     const memberCtx = await member.context(browser);
@@ -38,17 +42,18 @@ export async function cloudSignInScenarios(env) {
     try {
       const memberPage = await openPage(memberCtx, server.base);
       await openSettings(memberPage, "Account & sync");
-      await cloudRow(memberPage).getByText(BENEFITS, { exact: true }).waitFor();
-      await cloudRow(memberPage).locator(".uiTag").filter({ hasText: /^off$/ }).waitFor();
+      await cloudRow(memberPage).getByText("Off on this server; an admin can turn it on", { exact: true }).waitFor();
+      assertEq(await cloudRow(memberPage).locator(".uiTag").count(), 0, "no bare off tag: the hint says it");
       assertEq(await cloudRow(memberPage).getByRole("button").count(), 0, "nothing a member can press");
       await assertNoProblems(memberPage);
       const page = await openPage(ctx, server.base);
       await openSettings(page, "Account & sync");
-      await cloudRow(page).getByText(BENEFITS, { exact: true }).waitFor();
+      await cloudRow(page).getByText("Off on this server; set up sign-in in Users first", { exact: true }).waitFor();
       await cloudRow(page).getByRole("button", { name: "Set up", exact: true }).click();
-      await page.getByRole("textbox", { name: "Account server", exact: true }).waitFor();
-      await until(() => page.evaluate(() => document.activeElement?.dataset?.setting === "Account server"),
-        { what: "Set up lands on the Account server row" });
+      await signInSwitch(page).waitFor();
+      await until(() => page.evaluate(() => document.activeElement?.dataset?.setting === "Sign in with Gamma Cloud"),
+        { what: "Set up lands on the sign-in switch" });
+      assert(!await signInSwitch(page).isChecked(), "the switch says it is off");
       await assertNoProblems(page);
     } finally {
       await memberCtx.close();
@@ -61,16 +66,32 @@ export async function cloudSignInScenarios(env) {
     try {
       const page = await openPage(ctx, server.base);
       await openSettings(page, "Users");
-      const issuer = page.getByRole("textbox", { name: "Account server", exact: true });
-      await issuer.waitFor();
+      const toggle = signInSwitch(page);
+      await toggle.waitFor();
       assertEq((await admin.api("/api/admin/settings")).cloud.enabled, false, "off until an admin sets it");
-      const chip = (text) => page.locator(".settingsPane .uiTag").filter({ hasText: new RegExp(`^${text}$`) }).first();
-      await chip("off").waitFor();
+      assert(!await toggle.isChecked(), "the switch says off");
+      // while no invitation can go out, Invite by e-mail… still opens: it says why and leads to the switch
+      await page.getByRole("button", { name: "Invite by e-mail…", exact: true }).click();
+      const why = page.getByRole("dialog", { name: "Invite by e-mail", exact: true });
+      await why.getByText("Gamma Cloud sign-in is off on this server.", { exact: true }).waitFor();
+      assertEq(await why.getByRole("textbox").count(), 0, "no address to type while none can go out");
+      await why.getByRole("button", { name: "Set up sign-in", exact: true }).click();
+      await why.waitFor({ state: "detached" });
+      await until(() => page.evaluate(() => document.activeElement?.dataset?.setting === "Sign in with Gamma Cloud"),
+        { what: "the invite's dialog leads to the sign-in switch" });
+      // on, the switch fills in Gamma Cloud's own address, folded with the
+      // server's client under Connection details
+      await toggle.check();
+      await page.getByRole("button", { name: /^Connection details/ }).click();
+      const issuer = page.getByRole("textbox", { name: "Account server", exact: true });
+      assertEq(await issuer.inputValue(), "https://account.gammapdf.com", "Gamma Cloud's own address, filled in");
       await issuer.fill("https://account.example");
-      await page.getByRole("button", { name: "Claim", exact: true }).click();
+      await page.getByRole("button", { name: "Who may join", exact: true }).click();
+      await page.locator(".uiSelectMenu").getByRole("menuitemradio", { name: "Matching usernames", exact: true }).click();
       await page.getByRole("button", { name: "Save sign-in", exact: true }).click();
       await until(() => admin.api("/api/admin/settings").then((v) => v.cloud.enabled && v.cloud.policy === "claim"));
-      await chip("on").waitFor();
+      await page.getByRole("button", { name: "Save sign-in", exact: true }).waitFor({ state: "detached" });
+      assert(await toggle.isChecked(), "the switch stays on, saved");
       // the account pane offers the link, saying what it gives
       await settingsPane(page, "Account & sync");
       await cloudRow(page).getByRole("button", { name: "Link Gamma Cloud account", exact: true }).waitFor();
@@ -107,10 +128,11 @@ export async function cloudSignInScenarios(env) {
 
   // A server at a public address cannot sign in as the desktop client: until
   // it is connected there is no cloud button, the Link row waits, and the
-  // Server pane offers Connect. The round trip itself leaves for the account
-  // server (backend/tests/test_cloud_auth.py fakes it); here the account
-  // server cannot be reached, so the browser comes straight back to the
-  // Server pane with the error — the return path the success takes too.
+  // Users pane offers Connect under the sign-in switch, its connection
+  // details open by themselves. The round trip itself leaves for the
+  // account server (backend/tests/test_cloud_auth.py fakes it); here the
+  // account server cannot be reached, so the browser comes straight back to
+  // the Users pane with the error — the return path the success takes too.
   await step("cloud sign-in: a server at a public address is connected, not given the desktop client", async () => {
     await admin.api("/api/admin/settings", { method: "PUT", body: { cloud_issuer: "https://account.example", public_url: "https://gamma.example.org" } });
     const ctx = await admin.context(browser);
@@ -132,7 +154,7 @@ export async function cloudSignInScenarios(env) {
       await page.waitForURL((url) => !url.pathname.startsWith("/api/"));
       await page.getByRole("alert").filter({ hasText: "account server" }).waitFor();
       assert(!page.url().includes("cloud_connect"), "the outcome is dropped from the address bar");
-      await page.getByRole("button", { name: "Connect", exact: true }).waitFor();   // back on the Server pane
+      await page.getByRole("button", { name: "Connect", exact: true }).waitFor();   // back on the Users pane
       await assertNoProblems(page);
     } finally {
       await admin.api("/api/admin/settings", { method: "PUT", body: { cloud_issuer: "", public_url: "" } });
@@ -158,7 +180,8 @@ export async function cloudSignInScenarios(env) {
       const page = await openPage(ctx, server.base);
       const openInvite = async () => {
         await openSettings(page, "Workspaces");
-        await page.locator(".aiProvRow").filter({ hasText: "Cloud invite lab" }).getByRole("button", { name: "Manage" }).click();
+        await page.locator(".wsRow").filter({ hasText: "Cloud invite lab" }).getByRole("button", { name: "More", exact: true }).click();
+        await page.getByRole("menuitem", { name: "Manage…", exact: true }).click();
         await page.getByRole("button", { name: "Invite", exact: true }).click();
         const dialog = page.getByRole("dialog", { name: "Invite to Cloud invite lab", exact: true });
         await dialog.getByText("Anyone with an account on this server", { exact: true }).waitFor();
@@ -224,10 +247,10 @@ export async function cloudSignInScenarios(env) {
       // what the plan sets for accounts shows under them, in Users
       await settingsPane(page, "Users");
       await page.locator('.setRow[data-setting="Default quota"]').getByText("The plan's cap of 1000 MB", { exact: false }).waitFor();
-      await page.locator('.setRow[data-setting="Unknown cloud accounts"]').getByText("Set by this server's plan", { exact: true }).waitFor();
-      // a hosted container takes no guests, whatever the most at once says: no Guests section, no guest login
-      await until(() => page.locator('.setSection[data-setting="Guests"]').count().then((n) => n === 0),
-        { what: "the Guests section left out on a hosted container" });
+      await page.locator('.setRow[data-setting="Who may join"]').getByText("Set by this server's plan", { exact: true }).waitFor();
+      // a hosted container takes no guests, whatever the most at once says: no guest rows under Sign-in, no guest login
+      await page.locator('.setSection[data-setting="Sign-in"]').waitFor();
+      assertEq(await page.locator('.settingsPane [data-setting="Guest sign-in"]').count(), 0, "no guest switch on a hosted container");
       assertEq((await (await fetch(`${hosted.base}/api/server-config`)).json()).guest, false, "guest logins are off");
       await assertNoProblems(page);
       await settingsPane(page, "Server");
@@ -276,7 +299,7 @@ export async function cloudSignInScenarios(env) {
   // mail's link then lands her on the page. Someone nobody invited asks to
   // join: the gate says so, the request heads the popover's people with
   // Approve, and approved they get in at their next sign-in. A sign-in from
-  // the login page asks the admin, whose Server pane lists it.
+  // the login page asks the admin, whose Users pane lists it under Waiting to join.
   await step("cloud sign-in: a page shared by e-mail, and requests to join", async () => {
     const cloud = new FakeCloud();
     await cloud.start();
@@ -304,7 +327,7 @@ export async function cloudSignInScenarios(env) {
         `${lab.base}/api/auth/cloud/start?link=1&next=${encodeURIComponent(`/?page=${pg.id}&ws=${owner.ws}`)}`);
       await page.click("button[aria-label='Share']");
       const pop = page.locator(".sharePopover");
-      const people = pop.locator(".setSectionGroup", { hasText: "Who has access" });
+      const people = pop.locator('.setSection[data-setting="Who has access"]');
       await people.getByRole("button", { name: "E-mail", exact: true }).click();
       await pop.getByRole("textbox", { name: "E-mail address" }).fill("ann-cloud@example.org");
       await pop.getByRole("button", { name: "Invite", exact: true }).click();
@@ -395,7 +418,7 @@ export async function cloudSignInScenarios(env) {
       await pop.locator(".aiProvRow", { hasText: "lab-owner-2" }).getByText("Invited · Gamma Cloud lab-owner", { exact: true }).waitFor();
       await assertNoProblems(page);
 
-      // from the login page the request goes to the admin, whose Server pane lists it
+      // from the login page the request goes to the admin, whose Users pane lists it under Waiting to join
       cloud.person("sub-cyd", "cyd-cloud");
       const cyd = await openPage(await context(), lab.base);
       await cyd.getByText("asks this server's admin to let you in", { exact: false }).waitFor({ timeout: 15000 });
@@ -483,7 +506,8 @@ export async function cloudSignInScenarios(env) {
 
       // a third to a shared workspace, as a viewer, from its Manage page
       await settingsPane(page, "Workspaces");
-      await page.locator(".aiProvRow").filter({ hasText: "Mailed lab" }).getByRole("button", { name: "Manage" }).click();
+      await page.locator(".wsRow").filter({ hasText: "Mailed lab" }).getByRole("button", { name: "More", exact: true }).click();
+      await page.getByRole("menuitem", { name: "Manage…", exact: true }).click();
       await page.getByRole("button", { name: "Invite", exact: true }).click();
       const invite = page.getByRole("dialog", { name: "Invite to Mailed lab", exact: true });
       await invite.getByRole("button", { name: "E-mail", exact: true }).click();
@@ -521,7 +545,7 @@ export async function cloudSignInScenarios(env) {
       await page.goto(`${lab.base}/?page=${pg.id}&ws=${host.ws}`);
       await page.click("button[aria-label='Share']");
       const pop = page.locator(".sharePopover");
-      await pop.locator(".setSectionGroup", { hasText: "Who has access" }).getByRole("button", { name: "E-mail", exact: true }).click();
+      await pop.locator('.setSection[data-setting="Who has access"]').getByRole("button", { name: "E-mail", exact: true }).click();
       await pop.getByRole("textbox", { name: "E-mail address" }).fill("eve@elsewhere.org");
       await pop.getByRole("button", { name: "Invite", exact: true }).click();
       await pop.locator(".aiProvRow", { hasText: "eve@elsewhere.org" }).getByText("invited", { exact: true }).waitFor();

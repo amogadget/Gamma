@@ -12,8 +12,9 @@
 // match jump cancels the paper's last-read restore, so a stored read position
 // can't scroll the match away.) Writes retina frames to frames/, and time
 // marks and framing rects to `library_marks.json` (capture seconds; m0 = first
-// action). Search details are forced on (`gamma-search-details*` =
-// "1"; the paper view's default is the compact find bar).
+// action). Search details are forced on (`gamma-search-details` = "1";
+// the paper view's default is the compact find bar, the home page always
+// shows them).
 import { RETINA, launchRetina, startCapture, configureContext, addCursor, pointer, readSession, BASE, CURATED } from './runtime.mjs';
 import fs from 'fs';
 
@@ -41,7 +42,6 @@ await ctx.addCookies([{ name: 'session', value: SESSION, url: BASE }]);
 await ctx.addInitScript(() => {
   try {
     localStorage.setItem('gamma-search-details', '1');
-    localStorage.setItem('gamma-search-details-home', '1');
   } catch (e) {}
 });
 

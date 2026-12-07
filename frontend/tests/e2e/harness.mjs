@@ -110,10 +110,11 @@ export function sweepRuns() {
 // scenarios/https.mjs); a scenario may change it between two starts.
 // The server options a test server starts with (gamma/server_options.py,
 // set by manage.py set-option before it starts): nothing goes out to the
-// paper registries or models.dev (OFFLINE), and no scan an upload stores is
-// recognized by itself (gamma/ocr_auto.py; scenarios/scanLayer.mjs turns it
-// on for its automatic steps). A scenario's `options` add to them.
-const OFFLINE = { metadata_lookup: "off", model_catalog: "off" };
+// paper registries, models.dev or the CSL style repository (OFFLINE), and no
+// scan an upload stores is recognized by itself (gamma/ocr_auto.py;
+// scenarios/scanLayer.mjs turns it on for its automatic steps). A
+// scenario's `options` add to them.
+const OFFLINE = { metadata_lookup: "off", model_catalog: "off", citation_styles: "off" };
 const NO_AUTO_OCR = { ocr_auto: "off" };
 
 export class Server {
@@ -329,7 +330,7 @@ export async function launchBrowser({ scrollbars = false } = {}) {
 // browser's language by default (docs/dev/i18n.md), so every context is
 // English unless a scenario asks for another locale. Tours offered by
 // themselves (docs/dev/onboarding.md) would cover what other scenarios
-// click, so every context turns "Suggest tours" off unless it passes
+// click, so every context turns "Show tips" off unless it passes
 // `suggestTours: true`. A touch context in WebKit gets what Playwright's
 // WebKit leaves out of a touch screen (webkit.mjs), or with
 // `bareWebkitTap: true` Playwright's tap as it is.
@@ -447,7 +448,7 @@ export async function settingsPane(page, name) {
 // citation a page with metadata asks for by itself once AI looks connected
 // gets an empty answer, since no provider is there to write it.
 // aiModelsAnswer(models, picks) is GET /api/ai/models' answer for `models`:
-// each task's model as gamma/ai_settings.resolve_roles resolves it, a pick
+// each task's model as gamma/ai_roles.resolve_roles resolves it, a pick
 // in `picks` ({role: id}) when offered, else the chat model, the chat's
 // own the first model; no favorites.
 export function aiModelsAnswer(models, picks = {}) {
@@ -642,9 +643,13 @@ export async function assertMenuRoles(menu, what, around = 0) {
 // it says (PDF user space, y up: the page's top is y = h), in one of the
 // standard fonts "F1" Helvetica, "F2" Times-Roman, "F3" Times-Italic, "F4"
 // Symbol (its text in the Symbol encoding: "a" draws α, "W" draws Ω), "F5"
-// Times-Bold, or "F6", Liberation Sans embedded in the file (EMBEDDED_FONT,
-// its printable ASCII; `embeddedWidth` measures a text in it), `rgb` its
-// colour (0 to 1), over `fills`: [{x, y, w, h, rgb}].
+// Times-Bold, "F6", Liberation Sans embedded in the file (EMBEDDED_FONT,
+// its printable ASCII; `embeddedWidth` measures a text in it), or "F7", the
+// same font as a Chinese PDF's fonts often are: CID-keyed (Type0,
+// Identity-H), naming Adobe-GB1 and with no ToUnicode map, so pdf.js reads
+// its text through the Adobe-GB1-UCS2 CMap, whose CIDs 1 to 95 are printable
+// ASCII (the run's text is written as those CIDs, each drawn with its glyph);
+// `rgb` its colour (0 to 1), over `fills`: [{x, y, w, h, rgb}].
 export function makePdf(pages, { padBytes = 0 } = {}) {
   const esc = (s) => s.replace(/\\/g, "\\\\").replace(/\(/g, "\\(").replace(/\)/g, "\\)");
   const objs = [];
@@ -653,19 +658,31 @@ export function makePdf(pages, { padBytes = 0 } = {}) {
   const pagesObj = add("");
   let fonts = ["Helvetica", "Times-Roman", "Times-Italic", "Symbol", "Times-Bold"]
     .map((name, i) => `/F${i + 1} ${add(`<< /Type /Font /Subtype /Type1 /BaseFont /${name} >>`)} 0 R`).join(" ");
-  if (pages.some((pg) => pg.runs?.some((r) => r.font === "F6"))) {
-    const { file, widths } = embeddedFont();
+  const uses = (font) => pages.some((pg) => pg.runs?.some((r) => r.font === font));
+  if (uses("F6") || uses("F7")) {
+    const { file, widths, glyphs } = embeddedFont();
     const program = add(`<< /Length ${file.length} /Length1 ${file.length} >>\nstream\n${file.toString("latin1")}\nendstream`);
     const descriptor = add(`<< /Type /FontDescriptor /FontName /GAMMAE+LiberationSans /Flags 32 /FontBBox [-203 -303 1050 910] /ItalicAngle 0 /Ascent 905 /Descent -212 /CapHeight 729 /StemV 80 /FontFile2 ${program} 0 R >>`);
-    fonts += ` /F6 ${add(`<< /Type /Font /Subtype /TrueType /BaseFont /GAMMAE+LiberationSans /FirstChar 32 /LastChar 126 /Widths [${widths.join(" ")}] /Encoding /WinAnsiEncoding /FontDescriptor ${descriptor} 0 R >>`)} 0 R`;
+    if (uses("F6")) fonts += ` /F6 ${add(`<< /Type /Font /Subtype /TrueType /BaseFont /GAMMAE+LiberationSans /FirstChar 32 /LastChar 126 /Widths [${widths.join(" ")}] /Encoding /WinAnsiEncoding /FontDescriptor ${descriptor} 0 R >>`)} 0 R`;
+    if (uses("F7")) {
+      // CID 0 is .notdef; CID c - 31 is the code c's glyph, two bytes each.
+      const gids = Buffer.alloc(2 * 96);
+      glyphs.forEach((g, i) => gids.writeUInt16BE(g, 2 * (i + 1)));
+      const cidToGid = add(`<< /Length ${gids.length} >>\nstream\n${gids.toString("latin1")}\nendstream`);
+      const cidFont = add(`<< /Type /Font /Subtype /CIDFontType2 /BaseFont /GAMMAE+LiberationSans /CIDSystemInfo << /Registry (Adobe) /Ordering (GB1) /Supplement 2 >> /FontDescriptor ${descriptor} 0 R /DW 1000 /W [1 [${widths.join(" ")}]] /CIDToGIDMap ${cidToGid} 0 R >>`);
+      fonts += ` /F7 ${add(`<< /Type /Font /Subtype /Type0 /BaseFont /GAMMAE+LiberationSans /Encoding /Identity-H /DescendantFonts [${cidFont} 0 R] >>`)} 0 R`;
+    }
   }
+  const shown = (r) => (r.font === "F7"
+    ? `<${[...r.text].map((c) => (c.charCodeAt(0) - 31).toString(16).padStart(4, "0")).join("")}>`
+    : `(${esc(r.text)})`);
   const kids = [];
   for (const pg of pages) {
     const [w, h] = (Array.isArray(pg) ? null : pg.box) || [612, 792];
     const colour = (r) => (r.rgb ? `${r.rgb.join(" ")} rg ` : "");
     const content = pg.runs
       ? [...(pg.fills || []).map((f) => `q ${colour(f)}${f.x} ${f.y} ${f.w} ${f.h} re f Q`),
-        ...pg.runs.map((r) => `q BT ${colour(r)}/${r.font || "F2"} ${r.size || 10} Tf 1 0 0 1 ${r.x} ${r.y} Tm (${esc(r.text)}) Tj ET Q`)].join("\n")
+        ...pg.runs.map((r) => `q BT ${colour(r)}/${r.font || "F2"} ${r.size || 10} Tf 1 0 0 1 ${r.x} ${r.y} Tm ${shown(r)} Tj ET Q`)].join("\n")
       : ["BT", "/F1 20 Tf", `72 ${h - 72} Td`, "26 TL", ...(Array.isArray(pg) ? pg : pg.lines).map((l) => `(${esc(l)}) Tj T*`), "ET"].join("\n");
     const stream = add(`<< /Length ${Buffer.byteLength(content, "latin1")} >>\nstream\n${content}\nendstream`);
     kids.push(add(`<< /Type /Page /Parent ${pagesObj} 0 R /MediaBox [0 0 ${w} ${h}] /Resources << /Font << ${fonts} >> >> /Contents ${stream} 0 R >>`));
@@ -685,9 +702,9 @@ endstream`);
   return Buffer.from(out, "latin1");
 }
 
-// The font makePdf embeds as "F6": pdf.js's own copy of Liberation Sans (SIL
-// Open Font License), and its advances, in thousandths of the em, for the codes
-// 32 to 126, read from its cmap and hmtx.
+// The font makePdf embeds as "F6" and "F7": pdf.js's own copy of Liberation
+// Sans (SIL Open Font License), and its glyphs and their advances, in
+// thousandths of the em, for the codes 32 to 126, read from its cmap and hmtx.
 export const EMBEDDED_FONT = path.join(ROOT, "frontend", "node_modules", "pdfjs-dist", "standard_fonts", "LiberationSans-Regular.ttf");
 let embedded = null;
 function embeddedFont() {
@@ -714,9 +731,9 @@ function embeddedFont() {
     }
     return 0;
   };
-  const widths = [];
-  for (let c = 32; c <= 126; c++) widths.push(Math.round(u16(tables.hmtx + 4 * Math.min(glyph(c), metrics - 1)) * 1000 / unitsPerEm));
-  return (embedded = { file, widths });
+  const glyphs = Array.from({ length: 95 }, (_, i) => glyph(32 + i));
+  const widths = glyphs.map((g) => Math.round(u16(tables.hmtx + 4 * Math.min(g, metrics - 1)) * 1000 / unitsPerEm));
+  return (embedded = { file, widths, glyphs });
 }
 
 // How wide `text` is at `size` in the font makePdf embeds, in pt.

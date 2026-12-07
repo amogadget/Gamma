@@ -1,0 +1,156 @@
+/* BarConfigurator (settings/BarConfigurator.jsx): a bar arranged as tiles
+   in a TileEditor's card (tileEditor.css), with what is the bar's own —
+   the Preview choice at the card's head, the miniature over the zones (a
+   window: the bar on the chrome's own --bg-page, the page sketched on
+   --bg-surface; beside the zones for the strip), and the caption's
+   samples of a dashed and a faded tile. A picture, so nothing in it looks
+   pressable; the tile being dragged or whose menu is open is ringed on it.
+   Inside a miniature the bar's own density holds: it is a drawing, not the
+   grid. The frame is `data-frame` ("topbar", "strip", "header"), never the
+   app's own class names, whose global rules would reach in. */
+.barTiles { --bar-chip: var(--ctl-icon-btn-xs); }
+.barPreview { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2) var(--space-4); min-width: 0; }
+.barPreviewLabel { font-size: var(--fs-xs); line-height: var(--lh-caption); font-weight: 500; color: var(--text-secondary); }
+
+/* The window around a miniature, and the page it sketches. */
+.barWin {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  overflow: hidden;
+}
+.barWinBody { padding: var(--space-4) var(--space-5); min-height: calc(20px * var(--ui-scale, 1)); }
+.barWinBody.tall { min-height: calc(56px * var(--ui-scale, 1)); }
+.barSketch { display: flex; flex-direction: column; gap: var(--space-2); }
+.barSketchLine { display: block; width: 82%; height: 4px; border-radius: 2px; background: var(--border-subtle); }
+.barSketchLine:nth-child(3n + 2) { width: 64%; }
+.barSketchLine:nth-child(3n) { width: 74%; }
+
+/* A bar: the top bar, a pane's strip, the phone's bottom bar. */
+.barMini {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  padding: var(--space-2) var(--space-3);
+  background: var(--bg-page);
+}
+.barMini.top { border-bottom: 1px solid var(--border); }
+.barMini.phoneBar { border-top: 1px solid var(--border); }
+.barMiniTabs { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: var(--space-2); overflow: hidden; padding-inline: var(--space-3); }
+.barMiniTab {
+  position: relative;
+  flex: 0 1 calc(72px * var(--ui-scale, 1));
+  min-width: 0;
+  height: calc(18px * var(--ui-scale, 1));
+  border-radius: var(--radius-sm);
+  background: var(--bg-deeper);
+}
+.barMiniTab.on { background: var(--bg-surface); box-shadow: 0 0 0 1px var(--border-subtle); }
+.barMiniTab::after { content: ""; position: absolute; inset-inline: 22%; top: calc(50% - 1px); height: 3px; border-radius: 2px; background: var(--border); }
+.barMiniViews { display: flex; align-items: center; gap: var(--space-1); padding-inline-end: var(--space-3); border-inline-end: 1px solid var(--border-subtle); }
+.barMini.phoneBar .barZone { margin-inline-start: auto; }
+.barMiniPanes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px; background: var(--border); }
+.barMiniPane { display: flex; flex-direction: column; min-width: 0; background: var(--bg-surface); }
+.barMiniPaneBar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  padding: var(--space-2) var(--space-3);
+  background: var(--bg-page);
+  border-bottom: 1px solid var(--border-subtle);
+}
+.barMiniPaneBar .barMiniTabs { padding: 0; }
+.barWin.phone { align-self: center; width: min(100%, 22rem); border-radius: var(--radius-lg); }
+
+/* The viewer: its strip at the start edge, as the real one stands, beside
+   a page, outlined so it reads as a page on the viewer's ground in every
+   theme, and centred on what is left of the ground, as the viewer centres
+   its page. */
+.barWin.viewer {
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-6);
+  padding: var(--space-5);
+  min-height: calc(200px * var(--ui-scale, 1));
+  background: var(--bg-deeper);
+}
+.barMiniStrip {
+  position: relative;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-1);
+}
+.barMiniStrip .barZone { flex-direction: column; }
+.barMiniSheet {
+  flex: 1 1 auto;
+  align-self: stretch;
+  min-width: 0;
+  max-width: calc(180px * var(--ui-scale, 1));
+  margin-inline: auto;
+  padding: var(--space-5);
+  border: 1px solid var(--border);
+  border-radius: 2px;
+  background: var(--pdf-paper, var(--bg-surface));
+  box-shadow: var(--shadow-1);
+}
+
+/* Toolbars › Page header: the title row with its buttons. */
+.barMiniHead { display: flex; align-items: center; gap: var(--space-4); min-width: 0; padding: var(--space-4) var(--space-5) var(--space-2); }
+.barMiniTitle { flex: 1 1 auto; min-width: 0; font-size: var(--fs-md); font-weight: 600; color: var(--text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.barMiniHeadBtns { flex: none; display: inline-flex; align-items: center; gap: var(--space-1); }
+
+/* A zone's items on the miniature, and the chrome that is always there. */
+.barZone { display: flex; align-items: center; gap: var(--space-1); min-width: 0; }
+.barFixed, .barChip {
+  zoom: var(--ui-scale, 1);
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: var(--bar-chip);
+  height: var(--bar-chip);
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+}
+.barFixed { color: var(--text-dim); opacity: 0.75; }
+.barFixed.avatar { margin-inline-start: var(--space-2); border-radius: 50%; background: var(--bg-subtle); }
+.barChip { color: var(--text-secondary); transition: box-shadow var(--dur-fast), background var(--dur-fast); }
+.barMiniStrip .barChip { height: auto; min-height: var(--bar-chip); padding: var(--space-1) 0; }
+.barChip.auto { border-style: dashed; border-color: var(--border-hover); }
+.barChip.faded > * { opacity: 0.4; }
+.barChip.active { background: var(--bg-selected); color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+/* Several buttons kept together in one chip (the strip's Zoom, its text
+   highlighters, a hairline between two of them). */
+.barStack, .barMarks { display: inline-flex; flex-direction: column; align-items: center; gap: var(--space-1); }
+.barMark { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; }
+.barMark .inkToolInk { inset-inline: 15%; bottom: 0; height: 2px; } /* the glyph's own ink line, a share of it */
+.barMarks > .barMark + .barMark { border-top: 1px solid var(--border-subtle); }
+
+/* The caption's samples: a dashed tile, a faded one, small. */
+.barTiles .tileCaption { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-6); }
+.barLegend { display: inline-flex; align-items: center; gap: var(--space-3); min-width: 0; }
+.barLegendMark { flex: none; width: 12px; height: 12px; box-sizing: border-box; border: 1px solid var(--border-subtle); border-radius: var(--radius-xs); background: var(--bg-block); }
+.barLegendMark.auto { border-style: dashed; border-color: var(--border-hover); }
+.barLegendMark.faded { opacity: 0.4; background: var(--accent-bg); }
+
+/* A phone-wide pane: the miniature's back button goes, the panes stack. */
+@container settings-pane (max-width: 32rem) {
+  .barMini { padding: var(--space-2); gap: 0; }
+  .barFixed.back { display: none; }
+  .barMiniTabs { padding-inline: var(--space-2); }
+  .barMiniPanes { grid-template-columns: minmax(0, 1fr); }
+}

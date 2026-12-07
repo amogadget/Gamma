@@ -1,10 +1,13 @@
-"""In-memory server log behind Settings → Diagnostics → "Server log".
+"""In-memory server log behind Settings → Server › Log.
 
 Everything the backend logs through the shared `log` logger (plus uvicorn's
 error/traceback logger) is scrubbed for secret-shaped substrings and kept in a
-bounded ring buffer; admins read it via GET /api/admin/logs. Console output is
-unchanged — the buffer is a debugging window, not an audit trail, and holds
-nothing across restarts.
+bounded ring buffer; admins read it via GET /api/admin/logs. The latest
+warnings and the latest errors also stay in rings of their own, so the lines
+the Server pane's Log tile counts are still there to show after a busy
+server's info lines ([http] requests) pushed them out of the main ring.
+Console output is unchanged — the buffer is a debugging window, not an audit
+trail, and holds nothing across restarts.
 
 Scrubbing happens at insert time so a secret never sits in the buffer or
 crosses the wire. The one deliberate exception lives in seed.py: the one-time
@@ -22,6 +25,10 @@ log = logging.getLogger("gamma")
 
 _MAX_ENTRIES = 2000
 _buf = deque(maxlen=_MAX_ENTRIES)
+# The latest warnings and the latest errors, each level's own ring: the same
+# entries as the main ring's, held on past it (tail merges them back in).
+_NOTABLE_ENTRIES = 200
+_notable = {"warning": deque(maxlen=_NOTABLE_ENTRIES), "error": deque(maxlen=_NOTABLE_ENTRIES)}
 _lock = threading.Lock()
 _seq = 0
 _counts = {"info": 0, "warning": 0, "error": 0}  # since startup, beyond what the ring still holds
@@ -66,8 +73,11 @@ class _BufferHandler(logging.Handler):
         global _seq
         with _lock:
             _seq += 1
-            _buf.append({"seq": _seq, "t": time.time(), "level": record.levelname, "msg": msg})
+            entry = {"seq": _seq, "t": time.time(), "level": record.levelname, "msg": msg}
+            _buf.append(entry)
             key = "error" if record.levelno >= logging.ERROR else "warning" if record.levelno >= logging.WARNING else "info"
+            if key in _notable:
+                _notable[key].append(entry)
             _counts[key] += 1
             _last_seq[key] = _seq
 
@@ -88,9 +98,15 @@ def last_seq(level: str) -> int:
 
 
 def tail(after: int = 0) -> list:
-    """Entries with seq > after, oldest first (the poll cursor for the UI)."""
+    """Entries with seq > after, oldest first (the poll cursor for the UI):
+    the main ring's, after the warnings and errors their own rings still
+    hold from before it. So a level the dashboard counts has its latest
+    lines here, and a poll (a cursor inside the main ring) gets only new
+    lines."""
     with _lock:
-        return [e for e in _buf if e["seq"] > after]
+        start = _buf[0]["seq"] if _buf else _seq + 1
+        older = sorted((e for ring in _notable.values() for e in ring if after < e["seq"] < start), key=lambda e: e["seq"])
+        return older + [e for e in _buf if e["seq"] > after]
 
 
 def setup_logging():

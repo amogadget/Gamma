@@ -1,0 +1,147 @@
+<svg viewBox="0 0 320 200" xmlns="http://www.w3.org/2000/svg" focusable="false" data-len="6.2" data-beats="1 1.4 2.6 3.75" aria-label="An agent asks on a card to run a command; Allow lights once the whole command is read">
+  <!-- What an agent on this computer asks in the chat (docs/dev/local_agents.md
+       "Asking in the chat"; only with What it may run set to Ask first in
+       Settings, Local agents). The Chat window with Claude Code picked
+       (AgentPicker: its bot, its name, the chevron, leading the header's
+       buttons as in agent-chat). The turn's steps pill (chat/StepsPill.jsx,
+       ChatTranscript.jsx AgentSteps) is working (a spinner), then, as the
+       ask lands, waiting: a shield and "Claude Code is waiting for you"
+       (computerChat.js turnLabel), its steps folded behind its chevron.
+       The ask card (chat/ApprovalCard.jsx AskCard in ApprovalShell): its
+       caption Approval needed with the shield, its head with the terminal
+       icon (askTitle: Claude Code wants to run a command), the "{n} lines"
+       note, the command's box (.chatApprovalDiff, at most 14em tall: this
+       command of 14 lines scrolls, about 8 of them in view in the app,
+       drawn here as a box of 4), the place note
+       (askPlace: In the directory it works in), then the answers: Allow
+       once (primary), Allow in this chat (a bar), and Don't allow at the
+       end (a ghost, a bar, never disabled); under them the footnote: "Scroll to the end
+       first: Allow waits until you have seen all of it", then askRisk.
+       Allow once and Allow in this chat are disabled until the box was
+       scrolled to its end (AskCard's seen, scrolledToEnd; Don't allow is
+       always on): the pointer drags the box's scroll thumb down, the
+       command's last lines come into view, the two Allows light and the
+       footnote's first line goes. Allow once is pressed: the
+       answers give way to the status (Allowed. Claude Code goes on…), the
+       footnote goes, and the card takes its sent look (.chatApproval.sent:
+       no fill, a subtle border) until the next poll drops it.
+       While it waits the card has the accent edge and tint, its shield and
+       terminal in the accent (.chatApprovalCaption svg, .chatApprovalHead
+       svg); a disabled primary is the primary faded (.uiBtn.primary:disabled,
+       opacity 0.45), the others dim (.uiBtn:disabled).
+       Beats: 1 the card, Allow faded; 1.4 the scroll thumb pressed; 2.6 the
+       answers lit, nothing pressed yet; 3.75 Allow once. The accent is the
+       ask and its answer, as in agent-approve; the held scrollbar's ring
+       is neutral (a key cap's edge). -->
+
+  <!-- the Chat window, Claude Code picked -->
+  <rect class="m-card" x="12" y="12" width="296" height="176" rx="6" />
+  <path class="m-glyph" d="M19 17h.01M22 17h.01M19 20h.01M22 20h.01M19 23h.01M22 23h.01" />
+  <text class="m-label" x="28" y="26">Chat</text>
+  <path class="m-glyph" d="M233.2 19.8V17.4H230.8M229.6 19.8h7.2a1.2 1.2 0 0 1 1.2 1.2v4.8a1.2 1.2 0 0 1-1.2 1.2h-7.2a1.2 1.2 0 0 1-1.2-1.2v-4.8a1.2 1.2 0 0 1 1.2-1.2ZM227.2 23.4h1.2M238 23.4h1.2M235 22.8v1.2M231.4 22.8v1.2" />
+  <rect class="m-line-dim" x="244" y="20" width="30" height="4" rx="2" />
+  <path class="m-glyph" d="M278 21l3 3 3-3" />
+  <path class="m-glyph" d="M294 19l5 5M299 19l-5 5" />
+  <path class="m-rule" d="M12 32H308" />
+
+  <!-- the turn's steps pill: working, then waiting for you (folded) -->
+  <rect class="m-chip" x="20" y="36" width="144" height="14" rx="7" />
+  <path class="m-glyph" d="M150 41.5l3 3 3-3" />
+  <g class="m-leave" style="--m-at: 0.5">
+    <path class="m-glyph-on" d="M26 43a4 4 0 1 1 4 4" />
+    <rect class="m-line-dim" x="40" y="41" width="84" height="4" rx="2" />
+  </g>
+  <g class="m-light" style="--m-at: 0.5">
+    <path class="m-glyph" d="M30 48s4-2 4-5V39.5l-4-1.5-4 1.5V43c0 3 4 5 4 5z" />
+    <rect class="m-line-dim" x="40" y="41" width="104" height="4" rx="2" />
+  </g>
+
+  <!-- the ask card: waiting (.chatApproval: an accent edge and tint, as in
+       agent-approve), then sent (no fill, a subtle border) -->
+  <g class="m-leave" style="--m-at: 3.95">
+    <g class="m-appear" style="--m-at: 0.5">
+      <rect class="m-card" x="20" y="54" width="280" height="130" rx="6" />
+      <rect class="m-chip-on" x="20" y="54" width="280" height="130" rx="6" />
+    </g>
+  </g>
+  <rect class="m-rule m-light" style="--m-at: 3.95" x="20" y="54" width="280" height="112" rx="6" />
+  <g class="m-appear" style="--m-at: 0.5">
+    <path class="m-glyph-on" d="M34 68s4-2 4-5V59.5l-4-1.5-4 1.5V63c0 3 4 5 4 5z" />
+    <text class="m-label-dim" x="44" y="67">Approval needed</text>
+    <path class="m-glyph-on" d="M30 77.5l3-3-3-3M34 78.5h4" />
+    <rect class="m-line" x="44" y="73" width="136" height="4" rx="2" />
+    <rect class="m-line-dim" x="28" y="83" width="32" height="4" rx="2" />
+    <rect class="m-card" x="28" y="91" width="264" height="44" rx="4" />
+    <!-- the scrollbar, ringed (neutral) while its thumb is held -->
+    <rect class="m-key m-blink" style="--m-at: 1.3" x="280" y="92" width="12" height="42" rx="4" />
+    <rect class="m-well" x="282" y="93" width="8" height="40" rx="4" />
+    <rect class="m-line-dim" x="28" y="139" width="120" height="4" rx="2" />
+  </g>
+  <!-- the command: its first lines, then its last as the box scrolls -->
+  <g class="m-leave" style="--m-at: 1.6">
+    <g class="m-appear" style="--m-at: 0.5">
+      <text class="m-code" x="36" y="102">set -e</text>
+      <text class="m-code" x="36" y="112">cd paper</text>
+      <text class="m-code" x="36" y="122">for f in figures/*.svg; do</text>
+      <text class="m-code" x="49" y="132">inkscape --export-type=pdf "$f"</text>
+    </g>
+  </g>
+  <g class="m-appear" style="--m-at: 1.9">
+    <text class="m-code" x="36" y="102">latexmk -pdf \</text>
+    <text class="m-code" x="49" y="112">-interaction=nonstopmode \</text>
+    <text class="m-code" x="49" y="122">-outdir=build main.tex</text>
+    <text class="m-code" x="36" y="132">cp build/main.pdf .</text>
+  </g>
+  <!-- the scroll thumb, dragged to the end -->
+  <g class="m-appear" style="--m-at: 0.5">
+    <g class="m-move" style="--m-at: 1.6; --m-dx: 0; --m-dy: -28">
+      <rect class="m-line" x="282" y="121" width="8" height="12" rx="4" />
+    </g>
+  </g>
+  <!-- the answers: the two Allows disabled (the primary faded, the other
+       dim), lit as the thumb reaches the end; Don't allow always on; the
+       footnote -->
+  <g class="m-leave" style="--m-at: 3.85">
+    <g class="m-appear" style="--m-at: 0.5">
+      <rect class="m-chip" x="130" y="147" width="96" height="16" rx="5" />
+      <!-- Don't allow: a ghost, never disabled (ApprovalShell) -->
+      <rect class="m-line" x="248" y="153" width="40" height="4" rx="2" />
+      <rect class="m-line-dim" x="28" y="176" width="152" height="4" rx="2" />
+    </g>
+    <g class="m-leave" style="--m-at: 2">
+      <g class="m-appear" style="--m-at: 0.5">
+        <g class="m-dim" style="--m-at: 0.3">
+          <rect class="m-chip-on" x="28" y="147" width="96" height="16" rx="5" />
+          <text class="m-label-on" x="38" y="159">Allow once</text>
+        </g>
+        <rect class="m-line-dim" x="140" y="153" width="64" height="4" rx="2" />
+        <rect class="m-line-dim" x="28" y="168" width="200" height="4" rx="2" />
+      </g>
+    </g>
+    <g class="m-light" style="--m-at: 2">
+      <rect class="m-chip-on" x="28" y="147" width="96" height="16" rx="5" />
+      <text class="m-label-on" x="38" y="159">Allow once</text>
+      <rect class="m-line" x="140" y="153" width="64" height="4" rx="2" />
+    </g>
+  </g>
+  <!-- the status in their place: Allowed. Claude Code goes on… -->
+  <g class="m-appear" style="--m-at: 3.95">
+    <text class="m-label" x="28" y="159">Allowed</text>
+    <rect class="m-line-dim" x="88" y="153" width="96" height="4" rx="2" />
+  </g>
+
+  <!-- the hand: the scroll thumb, dragged down; Allow once; aside -->
+  <circle class="m-ripple m-press" style="--m-at: 1.4" cx="287" cy="100" r="7" />
+  <circle class="m-ripple m-press" style="--m-at: 3.75" cx="110" cy="157" r="7" />
+  <g class="m-move" style="--m-at: 4.5; --m-dx: -142; --m-dy: -13">
+    <g class="m-move" style="--m-at: 2.7; --m-dx: 177; --m-dy: -29">
+      <g class="m-move" style="--m-at: 1.6; --m-dx: 0; --m-dy: -28">
+        <g class="m-move" style="--m-at: 0.3; --m-dx: 13; --m-dy: 114">
+          <g transform="translate(250.4 168.4) scale(0.8)">
+            <path class="m-pointer" d="M2 2 L2 20 L7 15.5 L10.5 23 L14 21.5 L10.5 14 L17 14 Z" />
+          </g>
+        </g>
+      </g>
+    </g>
+  </g>
+</svg>

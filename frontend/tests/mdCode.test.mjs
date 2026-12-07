@@ -7,8 +7,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import remarkGfm from "remark-gfm";
-import remarkMath from "remark-math";
+import { remarkGfmParse as remarkGfm, remarkMathParse as remarkMath } from "../src/shared/lib/markdown.js";
 import remarkParse from "remark-parse";
 import { unified } from "unified";
 import { codeFences, codeSpans, codeTest, mapProse } from "../src/shared/lib/mdCode.js";

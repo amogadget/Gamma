@@ -30,7 +30,7 @@ Every guest login is a throwaway account of its own. `POST /api/login-guest`
 The endpoint is a sync `def` because it writes files. It is refused (403)
 on a share host and while the admin's switch is off, and answers 503 once
 the live guest accounts reach the most at once (`server_options.guest_max`:
-Settings → Users → Guests, default 500; the count and the insert are one
+Settings → Users › Sign-in, default 500; the count and the insert are one
 statement). `GAMMA_GUEST_MAX` overrides it where it is set — the public
 demo's 300, and `0`, which turns guest logins off, on every hosted
 container — and the row is then read-only. A hosted container
@@ -44,7 +44,7 @@ as one whose admin turned them off:
   leaves its Guests section out (`guest_logins_available: false` in
   `GET /api/admin/settings`, [hosted.md](hosted.md));
 - `guests.logins_open()` — that, and the **Guest sign-in** switch admins
-  set in Settings → Users → Guests (`settings` KV `guest_logins`, on until
+  set in Settings → Users › Sign-in (`settings` KV `guest_logins`, on until
   it is saved as off; `server_settings.guest_logins_enabled`). It is what
   `GET /api/server-config`'s `guest` reports, so the login page shows no
   guest button while guests are off, and what `/api/admin/settings` returns
@@ -116,7 +116,7 @@ way (`gamma/server_settings.py guest_settings`).
 ## The shared AI allowance
 
 The admin's shared provider entries (`gamma/ai_settings.py`, Settings →
-Server → Shared AI; an API key or a ChatGPT subscription the admin signs in
+AI → Models › Shared with everyone; an API key or a ChatGPT subscription the admin signs in
 to, or one of the admin's own connections shared) are what "per-server AI
 access" means. Each entry says who may use it — every account, every
 account and the guests too, or the accounts named ([ai.md](ai.md) "Shared
@@ -130,8 +130,8 @@ rolling 24 hours:
   the providers report them, `gamma/ai_usage.py`) per account per 24 h,
   `0` = unlimited (the default for both), at most 10^9. A guest account
   takes the `guests` limit, every other account (admins included) the
-  `accounts` one. Settings → Server sets these in millions of tokens
-  ([settings.md](settings.md) "Shared AI provider"); the API is in whole
+  `accounts` one. Models › Shared with everyone sets these in millions of
+  tokens ([settings.md](settings.md) "Models"); the API is in whole
   tokens;
 - `GET/PUT /api/admin/ai-providers` read and write it
   (`PUT {"allowance": {"accounts": N}}`, either key alone; anything but a
@@ -159,7 +159,7 @@ rolling 24 hours:
 
 ## Demo mode
 
-`demo_mode` is a server setting (`settings` KV, Settings → Users → Guests)
+`demo_mode` is a server setting (`settings` KV, Settings → Users › Sign-in)
 that `GAMMA_DEMO=1` overrides, reported with its source like the public
 URL. It changes presentation, not rules: guests, their expiry and the
 allowance work the same on every server. One default differs: a demo
@@ -188,7 +188,7 @@ the Document menu does not offer it to a guest.
   It is a state trigger whose own `requires` / `anyOf` (`demo: true`, or an
   empty library, which is how any new account is invited) gate only the
   offer, so the tour stays manually startable everywhere. Like every offer
-  it waits for Suggest tours ([onboarding.md](onboarding.md)).
+  it waits for Show tips ([onboarding.md](onboarding.md)).
 - The account card names when the workspace goes ("Temporary workspace ·
   deleted in 5 hours", from `guest_expires_at`, `auth/guestExpiry.js`),
   with the hint that it stays until then or until log-out. Every guest

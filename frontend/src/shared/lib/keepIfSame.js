@@ -28,6 +28,24 @@ export function sameObject(a, b, same = (x, y) => x === y) {
 export const sameItems = (a, b) =>
   a.length === b.length && a.every((x, i) => x === b[i] || JSON.stringify(x) === JSON.stringify(b[i]));
 
+// `next` with each item that reads as the same JSON as `prev`'s item of
+// its id replaced by that one, and `prev` itself when every item is kept
+// in its place: a refetched list whose unchanged items keep their identity
+// (comment threads, comments/useComments.js; a computer agent's messages,
+// chat/computer/useComputerChat.js), so memoized rows draw only what changed.
+export function keepEach(prev, next) {
+  if (!prev?.length) return next;
+  const old = new Map(prev.map((item) => [item.id, item]));
+  let same = prev.length === next.length;
+  const out = next.map((item, i) => {
+    const was = old.get(item.id);
+    const kept = was && JSON.stringify(was) === JSON.stringify(item) ? was : item;
+    if (kept !== prev[i]) same = false;
+    return kept;
+  });
+  return same ? prev : out;
+}
+
 // `prevRef.current.value` while `next` reads as the same JSON, else `next`:
 // for a derived list of rebuilt objects, where only their text tells two
 // apart. The ref holds `{json, value}` and starts as `{json: "", value: []}`.

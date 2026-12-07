@@ -46,7 +46,7 @@ function arrive(kind, node) {
 // What a copy must not carry: a guide anchor would let the guide find the
 // copy in place of a live surface. Ids go too, save inside a drawing, whose
 // clip paths, markers and styles point at its own.
-const DROP = ["data-guide", "data-tour", "autofocus"];
+const DROP = ["data-guide", "autofocus"];
 
 // A copy of `node` as it stands. cloneNode takes the markup; this adds the
 // state the markup does not hold: what a field holds, how far something is
@@ -126,8 +126,9 @@ export function standBack(copy, at) {
 // copy goes in once it has gone, in a microtask, so before the browser
 // paints a frame without it. Nothing happens when `node` stays (its ref was
 // handed over, StrictMode mounted it again), when its place went with it
-// (the button its popover hung from closed too), when it was not shown, or
-// when another of its kind has arrived meanwhile (in the same commit).
+// (the button its popover hung from closed too) or was hidden with it, when
+// it was not shown, or when another of its kind has arrived meanwhile (in
+// the same commit).
 export function leave(node, kind) {
   if (!node?.isConnected || reducedMotion() || node.ownerDocument.hidden) return;
   const style = getComputedStyle(node);
@@ -149,6 +150,9 @@ export function leave(node, kind) {
     if (inFlow) standBack(copy, at);
     else at.parent.insertBefore(copy, at.next?.parentNode === at.parent ? at.next : null);
     for (const [el, top, left] of scrolls) { el.scrollTop = top; el.scrollLeft = left; }
+    // Its place hidden in the same commit (Help in Settings' column, which
+    // goes with it): nothing would be seen, and no animation would end.
+    if (!copy.getClientRects().length) { copy.remove(); return; }
     if (!leaving.has(kind)) leaving.set(kind, new Set());
     leaving.get(kind).add(copy);
     const done = () => { copy.remove(); leaving.get(kind)?.delete(copy); };

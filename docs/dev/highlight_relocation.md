@@ -56,6 +56,9 @@ In the web app:
   outline, the tip's move button.
 - `pdf/HighlightReview.jsx`, `pdf/highlightReview.js`: the review card, its
   queue, steps and note, the next one after a decision, Discard's step.
+  The card is a chunk of its own (a `lazySurface` of PdfViewer's), fetched
+  once the page shows a highlight to review; which card is open and the
+  steps taken are `pdf/useHighlightReview.js`, which every PDF holds.
 - `shared/lib/wordDiff.js`: the card's word comparison.
 - `shared/model/blockModel.js`: `placedToCheck`, `placeToReview`,
   `roughMatchPercent`, `acceptedPosition`, `closestPlace`,
@@ -65,7 +68,7 @@ In the web app:
 - `app/App.jsx`: Accept, Use closest match, Discard and a step's undo, the
   notes following the card, move mode, the Document menu's rows, the
   replacement's message.
-- `app/prefDefs.js`, `settings/SettingsDialog.jsx`: the thresholds.
+- `app/prefDefs.js`, `settings/SettingsReading.jsx`: the thresholds.
 - `tasks/taskKinds.js`, `tasks/useAppJobs.js`: the task row and the summary
   when a run ends.
 
@@ -717,7 +720,7 @@ already reading `now` counts in none, so a second run writes nothing. A
 respelled quote reaches Zotero (`annotationText`) and a synced vault's
 callout as any changed quote does.
 
-**Forgetting the recognized text** (`pdf_ocr.forget_recognized`) respells
+**Forgetting the recognized text** (`ocr_run.forget_recognized`) respells
 the other way first, while the recognized words are still live:
 `respell_quotes(…, back=True)` swaps the two readings, so `was` is the
 recognized words and `now` the layer, under the same guards. A highlight
@@ -753,7 +756,7 @@ respell can run twice without harm; a failure there is logged and the
 placements stand. When the outgoing file's text was recognized and the
 new one's is not, the replacement's answer says so
 (`text_not_recognized`, [api.md](api.md) "Pages"), and the web app's
-status line asks to choose Recognize text in this PDF where the Document
+status line asks to choose Run OCR on this PDF where the Document
 menu offers it.
 
 ## The thresholds
@@ -762,15 +765,20 @@ Two numbers, set by hand and not calibrated, decide what the rough search
 may apply. `ROUGH_APPLY` (0.8) is the confidence from which the best place
 is applied. `ROUGH_MIN_CHARS` (12) is the folded length of a needle or
 piece under which only an exact copy counts. They are the defaults. An
-account sets its own in Settings → Reading & editing › Replacing a PDF
-([settings.md](settings.md) "The Settings dialog"):
+account sets its own in Settings → Reading & editing › Opening & replacing PDFs
+([settings.md](settings.md) "The Settings dialog"), where *Highlight
+matching* is one slider over both (`settings/highlightMatching.js`):
 
-- **Apply a rough match from** (`relocateMinMatch`): 50 to 100% in steps of
-  5, default 80, a `Stepper` with Reset. At 100% only an exact copy moves a
-  highlight.
-- **Passages shorter than this must match exactly** (`relocateExactChars`):
-  0 to 60 characters, default 12, a `UnitInput` committed on blur. At 0
-  every passage may match roughly.
+- It sets **how alike** a changed passage must read to move
+  (`relocateMinMatch`), 50 to 100% in steps of 5, default 80, from
+  Loosely to Exactly. At 100% only an exact copy moves a highlight.
+- The **shortest rough match** (`relocateExactChars`) follows it on one
+  line, 2 characters for every 5% over 50 (`exactFor`): 0 at 50%, 12 at
+  the default 80%, 20 at 100%, where the old presets Loosely (65% and 6),
+  Balanced and Strictly stood. At 0 every passage may match roughly.
+- A pair set otherwise (by hand before the slider, or a profile from
+  elsewhere; the codec still takes 0 to 60 characters) keeps its numbers,
+  which the row's line says, until the slider moves.
 
 Both are account preferences in `PREFS`, kept in the profile and synced.
 Their codecs, `stepClamped(50, 100, 5)` and `intClamped(0, 60)`, read a
@@ -922,7 +930,7 @@ A lost or pending highlight has no title, not even its comment's (a link
 region keeps its own), since its review card says what happened. The flags
 are the viewer's alone: exports and the AI read the position as any other.
 
-**The review card** (`HighlightReview.jsx`, `useHighlightReview`). Hovering
+**The review card** (`HighlightReview.jsx`, `useHighlightReview.js`). Hovering
 a dashed or hollow highlight opens a card anchored to it after 150 ms. The
 card waits 200 ms as the pointer leaves, so the pointer can cross into it.
 Leaving both closes it, as `NoteBadge`'s tip does. Only those highlights'

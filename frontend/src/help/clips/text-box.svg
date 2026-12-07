@@ -1,0 +1,120 @@
+<svg viewBox="0 0 320 200" xmlns="http://www.w3.org/2000/svg" focusable="false" data-len="5.6" data-beats="1.3 2.35 4.15" aria-label="The Text tool puts typed words on the page, and the box is a note in Notes with a T marker">
+  <!-- A text box on the page (docs/dev/text_boxes.md). The PDF viewer with
+       its tool column, the pen lit, and the markup strip open over the top
+       of the page (MarkupToolbar.jsx): a pen and a highlighter, a
+       separator, the eraser, the lasso, Text, Picture, a separator, the
+       hand, a separator, More and close (Undo and Redo, in the strip's
+       second group, are left off). Text is pressed and stays armed. A drag
+       across the empty space under a paragraph sets the box's width
+       (Text (T): "tap the page to type, or drag to set the width";
+       textBox.js placeBox: w = |end.x - start.x|, auto false, its first
+       line at the drag's start): the drag's ghost (markup.css
+       .textBoxGhost, 1px dashed accent) grows under the pointer, and on
+       release the box is made there at that width, edited at once
+       (.textBox.editing, the same 1px dashed accent outline), so one
+       frame stands for both: m-ghost, the dashed accent outline a drag
+       carries, its faint fill the one thing the app does not draw. The
+       words are typed into it with room to spare; the pointer moves off
+       the line. The box is a note, made on release (useTextBoxes.js
+       onBoxCreate): its row comes at the end of Notes, the T marker in
+       the dot's slot (BlockTree.jsx textBoxMarker), and fills with the
+       same words as they are typed, then swells once. Beats: 1.3 Text,
+       2.35 the drag, 4.15 the note. The accent is the box. -->
+
+  <!-- the viewer: its tool column (zoom out, zoom in, fit width, the pen
+       lit, record: App.jsx viewerTool), and the page with an empty space
+       under a paragraph -->
+  <rect class="m-well" x="12" y="12" width="192" height="176" rx="6" />
+  <rect class="m-card" x="18" y="62" width="16" height="76" rx="4" />
+  <circle class="m-glyph" cx="25.5" cy="70.5" r="3.5" />
+  <path class="m-glyph" d="M30.5 75.5l-2.15-2.15M24 70.5h3" />
+  <circle class="m-glyph" cx="25.5" cy="84.5" r="3.5" />
+  <path class="m-glyph" d="M30.5 89.5l-2.15-2.15M24 84.5h3M25.5 83v3" />
+  <path class="m-glyph" d="M21 96v8M31 96v8M23.5 100h5M24.5 98.5l-1 1.5 1 1.5M27.5 98.5l1 1.5-1 1.5" />
+  <rect class="m-chip" x="19" y="107" width="14" height="14" rx="3" />
+  <path class="m-glyph" d="M30.6 110.4a1 1 0 0 0-2-2L21.9 115.1L21 118L23.9 117.1Z" />
+  <rect class="m-glyph" x="23.5" y="123" width="5" height="7" rx="2.5" />
+  <path class="m-glyph" d="M21.5 128a4.5 4.5 0 0 0 9 0M26 132.5v2" />
+
+  <rect class="m-card" x="40" y="20" width="156" height="160" rx="2" />
+  <rect class="m-line" x="52" y="44" width="84" height="6" rx="3" />
+  <rect class="m-line-dim" x="52" y="56" width="128" height="4" rx="2" />
+  <rect class="m-line-dim" x="52" y="64" width="124" height="4" rx="2" />
+  <rect class="m-line-dim" x="52" y="72" width="128" height="4" rx="2" />
+  <rect class="m-line-dim" x="52" y="80" width="76" height="4" rx="2" />
+  <rect class="m-well" x="52" y="124" width="56" height="36" rx="2" />
+  <path class="m-glyph" d="M58 152L67 142L76 146L86 134L100 139" />
+  <rect class="m-line-dim" x="116" y="126" width="64" height="4" rx="2" />
+  <rect class="m-line-dim" x="116" y="134" width="58" height="4" rx="2" />
+  <rect class="m-line-dim" x="116" y="142" width="64" height="4" rx="2" />
+  <rect class="m-line-dim" x="116" y="150" width="40" height="4" rx="2" />
+  <rect class="m-line-dim" x="52" y="168" width="128" height="4" rx="2" />
+
+  <!-- the text box: the drag's ghost growing with the pointer from 60 to
+       140, then the box edited there at that width -->
+  <g transform="translate(60 94)">
+    <g class="m-grow-x" style="--m-at: 2.4">
+      <rect class="m-ghost" x="0" y="0" width="80" height="16" rx="2" />
+    </g>
+  </g>
+  <text class="m-label m-type" style="--m-at: 3.1; --m-dur: 0.9" x="64" y="106">See Fig. 2</text>
+
+  <!-- the markup strip over the top of the page; Text pressed and armed -->
+  <rect class="m-shadow" x="46" y="18" width="146" height="20" rx="6" />
+  <rect class="m-card" x="46" y="16" width="146" height="20" rx="6" />
+  <path class="m-glyph" d="M60.6 21.4a1 1 0 0 0-2-2L51.9 26.1L51 29L53.9 28.1Z" />
+  <path class="m-glyph" d="M67 27l6-6 2.5 2.5-6 6h-2.5zM65 32h10" />
+  <path class="m-rule" d="M80 20v12" />
+  <path class="m-glyph" d="M85 28l5-5 3.5 3.5-5 5h-3.5zM87.5 25.5l3.5 3.5" />
+  <ellipse class="m-glyph" cx="103" cy="24.5" rx="5" ry="3.5" />
+  <path class="m-glyph" d="M100 27.5c-1 1.5 0 3.5 1.5 3" />
+  <rect class="m-well m-light" style="--m-at: 1.35" x="109" y="18" width="16" height="16" rx="4" />
+  <path class="m-glyph" d="M113 22.5v-1h8v1M117 21.5v9M115.5 30.5h3" />
+  <rect class="m-glyph" x="127" y="21" width="10" height="10" rx="1.5" />
+  <path class="m-glyph" d="M128 29.5l3-3 2 2 2-2 2 2" />
+  <path class="m-rule" d="M142 20v12" />
+  <path class="m-glyph" d="M149 31c-2 0-3-2-3-4v-2M149 31h4c1.5 0 2.5-1.5 2.5-3v-5M149 25v-4M152 25v-5M155.5 25v-2" />
+  <path class="m-rule" d="M160 20v12" />
+  <path class="m-glyph" d="M166 26h.01M170 26h.01M174 26h.01" />
+  <path class="m-glyph" d="M180 22l7 7M187 22l-7 7" />
+
+  <!-- Notes: its header, the notes so far, the box's row landing at the
+       end. Rows start at x 230, after the slot of a marker. -->
+  <rect class="m-card" x="212" y="12" width="96" height="176" rx="6" />
+  <path class="m-glyph" d="M219 19h.01M222 19h.01M219 22h.01M222 22h.01M219 25h.01M222 25h.01" />
+  <text class="m-label" x="228" y="26">Notes</text>
+  <path class="m-glyph" d="M296 19l5 5M301 19l-5 5" />
+  <path class="m-rule" d="M212 32H308" />
+  <rect class="m-line-dim" x="230" y="44" width="66" height="4" rx="2" />
+  <rect class="m-line-dim" x="230" y="52" width="48" height="4" rx="2" />
+  <rect class="m-line-dim" x="230" y="64" width="58" height="4" rx="2" />
+  <rect class="m-line-dim" x="238" y="72" width="44" height="4" rx="2" />
+  <!-- the box's row, 12 under them, made on release: the T marker comes
+       with the box, its words are typed with the box's; the whole row
+       swells once when they are in -->
+  <g class="m-pulse" style="--m-at: 4.15">
+    <g transform="translate(216 82)">
+      <g class="m-pop" style="--m-at: 2.95">
+        <rect class="m-chip" x="0" y="0" width="12" height="12" rx="2" />
+        <path class="m-glyph" d="M3 3.5v-1h6v1M6 2.5v7M4.5 9.5h3" />
+      </g>
+    </g>
+    <text class="m-label m-type" style="--m-at: 3.1; --m-dur: 0.9" x="230" y="92">See Fig. 2</text>
+  </g>
+
+  <!-- the hand: Text, a drag across the empty space, then off the line it
+       types -->
+  <circle class="m-ripple m-press" style="--m-at: 1.3" cx="119" cy="31" r="7" />
+  <circle class="m-ripple m-press" style="--m-at: 2.35" cx="60" cy="102" r="7" />
+  <g class="m-move" style="--m-at: 3.2; --m-dx: -24; --m-dy: 2">
+    <g class="m-move" style="--m-at: 2.4; --m-dx: -80; --m-dy: 0">
+      <g class="m-move" style="--m-at: 1.55; --m-dx: 59; --m-dy: -71">
+        <g class="m-move" style="--m-at: 0.3; --m-dx: 31; --m-dy: 157">
+          <g transform="translate(162.4 98.4) scale(0.8)">
+            <path class="m-pointer" d="M2 2 L2 20 L7 15.5 L10.5 23 L14 21.5 L10.5 14 L17 14 Z" />
+          </g>
+        </g>
+      </g>
+    </g>
+  </g>
+</svg>

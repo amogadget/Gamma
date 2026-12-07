@@ -13,3 +13,13 @@ android/gradlew text eol=lf
 # Tesseract's models (backend/tessdata) are binary, checked against the
 # sha256 their README names: no line-ending conversion, no text diff
 *.traineddata binary
+# The citation styles and locales (frontend/src/citations/) are the CSL
+# project's files byte for byte, checked against the SHA-256 their README
+# names: no line-ending conversion
+frontend/src/citations/styles/*.csl -text
+frontend/src/citations/locales/* -text
+# The docs copies of the clips and the Help page are generated
+# (frontend/tools/helpClips.mjs) as LF, and tests/helpClips.test.mjs
+# compares them with what it would write: LF whatever core.autocrlf says
+docs/user_guide/clips/*.svg text eol=lf
+docs/user_guide/help.md text eol=lf

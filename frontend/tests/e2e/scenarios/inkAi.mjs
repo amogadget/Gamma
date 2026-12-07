@@ -401,10 +401,12 @@ export async function inkAiScenarios({ server, browser, alice, bob, makePdf, ste
       // the box lands on the page while the reply runs on, and show_page took the PDF to page 2
       await until(async () => (await strokes()) === 1, { what: "the agent's box on page 1" });
       await until(async () => (await secondTop()) < before - 200, { what: "the PDF moved to page 2" });
-      // the change's row reverts it, and the box goes from the page
+      // allowed on its card, the change stands (no suggestion); its row undoes it, and the box goes from the page
       const row = dock.locator(".chatChange", { hasText: "Drew on" });
-      await row.getByRole("button", { name: "Revert this change" }).click();
-      await row.locator(".chatChangeTag", { hasText: "Reverted" }).waitFor();
+      await row.getByRole("button", { name: "Undo this change" }).waitFor();
+      assertEq(await row.locator(".chatChangeTag").count(), 0, "it stands");
+      await row.getByRole("button", { name: "Undo this change" }).click();
+      await row.locator(".chatChangeTag", { hasText: "Undone" }).waitFor();
       await until(async () => (await strokes()) === 0, { what: "the box taken back" });
       assertNoProblems(P);
     } finally {

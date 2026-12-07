@@ -4,7 +4,7 @@ The Play listing of the Android app, package `com.gammapdf.gamma`: the
 copy, the graphics, the answers to the Play Console's declarations, and
 the steps from a new personal developer account to production, through
 the closed test such an account must run first. How a release reaches
-Play (the APK on GitHub, the bundle to the internal track), the Play App
+Play (the APK on GitHub, the bundle to the internal and closed tracks), the Play App
 Signing choice and the service account's setup are in
 [docs/dev/android.md "Publishing on Google Play"](../docs/dev/android.md#publishing-on-google-play)
 and [docs/dev/github_actions.md "Google Play, once"](../docs/dev/github_actions.md#google-play-once);
@@ -160,7 +160,7 @@ a placeholder that only lists its model.
 
 Tablet screenshots are still to make. A tablet's WebView has no "Mobile"
 in its user agent, so the web app gives it the compact layout only while
-upright and the desktop's docks in landscape (`frontend/src/app/App.jsx`,
+upright and the desktop's docks in landscape (`frontend/src/app/useIsPhone.js`,
 `PHONE_MQ`); the landscape set needs a tablet emulator and shots of its
 own.
 
@@ -470,15 +470,18 @@ The steps, once, from the account to production:
    it covers every tester, who is matched by their Play account's country
    ([countries](https://support.google.com/googleplay/android-developer/answer/7550024)).
    The opt-in link appears once the closed release has passed review;
-   send it then. Testers install from Google Play. Since Play's build and
+   send it then. From then on CI sends each release to the closed track
+   as well as the internal one (`PLAY_TRACK=internal,alpha`,
+   [docs/dev/github_actions.md "Google Play, once"](../docs/dev/github_actions.md#google-play-once)),
+   so nothing is promoted by hand. Testers install from Google Play. Since Play's build and
    the GitHub APK have one signer, Android takes Play's build over a
    GitHub APK of the same or a lower versionCode, and This device's
    library stays
    ([app updates](https://developer.android.com/google/play/app-updates)).
 9. **Fourteen days.** Keep at least 12 testers opted in for 14 days in a
    row (the Console's Dashboard counts them). Google looks at real use:
-   ship the fixes testers report through the usual releases (CI to
-   internal, then promoted to the closed track), note what changed, and
+   ship the fixes testers report through the usual releases (CI to the
+   internal and closed tracks), note what changed, and
    collect the feedback under Monitor and improve → Ratings and reviews →
    *Testing feedback*: the application asks for a summary of it.
 10. **Production access.** **Apply for production** from the Dashboard:
@@ -502,5 +505,5 @@ The steps, once, from the account to production:
     <https://play.google.com/store/apps/details?id=com.gammapdf.gamma>,
     so the release notes carry the Google Play button; leave it unset
     before then, since only the closed test's testers can use its opt-in
-    link. CI keeps feeding the internal track; each release is promoted
-    by hand, and later ones can be staged.
+    link. CI keeps feeding the testing tracks; each release is promoted
+    to production by hand, and later ones can be staged.

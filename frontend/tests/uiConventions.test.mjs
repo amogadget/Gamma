@@ -142,6 +142,11 @@ test("stylesheets: hover reveals, labels, motion, the font shorthand, fields", (
   assert.deepEqual(css(`.fooInput { font: inherit; }`), [], "a field is no zoomed control");
   assert.deepEqual(css(`.x textarea { font: inherit; }`), []);
   assert.deepEqual(css(`.b { font-family: inherit; font-weight: inherit; line-height: inherit; }`), []);
+  const settingsCss = (text) => rules(text, "settings/thing.css");
+  assert.deepEqual(settingsCss(`.sortBtn { font-size: inherit; }`), ["inherit-size"], "a control scaled twice");
+  assert.deepEqual(settingsCss(`.sortBtn { font-size: var(--fs-xs); }`), []);
+  assert.deepEqual(settingsCss(`.x .keyInput { font-size: inherit; }`), [], "a field is no zoomed control");
+  assert.deepEqual(css(`.sortBtn { font-size: inherit; }`), ["inherit-size"], "in any stylesheet");
 
   assert.deepEqual(css(`.f:focus { border-color: var(--accent); }`), ["field-focus"]);
   assert.deepEqual(css(`.f:focus-visible { border-color: var(--accent); }`), []);

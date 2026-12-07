@@ -18,7 +18,7 @@ in [dev/debugging.md](../dev/debugging.md#local-changes-test-the-affected-module
 | `npm start`, `desktop/start.cmd` | a normal window on the real profile | the developer's own start |
 | `frontend/tests/e2e` | headless | `--headed`: a window per worker |
 | The extension's e2e, `latexEditor.mjs`, `markdownSecurity.mjs` | headless | `--headed` |
-| `tools/readme-media`, `tools/branding`, `tools/user_guide` | headless | none: what they make is pixels at a fixed screen |
+| `tools/readme-media`, `tools/branding`, `frontend/tools/clipFrames.mjs` | headless | none: what they make is pixels at a fixed screen |
 | An Android emulator | a window | `-no-window`, as CI starts it; `shoot-play.mjs` was run that way |
 | The iPad's XCTest | Mac only, no window under `xcodebuild` | none |
 

@@ -1,13 +1,19 @@
 {
-  "about": "How a chat message that ran a skill reads outside the model's turn (docs/dev/skills.md 'Titles and exports'): gamma/skills.py display and title, frontend/src/chat/skills.js skillText and skillTitle. display is the whole message as Copy message, the export and an agent's earlier messages show it: '/name', then a space and the text, or a blank line and the text when it opens with a quoted passage; the text alone without a skill. title is a conversation's name when the user never gave one: the first non-blank line that is not a quote, after '/name' when the message ran a skill, its blanks folded to one space and cut to 80 characters.",
+  "about": "How a chat message that ran skills reads outside the model's turn (docs/dev/skills.md 'Titles and exports'): gamma/skills.py of_message, display and title, frontend/src/chat/skills.js skillsOf, skillText and skillTitle. A message keeps its skills' mentions in its text (`skills`); one from before several (`skill`, its mention cut off the text) reads with '/name' put back ahead of its first non-blank line that is not a quote, after its quotes when it has nothing else, or alone. display is the whole message as Copy message, the export and an agent's earlier messages show it; title is a conversation's name when the user never gave one: the first non-blank line that is not a quote, its blanks folded to one space and cut to 80 characters. `skills` is what the message reads as running.",
   "cases": [
-    {"skill": null, "text": "What does Fig. 2 show?", "display": "What does Fig. 2 show?", "title": "What does Fig. 2 show?"},
-    {"skill": null, "text": "> a passage\n\nWhy?", "display": "> a passage\n\nWhy?", "title": "Why?"},
-    {"skill": {"id": "builtin:summarize", "name": "summarize", "args": ""}, "text": "", "display": "/summarize", "title": "/summarize"},
-    {"skill": {"id": "builtin:summarize", "name": "summarize", "args": "the methods"}, "text": "", "display": "/summarize", "title": "/summarize"},
-    {"skill": {"id": "builtin:summarize", "name": "summarize", "args": "the methods"}, "text": "the methods", "display": "/summarize the methods", "title": "/summarize the methods"},
-    {"skill": {"id": "builtin:review", "name": "review", "args": "the methods"}, "text": "> a passage\n\nthe methods", "display": "/review\n\n> a passage\n\nthe methods", "title": "/review the methods"},
-    {"skill": {"id": "builtin:explain", "name": "explain", "args": ""}, "text": "> only a passage", "display": "/explain\n\n> only a passage", "title": "/explain"},
-    {"skill": {"id": "x1", "name": "journal-club", "args": "a  b"}, "text": "a  b\nsecond line", "display": "/journal-club a  b\nsecond line", "title": "/journal-club a b"}
+    {"message": {"text": "What does Fig. 2 show?"}, "skills": [], "display": "What does Fig. 2 show?", "title": "What does Fig. 2 show?"},
+    {"message": {"text": "> a passage\n\nWhy?"}, "skills": [], "display": "> a passage\n\nWhy?", "title": "Why?"},
+    {"message": {"text": "Can you /explain eq. 3 for an undergraduate?", "skills": [{"id": "builtin:explain", "name": "explain", "args": "eq. 3 for an undergraduate?"}]},
+     "skills": ["builtin:explain"], "display": "Can you /explain eq. 3 for an undergraduate?", "title": "Can you /explain eq. 3 for an undergraduate?"},
+    {"message": {"text": "> a passage\n\n/summarize then /review it", "skills": [{"id": "builtin:summarize", "name": "summarize", "args": "then it"}, {"id": "builtin:review", "name": "review", "args": "it"}]},
+     "skills": ["builtin:summarize", "builtin:review"], "display": "> a passage\n\n/summarize then /review it", "title": "/summarize then /review it"},
+    {"message": {"text": "plain words", "skills": [], "skill": {"id": "builtin:review", "name": "review", "args": ""}},
+     "skills": [], "display": "plain words", "title": "plain words"},
+    {"message": {"text": "", "skill": {"id": "builtin:summarize", "name": "summarize", "args": ""}}, "skills": ["builtin:summarize"], "display": "/summarize", "title": "/summarize"},
+    {"message": {"text": "", "skill": {"id": "builtin:summarize", "name": "summarize", "args": "the methods"}}, "skills": ["builtin:summarize"], "display": "/summarize", "title": "/summarize"},
+    {"message": {"text": "the methods", "skill": {"id": "builtin:summarize", "name": "summarize", "args": "the methods"}}, "skills": ["builtin:summarize"], "display": "/summarize the methods", "title": "/summarize the methods"},
+    {"message": {"text": "> a passage\n\nthe methods", "skill": {"id": "builtin:review", "name": "review", "args": "the methods"}}, "skills": ["builtin:review"], "display": "> a passage\n\n/review the methods", "title": "/review the methods"},
+    {"message": {"text": "> only a passage", "skill": {"id": "builtin:explain", "name": "explain", "args": ""}}, "skills": ["builtin:explain"], "display": "> only a passage\n\n/explain", "title": "/explain"},
+    {"message": {"text": "a  b\nsecond line", "skill": {"id": "x1", "name": "journal-club", "args": "a  b"}}, "skills": ["x1"], "display": "/journal-club a  b\nsecond line", "title": "/journal-club a b"}
   ]
 }

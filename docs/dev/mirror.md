@@ -18,7 +18,7 @@ link's engine shares),
 on the remote), `gamma/routers/mirrors.py` (the mirror API on the server
 that holds the copy), `gamma/publish.py` + `gamma/routers/publish.py`
 (publishing a page to the share host, below), `frontend/src/settings/SettingsMirrors.jsx` (Settings →
-Workspaces → Clones and Zotero links), `frontend/src/collaboration/MirrorPopover.jsx`
+Workspaces, the list's synced rows), `frontend/src/collaboration/MirrorPopover.jsx`
 (the header's sync pill, its settings and review views),
 `frontend/src/collaboration/MergeResolver.jsx` (the merge chip on a block
 row) with `frontend/src/collaboration/conflictKinds.js` (what each kind of
@@ -34,7 +34,7 @@ cadence" below), records its conflicts and log lines in the same
 `sync_conflicts` and `sync_log` tables (through `sync_engine._conflict`
 and `_note`, read back by `list_conflicts`, `list_log` and
 `open_conflict_mark`), and shows on the same surfaces: the pill, its
-popover, the conflict card and Settings' Clones and Zotero links section take a `kind`
+popover, the conflict card and Settings' synced rows take a `kind`
 ([zotero_sync.md](zotero_sync.md#frontend)). A workspace is a clone, a
 publication or a Zotero link, never two of these: `create_mirror` refuses
 a workspace a link keeps (detached included), publishing refuses it too
@@ -194,7 +194,8 @@ the frontend changes: editing a mirror is editing a workspace.
   Both go through the placed-objects table, `ops.PLACED_KEYS`
   ([collab.md](collab.md) "same-box merge").
 - A push whose answer was lost is judged by the parts the merge merges
-  (`_unlanded`, `_placed_again`). What goes again goes onto the remote's
+  (`_unlanded`, `ops.placed_again`, which a Reject of a person's frame
+  change shares). What goes again goes onto the remote's
   value, with that value as its base. A part the remote shows as ours, or
   changed since, counts as landed.
   - A text box goes key by key: the keys of ours the remote still shows
@@ -351,8 +352,17 @@ does not hide it. When the two differ the round stops (`FormatMismatch`):
 - **A remote from before the check** names no `format`, and its rounds run
   as before. The check runs in the copy's engine, so it protects copies
   that run this release or a later one.
-- **Step 55** (`positions`, [migrations.md](migrations.md)) is the newest
-  format move, from 52: the kind column reads a picture's regions
+- **Step 72** (`citations`, [migrations.md](migrations.md)) is the newest
+  format move, from 55: a paper's record gains the issue and the month its
+  cached BibTeX entry holds, and new keys a citation reads (`issue`,
+  `journal_abbr`, `date`, `url`, [citations.md](citations.md#the-record-a-citation-reads)).
+  An older copy's metadata popover rebuilds the record from the fields it
+  knows, so an edit there would erase them on the other side; until both
+  sides run the step, the round pauses. The step rewrites both copies
+  alike, the stored bases too, so a pair that has run it has nothing to
+  send for it.
+- **Step 55** (`positions`, [migrations.md](migrations.md)) moved the
+  format from 52: the kind column reads a picture's regions
   (`image_position`) as highlights, and a work folder's file too large to
   keep is a document at `listed` ([documents.md](documents.md) "The listed
   state"), which an older copy's op path refuses as a 400 and would stop a
@@ -920,29 +930,35 @@ vault's too (`GET /api/folder-links/{id}/conflicts?page=`,
 is an ordinary edit the next round pushes. The lists in the pill and in
 Settings jump to the block (`gamma:jump`).
 
-### Settings → Workspaces → Clones and Zotero links (`SettingsMirrors.jsx`)
+### Settings → Workspaces (`SettingsMirrors.jsx`)
 
-- One row per clone. Its avatar is its state (the same reading as the pill:
-  a spinning refresh while a round runs, a check when up to date, a warning
-  on a problem, an unlink glyph when detached), then the name with its tags
-  (*open*, *receive only*, *detached*, *problem* or *update needed*,
-  *unpushed edits*, *N conflicts*), *clone of X · origin host* and one short status line
+- A clone is a row of the pane's one list of workspaces, under its Synced
+  chip with the Zotero links: a `SyncLinkRow`, the row a publication has
+  too, the kit's `Row` as every workspace's is. Its glyph is its state
+  (the same reading as the pill: a spinning refresh while a round runs,
+  a check when up to date, a warning on a problem, an unlink glyph when
+  detached). Beside the name are *open* and
+  at most one state word (`syncTag`: *detached*, *update needed*,
+  *problem* or *unsent edits*); under it *clone of X · origin host* (with
+  *receive only* where it only receives) and one short status line
   (progress and the file in flight while a round runs; *up to date 14:37 ·
-  2 pages pulled* after; *local edits not pushed yet* while `pending_local`).
-  The list is read again every 2 s while any row's round is asked for
-  or runs (`useMirrors`), so the progress moves.
+  2 pages pulled* after; *local edits not sent yet* while `pending_local`).
+  The list is read again every 2 s while any row's round is asked for or
+  runs (`useMirrors`), so the progress moves.
 - Actions: Open, *Sync* (*Reattach* when detached; it follows the round
   to its end, the row moving meanwhile, and the dialog's status line then
-  says how it went), *Conflicts* (the same
-  cards, each resolved there or opened on its block) and a "more"
-  `ActionMenu`: *Force pull*, *Force push* (off on a receive-only clone),
-  *Detach*, and a danger *Remove origin*. The forces and the removal are
-  confirmed by the shared confirm box.
-- No intro paragraph: the empty state ("No clones or Zotero links yet.")
-  says in one sentence each what a clone and a Zotero link are. The
-  section's create buttons wait until the clones and links are read, so
-  *Into* never offers a workspace one of them holds.
-- *Clone a remote workspace* asks for the origin server's address, a write
+  says how it went), *Conflicts (n)* while some wait (a page in the list's
+  place, under the "Workspaces ›" crumb: the same cards, each resolved
+  there or opened on its block) and a "more" `ActionMenu`, led by the
+  workspace's own rows, every workspace row's: *Manage…* (rename, Duplicate…,
+  delete) and Data (export, merge, restore); then under Sync *Force pull*,
+  *Force push* (off on a receive-only clone), *Detach* and a danger
+  *Remove origin*. A detached clone's Sync group holds only Remove origin,
+  Reattach being its button. The forces and the removal are confirmed by
+  the shared confirm box.
+- *Clone a remote workspace…* is in the list's **New** menu, which waits
+  until the clones and links are read, so *Into* never offers a workspace
+  one of them holds. It asks for the origin server's address, a write
   token made there, *Into* (a new workspace, or one of yours: an imported
   backup, a clone whose origin was removed, with *If a page differs*: take
   remote's or keep local), a name and the direction as two `IconChoices`
@@ -952,8 +968,9 @@ Settings jump to the block (`gamma:jump`).
 
 A publication is not a clone, and the UI keeps the two apart.
 `GET /api/workspaces/mine` and `/api/session` give a workspace that
-publishes `publishing: true` and leave its `mirror_of` empty, so it stays in
-Settings' Personal list and the desktop switcher never calls it a clone.
+publishes `publishing: true` and leave its `mirror_of` empty, so it stays a
+personal workspace in Settings' list and the desktop switcher never calls
+it a clone.
 `isPublication(info)` (a non-null `page_filter`) is how the frontend tells a
 mirror's own answer apart.
 
@@ -1029,13 +1046,16 @@ mirror's own answer apart.
   detached publication still offers *Reattach*). The first publication in
   a workspace sets `publishing` on the open workspace, so the pill appears
   without a reload.
-- **Settings → Account & sync** (`SettingsSync.jsx`, `PublishingSection`
-  in `SettingsMirrors.jsx`) lists publications under *Publishing*; the
+- **Settings → Account & sync** (`SettingsAccount.jsx`, `PublishingSection`
+  in `SettingsMirrors.jsx`) lists publications under *Publishing*, shown
+  once the account is linked to Gamma Cloud or a publication has pages; the
   pill's gear link opens this pane for a publication and Workspaces for
-  a clone. A row has the state avatar, the workspace's name with its tags,
-  *N published pages · host* (every page there, the pages inside the
-  published ones included, as the plan counts them), the status line, a *Conflicts* button when
-  any wait, and a "more" menu with *Sync now* and a danger *Stop
+  a clone. A row is the clones' `SyncLinkRow`: the state glyph, the
+  workspace's name with *open* and its one state word (*unsent edits*,
+  *update needed*, *problem*), *N published pages · host* (every page
+  there, the pages inside the published ones included, as the plan counts
+  them), the status line, a *Conflicts (n)* button when any wait, and a
+  "more" menu with *Sync now* and a danger *Stop
   publishing all* (confirmed, then `DELETE /api/pages/{id}/publish?ws=`
   for every page in the filter). Open conflicts there raise the
   `publish-conflicts` notice on that pane.
@@ -1090,9 +1110,8 @@ address").
   the page's session, starts (or makes) a local server, signs into it with
   the seeded admin credentials, creates the mirror there and moves the
   window to it ([desktop/docs/architecture.md](../../desktop/docs/architecture.md)).
-- **Any Gamma**: Settings → Workspaces → Clones and Zotero links →
-  *Clone a remote workspace*: the server address and a write token made
-  there.
+- **Any Gamma**: Settings → Workspaces → New → *Clone a remote
+  workspace…*: the server address and a write token made there.
 
 **Detach and reattach.** *Detach* (`POST /api/mirrors/{ws}/detach`) sets
 the mirror's `mode` to `off`: no round runs and the workspace lists as an

@@ -43,6 +43,6 @@ test("a chip says what it keeps only when its passage won't go whole", () => {
   assert.equal(keptTitle(500, 500, 60_000), "");
   const why = keptTitle(12_000, 31_400, 60_000);
   assert.match(why, new RegExp(`up to ${n(60_000)} characters`));
-  assert.match(why, /Settings \/ AI \/ Chat \/ Context size/);
+  assert.match(why, /Settings \/ AI \/ Chat \/ What a message reads/);
   assert.match(why, new RegExp(`first ${n(12_000)} of ${n(31_400)}\\.$`));
 });

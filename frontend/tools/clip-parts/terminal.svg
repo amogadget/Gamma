@@ -1,0 +1,17 @@
+<svg viewBox="0 0 160 96" xmlns="http://www.w3.org/2000/svg" focusable="false">
+  <!-- clip-parts/terminal.svg. A terminal (a local agent, an assistant's CLI): a window with a prompt
+       glyph in its header and the session on an m-well, commands and tool
+       calls in m-code, output as bars. 160 × 96. Place it with a parent g
+       transform="translate(x y)"; type a command with m-type on its text. -->
+  <g>
+    <rect class="m-card" x="0" y="0" width="160" height="96" rx="6" />
+    <path class="m-glyph" d="M8 7l3 3-3 3M13 13h5" />
+    <path class="m-rule" d="M0 20H160" />
+    <rect class="m-well" x="4" y="24" width="152" height="68" rx="4" />
+    <text class="m-code" x="12" y="40">$ codex</text>
+    <circle class="m-chip-on" cx="15" cy="52" r="3" />
+    <text class="m-code" x="22" y="56">read_page</text>
+    <rect class="m-line-dim" x="12" y="66" width="120" height="4" rx="2" />
+    <rect class="m-line-dim" x="12" y="74" width="88" height="4" rx="2" />
+  </g>
+</svg>

@@ -49,7 +49,7 @@ test("a text file's context pill says which lines the model saw, read and missed
   assert.equal(note.short, `Model saw lines 1–400 of ${n(2310)}`);
   assert.match(note.long, new RegExp(`lines 1–400 of ${n(2310)} of “sections/method\\.tex” \\(about 5k tokens\\)`));
   assert.match(note.long, new RegExp(`Lines 401–${n(2310)} were not seen`));
-  assert.match(note.long, /turn on Tools so it can read and search the whole file/);
+  assert.match(note.long, /turn on Assistant tools so it can read and search the whole file/);
   assert.equal(note.refused, false);
   // What the tools read on, in lines; a PDF chip on the page does not count.
   const reads = [{ kind: "read", page_id: "f", lines: [401, 800] }, { kind: "read", page_id: "f", pdf_pages: [1, 2] }];
@@ -57,7 +57,7 @@ test("a text file's context pill says which lines the model saw, read and missed
   assert.equal(note.short, `Model saw lines 1–400 of ${n(2310)} · read lines 401–800 with tools`);
   assert.match(note.long, /The assistant read lines 401–800 with its tools/);
   assert.match(note.long, new RegExp(`Lines 801–${n(2310)} were not seen`));
-  assert.doesNotMatch(note.long, /turn on Tools|pages|PDF/);
+  assert.doesNotMatch(note.long, /turn on Assistant tools|pages|PDF/);
   // A file that fit whole says nothing; a text file has no file to refuse.
   assert.equal(coverageNote({ ...partial, partial: false }), null);
   assert.equal(coverageNote({ ...partial, partial: false, native_requested: true }), null);
@@ -74,14 +74,14 @@ test("the context pill says what the model saw, read and missed", () => {
   let note = coverageNote(partial, { actions: [], tools: false });
   assert.equal(note.short, "Model saw pages 1–2 of 9");
   assert.match(note.long, /pages 1–2 of 9 of “Deterministic protocol for mapping a qubit” \(about 5k tokens\)/);
-  assert.match(note.long, /turn on Tools/);
+  assert.match(note.long, /turn on Assistant tools/);
   assert.equal(note.refused, false);
-  // Tools read on: what they read, what nobody saw, no "turn on Tools".
+  // Tools read on: what they read, what nobody saw, no "turn on Assistant tools".
   note = coverageNote(partial, { actions: reads, tools: true });
   assert.equal(note.short, "Model saw pages 1–2 of 9 · read 3–6, 9 with tools");
   assert.match(note.long, /read pages 3–6, 9 with its tools/);
   assert.match(note.long, /Pages 7–8 were not seen/);
-  assert.doesNotMatch(note.long, /turn on Tools/);
+  assert.doesNotMatch(note.long, /turn on Assistant tools/);
   // A selection placed on a page: named beside the head span.
   const selected = { ...partial, selection: { passages: [{ page: 7, section: "Results", found: true, crop: false }] } };
   assert.equal(coverageNote(selected).short, "Model saw pages 1–2 of 9 · around p. 7 · Results");
@@ -127,7 +127,7 @@ test("the per-reply pills: messages left out, a reply cut off", () => {
 });
 
 test("a reply that stopped short says why, and offers Continue only as the conversation's last word", () => {
-  const path = "Settings / AI / Tool usage / Tool limits";
+  const path = "Settings / AI / Tools & permissions / Tool rounds";
   assert.equal(limitNote(null), null);
   assert.equal(limitNote({ kind: "other" }), null);
   const rounds = limitNote({ kind: "rounds", rounds: 32, changes: 40 });
@@ -164,7 +164,7 @@ test("passages that went short say what was sent, and why", () => {
   const one = shortenedNote({ budget: 12_000, asked: 12_000,
     items: [{ kind: "pdf", n: 1, of: 1, kept: 12_000, total: 31_400 }] });
   assert.equal(one.short, `PDF passage shortened: first ${n(12_000)} of ${n(31_400)} characters sent`);
-  assert.match(one.long, /Settings \/ AI \/ Chat \/ Context size/);
+  assert.match(one.long, /Settings \/ AI \/ Chat \/ What a message reads/);
   assert.equal(one.refused, true);
   // Several, after the window fit shrank the budget: numbered, summed, the window to blame.
   const many = shortenedNote({ budget: 8_000, asked: 60_000, items: [

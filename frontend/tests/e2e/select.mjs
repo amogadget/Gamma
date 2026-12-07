@@ -27,7 +27,8 @@ export const GROUPS = [
   { id: "transfers", files: ["transfers.mjs"], s: 153 },
   { id: "ink-editing", files: ["inkEditing.mjs"], s: 152 },
   { id: "touch", files: ["touch.mjs"], s: 133 },
-  { id: "triggered-guide", files: ["triggeredGuide.mjs"], s: 121 },
+  // measured alone (one worker) after the Help rework, not yet from CI
+  { id: "guide", files: ["guide.mjs"], s: 122 },
   { id: "pictures", files: ["pictures.mjs"], s: 116 },
   { id: "translation", files: ["translation.mjs"], s: 111 },
   { id: "ipad", files: ["ipad.mjs"], s: 103 },
@@ -35,9 +36,9 @@ export const GROUPS = [
   { id: "remote-asks", files: ["remoteAsks.mjs"], s: 88 },
   { id: "comments", files: ["comments.mjs"], s: 87 },
   { id: "cloud-sign-in", files: ["cloudSignIn.mjs"], s: 85 },
-  { id: "guide", files: ["guide.mjs"], s: 80 },
+  // measured alone (one worker) after the Help rework, not yet from CI
+  { id: "triggered-guide", files: ["triggeredGuide.mjs"], s: 81 },
   { id: "motion", files: ["motion.mjs"], s: 77 },
-  { id: "contextual-guide", files: ["contextualGuide.mjs"], s: 70 },
   { id: "sub-pages", files: ["subPages.mjs"], s: 68 },
   { id: "zotero-link", files: ["zotero-link.mjs"], s: 67 },
   // measured alone (one worker), not yet from CI: it grew to 25 steps and two more servers
@@ -47,6 +48,8 @@ export const GROUPS = [
   { id: "files", files: ["files.mjs"], s: 54 },
   { id: "android", files: ["android.mjs"], s: 52 },
   { id: "viewers", files: ["viewers.mjs"], s: 50 },
+  // estimated, not yet measured in CI
+  { id: "help", files: ["help.mjs"], s: 50 },
   { id: "computers", files: ["computers.mjs"], s: 46 },
   { id: "work-folders", files: ["workFolders.mjs"], s: 44 },
   { id: "vaults", files: ["vaults.mjs"], s: 42 },
@@ -65,6 +68,7 @@ export const GROUPS = [
   { id: "notebooks", files: ["notebooks.mjs"], s: 27 },
   { id: "recording", files: ["recording.mjs"], s: 27 },
   { id: "pen", files: ["pen.mjs"], s: 25 },
+  { id: "review", files: ["review.mjs"], s: 25 }, // measured in a run of three workers, not yet from CI
   { id: "mentions", files: ["mentions.mjs"], s: 24 },
   { id: "chat-skills", files: ["chatSkills.mjs"], s: 24 },
   { id: "collab-soak", files: ["collabSoak.mjs"], s: 23 },
@@ -73,7 +77,11 @@ export const GROUPS = [
   { id: "remote-work", files: ["remoteWork.mjs"], s: 22 },
   { id: "ink-zoom", files: ["inkZoom.mjs"], s: 22 },
   { id: "ink-ai", files: ["inkAi.mjs"], s: 21 },
+  // measured in a run of three workers, not yet from CI
+  { id: "citations", files: ["citations.mjs"], s: 20 },
   { id: "mcp", files: ["mcp.mjs"], s: 19 },
+  // measured alone (one worker) after the Help rework, not yet from CI
+  { id: "contextual-guide", files: ["contextualGuide.mjs"], s: 18 },
   { id: "note-mentions", files: ["noteMentions.mjs"], s: 17 },
   { id: "mirror", files: ["mirror.mjs"], s: 15 },
   { id: "trash", files: ["trash.mjs"], s: 14 },
@@ -100,7 +108,7 @@ const ALL = "all";
 const GUIDES = ["guide", "contextual-guide", "triggered-guide"];
 const CHAT = ["chat-navigation", "mentions", "chat-skills", "contextual-guide", "triggered-guide", "notes-pdf-share", "touch"];
 // every group that opens a PDF in the viewer
-const PDF_VIEW = ["notes-pdf-share", "translation", "scan-layer", "pdf-load", "pdf-touch", "ink", "ink-editing", "ink-shapes", "ink-zoom", "pen", "textbox", "pictures", "collab", "comments", "files", "transfers", "touch", "zotero-link", ...GUIDES];
+const PDF_VIEW = ["notes-pdf-share", "translation", "scan-layer", "pdf-load", "pdf-touch", "ink", "ink-editing", "ink-shapes", "ink-zoom", "pen", "textbox", "pictures", "collab", "comments", "files", "transfers", "touch", "zotero-link", "citations", ...GUIDES];
 const EXPORTS = ["transfers", "files", "ink", "diagrams"];
 // what a change to the handwriting (src/ink/) can break: a text box's menu and a
 // picture's are placed and labelled by the ink layer's helpers; ipad, android: the host
@@ -110,6 +118,9 @@ const INK = ["ink", "ink-editing", "ink-shapes", "ink-zoom", "ink-ai", "pen", "p
 // what a page surface carries (ink, text boxes and pictures) and the tool strip, whose anchors the ink tour uses;
 // ink-ai: Convert to text places a text box
 const MARKUP = ["ink", "ink-editing", "ink-shapes", "ink-zoom", "ink-ai", "pen", "pdf-touch", "triggered-guide", "notebooks", "textbox", "pictures", "touch", "comments"];
+// what the notes' editor (src/editor/) can break (text-search: a note's line link is a pill;
+// text-anchors: a text range's row, its dot and its title)
+const EDITOR = ["notes-pdf-share", "sub-pages", "diagrams", "files", "collab", "comments", "transfers", "mcp", "guide", "triggered-guide", "textbox", "pictures", "touch", "zotero-link", "block-properties", "text-search", "text-anchors"];
 
 // [glob, groups], first match wins. `**` spans folders, `*` stays in one.
 // ALL is for what every scenario goes through (the app shell, shared UI,
@@ -145,7 +156,10 @@ export const RULES = [
   ["frontend/src/workspace/PagePane.jsx", ["tab-groups", "viewers"]],
   ["frontend/src/workspace/**", ALL], // the frames every page stands in
   ["frontend/src/main.jsx", ALL],
-  ["frontend/src/guide/**", GUIDES],
+  // the guide opens Help (its finish card) and Help starts the guide's tours
+  ["frontend/src/guide/**", [...GUIDES, "help"]],
+  // the Help panel, its store, its topics and its (?), and the clips a tour's card plays too
+  ["frontend/src/help/**", ["help", ...GUIDES]],
   // the handwriting state App composes (docs/dev/handwriting.md "Client"): a
   // file on collab's paths (the ink-live socket, the build fence, the save)
   // or on the player's (Play disarms the strip, clears the lasso, stops a
@@ -165,8 +179,11 @@ export const RULES = [
   ["frontend/src/ink/selectionEdits.js", [...INK, "recording"]],
   ["frontend/src/ink/useInkSurfaces.js", [...INK, "recording"]], // the player's ink groups
   ["frontend/src/ink/inkSurfaces.js", [...INK, "recording"]],
+  ["frontend/src/ink/inkReview.js", [...INK, "review"]], // what a suggestion did to a drawing
   ["frontend/src/ink/**", INK], // inkCommands.js too: the commands' keys are ink-editing's and ipad's steps
   ["frontend/src/markup/usePictures.js", [...MARKUP, "ipad"]], // the images the iPad app is handed go through its placeInView
+  // a suggestion's frame on a PDF page or a page of paper (the chat's highlight, an MCP connection's text box)
+  ["frontend/src/markup/ReviewLayer.jsx", [...MARKUP, "chat-navigation", "mcp", "review"]],
   ["frontend/src/markup/**", MARKUP],
   ["frontend/src/notebook/**", ["notebooks", "textbox", "pictures", "touch"]],
   // the replay store every handwriting replay and a recording's player run on
@@ -193,8 +210,14 @@ export const RULES = [
   // a note's link by path, opened through the work folder it is in (the e2e explorer group)
   ["frontend/src/editor/PathLink.jsx", ["sub-pages", "notes-pdf-share", "explorer"]],
   ["frontend/src/editor/pathLinkContext.js", ["sub-pages", "notes-pdf-share", "explorer"]],
-  // (text-search: a note's line link is a pill; text-anchors: a text range's row, its dot and its title)
-  ["frontend/src/editor/**", ["notes-pdf-share", "sub-pages", "diagrams", "files", "collab", "comments", "transfers", "mcp", "guide", "triggered-guide", "textbox", "pictures", "touch", "zotero-link", "block-properties", "text-search", "text-anchors"]],
+  // the page header's Editing / Reviewing button and a suggestion's ✓ and ✗, which draw the chat's
+  // and an MCP connection's changes
+  ["frontend/src/editor/ReviewMode.jsx", [...EDITOR, "chat-navigation", "review"]],
+  ["frontend/src/editor/ReviewButtons.jsx", [...EDITOR, "chat-navigation", "review"]],
+  // the pages the account set to Reading: the header's third choice, the page locked for its writer, a
+  // chat row's Undo held on one, the PDF popup's read tools (review)
+  ["frontend/src/editor/pageReading.js", [...EDITOR, "chat-navigation", "review"]],
+  ["frontend/src/editor/**", EDITOR],
   // the account's models for each task and the model menu: the chat's model chip, Settings → AI → Models,
   // Translate with, and the model the translation and handwriting requests go to
   ["frontend/src/ai/**", [...CHAT, "settings", "translation", "ink-ai", "local-agents", "remote-chat"]],
@@ -211,9 +234,16 @@ export const RULES = [
   ["frontend/src/chat/computer/**", ["local-agents", "remote-chat", "remote-asks"]],
   // the agents the chat, the comment fields and Settings list, and the chip that picks one
   // (remote-chat: the agent a comment names on another server's page)
-  ["frontend/src/chat/agents.js", [...CHAT, "local-agents", "remote-chat", "remote-asks"]],
+  // (review: a suggestion's author named, a person's or the viewer's)
+  ["frontend/src/chat/agents.js", [...CHAT, "local-agents", "remote-chat", "remote-asks", "review"]],
   ["frontend/src/chat/useLocalAgents.js", [...CHAT, "local-agents", "settings"]],
-  ["frontend/src/chat/AgentChip.jsx", [...CHAT, "local-agents", "remote-chat", "remote-asks"]],
+  ["frontend/src/chat/AgentPicker.jsx", [...CHAT, "local-agents", "remote-chat", "remote-asks"]],
+  // an agent's icon: the picker's and History's, and the avatar of what an agent wrote (a comment, an
+  // Inbox item, a highlight's row)
+  ["frontend/src/chat/agentIcons.js", [...CHAT, "comments", "inbox", "local-agents", "remote-chat", "remote-asks"]],
+  ["frontend/src/chat/ModelChip.jsx", [...CHAT, "local-agents", "settings"]],
+  ["frontend/src/shared/ui/StopSlider.jsx", ["chat-navigation", "local-agents", "settings"]],
+  ["frontend/src/shared/ui/stopSlider.css", ["chat-navigation", "local-agents", "settings"]],
   // the picker of that side; text-anchors: a selection of lines as the chat's chip
   ["frontend/src/chat/ChatDock.jsx", [...CHAT, "ink-zoom", "text-search", "text-anchors", "local-agents", "remote-chat", "remote-asks"]],
   // the one transcript, its cards and History, which draw a computer agent's conversation as Gamma AI's
@@ -221,12 +251,15 @@ export const RULES = [
   ["frontend/src/chat/ApprovalCard.jsx", [...CHAT, "local-agents", "remote-asks"]],
   ["frontend/src/chat/AgentChanges.jsx", [...CHAT, "local-agents", "remote-chat"]],
   ["frontend/src/chat/ChatHistoryPop.jsx", [...CHAT, "local-agents", "remote-chat"]],
+  // the page's suggestions, anyone's, as the notes and the page's layers draw them, and the account's mode
+  // (mcp: a connection's drawn where they land; review: a person's and a collaborator's)
+  ["frontend/src/chat/noteReview.js", [...CHAT, "ink-zoom", "text-search", "text-anchors", "remote-chat", "mcp", "review"]],
   // ink-zoom: a selection's Transcribe reaches the chat's request; text-search: a reply's line link;
   // text-anchors: a selection of lines as the chat's chip
   ["frontend/src/chat/**", [...CHAT, "ink-zoom", "text-search", "text-anchors", "remote-chat"]],
-  // the Inbox notifications row
-  ["frontend/src/settings/SettingsAppearance.jsx", ["settings", "i18n", "mirror", "cloud-sign-in", "mcp", "publish", "triggered-guide", "ipad", "inbox", "zotero-link"]],
-  // the Zotero link's dialog, opened from Workspaces › Clones and Zotero links only (the Account row is SettingsZotero.jsx, below)
+  // the Inbox notifications row; help: Help's search lands on its Dark PDF pages row
+  ["frontend/src/settings/SettingsAppearance.jsx", ["settings", "i18n", "mirror", "cloud-sign-in", "mcp", "publish", "triggered-guide", "ipad", "inbox", "zotero-link", "help"]],
+  // the Zotero link's dialog, opened from Workspaces › Zotero only (the account's row is SettingsZotero.jsx, below)
   ["frontend/src/settings/ZoteroLinkDialog.jsx", ["zotero-link"]],
   // the translation speed and Keep translations, which the translated view's scenario sets
   ["frontend/src/settings/SettingsTranslation.jsx", ["settings", "i18n", "mirror", "cloud-sign-in", "mcp", "publish", "triggered-guide", "ipad", "zotero-link", "translation"]],
@@ -236,14 +269,26 @@ export const RULES = [
   ["frontend/src/settings/answeredServers.js", ["settings", "remote-asks"]],
   // Settings → Chat's skills sections, whose writes reach the chat's "/" menu
   ["frontend/src/settings/SettingsSkills.jsx", ["settings", "chat-skills", "i18n"]],
+  // Settings → Citations, and the style menus and the Add style dialog it shares with the Export
+  // dialog's Formatted bibliography: the citations group drives both
+  ["frontend/src/settings/SettingsCitations.jsx", ["settings", "i18n", "citations"]],
+  ["frontend/src/settings/CitationStyles.jsx", ["settings", "i18n", "citations"]],
   // ipad: Apple Pencil, under its host; android: the Stylus section and the server inside the app (SettingsServer.jsx)
-  ["frontend/src/settings/SettingsTextRecognition.jsx", ["settings", "i18n", "mirror", "cloud-sign-in", "mcp", "publish", "triggered-guide", "ipad", "android", "zotero-link", "scan-layer"]],
-  ["frontend/src/settings/**", ["settings", "i18n", "mirror", "cloud-sign-in", "mcp", "publish", "triggered-guide", "ipad", "android", "zotero-link"]],
+  ["frontend/src/settings/SettingsServer.jsx", ["settings", "i18n", "mirror", "cloud-sign-in", "mcp", "publish", "triggered-guide", "ipad", "android", "zotero-link", "scan-layer"]],
+  // the Maintenance pane, whose OCR section (SettingsOcr.jsx) draws the rows scan-layer saves
+  ["frontend/src/settings/SettingsOcr.jsx", ["settings", "i18n", "mirror", "cloud-sign-in", "mcp", "publish", "triggered-guide", "ipad", "android", "zotero-link", "scan-layer"]],
+  ["frontend/src/settings/SettingsMaintenance.jsx", ["settings", "i18n", "mirror", "cloud-sign-in", "mcp", "publish", "triggered-guide", "ipad", "android", "zotero-link", "scan-layer"]],
+  // the editor dialogs and their forms, which the import, export and folder dialogs, Recently deleted,
+  // the share popover and the chat's budget slider use beside Settings
+  ["frontend/src/settings/DialogKit.jsx", ["settings", "transfers", "explorer", "work-folders", "trash", "notes-pdf-share", "chat-navigation"]],
+  // help: the dialog holds Help's column, its pane names are what a topic opens, Help's search reads the
+  // settings catalog (settingsSearch.js) and lands on a row (settingsNav.js), and a section's (?) is SettingsKit's
+  ["frontend/src/settings/**", ["settings", "i18n", "mirror", "cloud-sign-in", "mcp", "publish", "triggered-guide", "ipad", "android", "zotero-link", "help"]],
   // the sync pill and its popover, the conflict cards: a clone's, a publication's, a Zotero link's
   ["frontend/src/collaboration/MirrorPopover.jsx", ["mirror", "publish", "zotero-link"]],
   ["frontend/src/collaboration/MergeResolver.jsx", ["mirror", "zotero-link", "vaults"]],
   ["frontend/src/collaboration/conflictKinds.js", ["mirror", "zotero-link", "vaults"]], // the conflict card's words
-  // which API a clone, a publication or a Zotero link calls: the pill, its popover, Settings' Clones and Zotero links
+  // which API a clone, a publication or a Zotero link calls: the pill, its popover, Settings › Workspaces' synced rows
   ["frontend/src/collaboration/syncLinks.js", ["mirror", "publish", "settings", "zotero-link"]],
   // a Zotero-linked page's PDF card and read-only badges
   ["frontend/src/collaboration/ZoteroPage.jsx", ["zotero-link"]],
@@ -291,7 +336,14 @@ export const RULES = [
   ["frontend/src/search/**", ["notes-pdf-share", "quick-open", "folders", "sub-pages", "text-search"]],
   // cloud-sign-in: the people invited by e-mail and the requests to join
   ["frontend/src/sharing/**", ["notes-pdf-share", "publish", "collab", "cloud-sign-in"]],
-  // the Zotero account and links' calls (Account & sync › Zotero, the link dialog)
+  // the citation engine and its copies: the share popover's Citation section (notes-pdf-share), the
+  // Export dialog's Bibliography (transfers); citations drives each of them, the library's and a
+  // quote's copies and Settings → Citations
+  // the page header's Paper metadata popover: its fields and Verify (notes-pdf-share), its text status
+  // (scan-layer), a work folder's file once in the library, its motion
+  ["frontend/src/citations/MetadataPopover.jsx", ["notes-pdf-share", "scan-layer", "transfers", "work-folders", "motion", "citations"]],
+  ["frontend/src/citations/**", ["notes-pdf-share", "transfers", "settings", "citations"]],
+  // the Zotero account and links' calls (Workspaces › Zotero, the link dialog)
   ["frontend/src/transfers/zoteroApi.js", ["settings", "mirror", "zotero-link"]],
   // the files a native app was given, which only the ipad and android stand-in shells hand over
   ["frontend/src/transfers/openedFiles.js", ["ipad", "android"]],
@@ -299,12 +351,17 @@ export const RULES = [
   ["frontend/src/transfers/folderZip.js", [...EXPORTS, "android"]],
   ["frontend/src/transfers/FileChip.jsx", [...EXPORTS, "android"]],
   // the export dialog's "Include pages inside" and the import review's pages under their page
-  ["frontend/src/transfers/transferFormats.js", [...EXPORTS, "sub-pages"]],
-  ["frontend/src/transfers/ImportExport.jsx", [...EXPORTS, "sub-pages"]],
+  // (citations: the Bibliography card's formats, its downloads and its Formatted list)
+  ["frontend/src/transfers/transferFormats.js", [...EXPORTS, "sub-pages", "citations"]],
+  ["frontend/src/transfers/ImportExport.jsx", [...EXPORTS, "sub-pages", "citations"]],
+  ["frontend/src/transfers/BibliographyReview.jsx", [...EXPORTS, "citations"]],
   ["frontend/src/transfers/importReview.js", [...EXPORTS, "sub-pages"]],
   ["frontend/src/transfers/ImportTree.jsx", [...EXPORTS, "sub-pages"]],
+  // the bibliography answers (the GET preview, the POST of a selection) that every citation copy
+  // and the share popover's Citation section read
+  ["frontend/src/transfers/exportApi.js", [...EXPORTS, "citations", "notes-pdf-share"]],
   ["frontend/src/transfers/**", EXPORTS],
-  ["frontend/src/tasks/**", [...EXPORTS, "settings", "ipad", "android", "remote-chat", "remote-asks", "scan-layer"]], // the Background tasks tray and its store; android: a job's file saved through the app; remote-chat: a turn on another computer; remote-asks: one that waits there for an answer; scan-layer: the recognition's rows
+  ["frontend/src/tasks/**", [...EXPORTS, "settings", "ipad", "android", "remote-chat", "remote-asks", "scan-layer"]], // the Background tasks tray and its store; android: a job's file saved through the app; remote-chat: a turn on another computer; remote-asks: one that waits there for an answer; scan-layer: the OCR rows
   ["frontend/src/support/**", ["settings"]],
   ["frontend/src/auth/StandbyPage.jsx", ["standby"]], // the page a server shows while it cannot open its library
   ["frontend/src/auth/**", ["auth", "cloud-sign-in", "publish", "ipad", "standby"]], // ipad: the sign-in page's Server link
@@ -459,8 +516,8 @@ export const RULES = [
   ["backend/gamma/markdown_*.py", EXPORTS],
   ["backend/gamma/obsidian_export.py", EXPORTS],
   ["backend/gamma/logseq_*.py", EXPORTS],
-  // the Zotero link (docs/dev/zotero_sync.md): the Account pane's Zotero row reads the account (and whether
-  // it may sign in); the Workspaces pane lists the links beside the clones; an import asks whether a link
+  // the Zotero link (docs/dev/zotero_sync.md): the Workspaces pane's Zotero account row reads the account (and
+  // whether it may sign in); the Workspaces pane lists the links beside the clones; an import asks whether a link
   // keeps its workspace (zotero_sync.get_link); the link's engine shares the Zotero import's note and
   // record rules; the rest (the engine, its Zotero client, zotero_schema.json) only the scenario drives
   ["backend/gamma/routers/zotero.py", ["zotero-link", "settings"]],
@@ -487,7 +544,14 @@ export const RULES = [
   ["backend/gamma/vector_text.py", EXPORTS],
   ["backend/gamma/note_markup.py", EXPORTS],
   ["backend/gamma/fonts/**", EXPORTS],
-  ["backend/gamma/routers/export.py", [...EXPORTS, "sub-pages"]], // a page's export with the pages inside it
+  // a page's export with the pages inside it; citations: the bibliography answer and its files
+  ["backend/gamma/routers/export.py", [...EXPORTS, "sub-pages", "citations"]],
+  // a record as CSL, RIS and BibLaTeX, and the names they split: the bibliography answer every
+  // citation copy and the Bibliography card read (the share popover's, notes-pdf-share)
+  ["backend/gamma/citations.py", ["citations", "transfers", "notes-pdf-share"]],
+  ["backend/gamma/names.py", [...EXPORTS, "citations", "notes-pdf-share"]], // the Zotero export's names too
+  // the account's added styles (Settings → Citations' Add from file, the repository's switch)
+  ["backend/gamma/routers/citations.py", ["citations"]],
   ["backend/gamma/routers/imports.py", EXPORTS],
   ["backend/gamma/jobs.py", [...EXPORTS, "settings", "notes-pdf-share", "scan-layer"]], // exports, backups, the search indexer, the recognition's lane
   ["backend/gamma/routers/jobs.py", [...EXPORTS, "settings", "remote-chat", "remote-asks"]], // remote-chat: a chat turn on another computer; remote-asks: one that waits there
@@ -500,7 +564,7 @@ export const RULES = [
   ["backend/gamma/routers/notices.py", ["settings"]],
   ["backend/gamma/version.py", ["settings"]],
   ["backend/gamma/server_settings.py", ["settings", "mcp", "cloud-sign-in"]],
-  ["backend/gamma/routers/admin.py", ["settings", "mcp", "cloud-sign-in", "scan-layer"]], // scan-layer: Server › Text recognition
+  ["backend/gamma/routers/admin.py", ["settings", "mcp", "cloud-sign-in", "scan-layer"]], // scan-layer: Maintenance › OCR
   ["backend/gamma/routers/shares.py", ["notes-pdf-share", "publish", "collab", "inbox", "cloud-sign-in", "sub-pages"]],
   // a share's invitations by Gamma Cloud username (claimed on every cloud sign-in) and its Inbox item
   ["backend/gamma/shares.py", ["notes-pdf-share", "publish", "collab", "inbox", "cloud-sign-in", "sub-pages"]],
@@ -604,7 +668,7 @@ export function scenarioImporters(file) {
 
 // A changed line naming a guide anchor can break a tour whatever file it is in
 // (docs/dev/onboarding.md).
-const ANCHOR = /data-guide|data-tour/;
+const ANCHOR = /data-guide/;
 
 // { groups: [id], reasons: {id: [file]}, all: file | null } for these changes;
 // `lines(file)` gives the file's changed lines (for the anchor rule).

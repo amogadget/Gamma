@@ -15,7 +15,7 @@ export const modelList = (raw) => (raw || "").split(",").map((name) => name.trim
 
 // Who may use a shared entry (gamma/ai_settings.py "access"): every account,
 // every account and the guests too, or the accounts named — what a new
-// shared entry starts with, and the few words a Server section row says.
+// shared entry starts with, and the few words its card says ("For …").
 export const DEFAULT_ACCESS = { who: "everyone", users: [], guests: false };
 
 export function accessSummary(access) {
@@ -34,31 +34,36 @@ export const SERVICE_WORDING = [
   T("Pay as you go"), T("Subscription"), T("On this computer or network"),
   T("Alibaba's terms allow the Coding Plan only inside coding tools such as Qwen Code, and other use may get the plan suspended."),
   // A protocol's note (gamma/ai_protocols/gemini.py GeminiSignIn.note).
-  T("Google's terms forbid using Gemini CLI's sign-in in other apps, and accounts have been suspended for it. A Gemini API key from Google AI Studio is the supported way."),
+  T("Since June 2026 Google serves this sign-in only to Gemini Code Assist Standard and Enterprise, through your organization's Google Cloud project. Google's terms forbid using Gemini CLI's sign-in in other apps, and accounts have been suspended for it. A Gemini API key from Google AI Studio is the supported way."),
 ];
 
 // The page runs at a loopback address, so this browser shares the server's
 // machine and the server can catch the sign-in's localhost redirect itself.
 export const onThisMachine = () => /^(localhost|127(\.\d+){3}|\[::1\])$/.test(window.location.hostname);
 
-// A form's sign-in fields once it is connected, or before a new start.
-const SIGN_IN_CLEARED = { oauthState: "", oauthCallback: "", oauthLocal: false, oauthDevice: null, oauthWaitError: "" };
+// A form's sign-in fields once it is connected, or before a new start
+// (`oauthReady`: the server holds the sign-in, so Connect completes it, a
+// setup Google refused tried again; the Gemini project typed stays).
+const SIGN_IN_CLEARED = { oauthState: "", oauthCallback: "", oauthLocal: false, oauthDevice: null, oauthWaitError: "",
+  oauthReady: false };
 
 // The connect dialog's state, one path for both provider lists: the
 // account's own (App: `base` /api/ai/providers, sign-ins under
-// /api/ai/oauth) and Settings → Server's shared entries
-// (/api/admin/ai-providers, sign-ins under `base` too). ProviderForm's
+// /api/ai/oauth) and the server's shared entries, Settings → AI → Models ›
+// Shared with everyone (/api/admin/ai-providers, sign-ins under `base`
+// too). ProviderForm's
 // `value` contract over the REST collection `base` (POST adds, PUT/DELETE
 // `${base}/<id>`, each answering with the list; a sign-in goes through
 // `${signIn}/<protocol>/start`, `status` while the server may catch it,
 // and `complete`). The model picker lists live through /api/ai/model-catalog,
 // which takes a saved entry's id (a shared one from an admin).
-// `onSaved()` hears every change `run` saved (the account refreshes its
-// model list and login check, the Server section says so);
-// `onConnected(entry, form)` hears a connection this dialog just made, once
-// it is saved with its models — both lists test it right away. `shared`
-// (the Server section) gives every form an `access` — who may use the
-// entry — that is saved with it.
+// `onSaved(list)` hears every change `run` saved, with the list it answered
+// (the account refreshes its model list and login check, Shared with
+// everyone says so; both read their plans again, a save may have signed a
+// subscription in again); `onConnected(entry, form)` hears a connection
+// this dialog just made, once it is saved with its models — both lists
+// test it right away. `shared` (Shared with everyone) gives every form an
+// `access` — who may use the entry — that is saved with it.
 export function useProviderEditor({ info, setInfo, base, signIn = base, onSaved, onConnected, shared = false }) {
   const [form, setForm] = React.useState(null);
   const [busy, setBusy] = React.useState(false);
@@ -156,7 +161,8 @@ export function useProviderEditor({ info, setInfo, base, signIn = base, onSaved,
       await run(async () => {
         const next = await apiJson(`${signInAt(f.protocol)}/complete`, {
           method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ state: f.oauthState, callback, provider_id: f.id || "", name: f.name.trim(), models: f.models.trim() }),
+          body: JSON.stringify({ state: f.oauthState, callback, provider_id: f.id || "", name: f.name.trim(), models: f.models.trim(),
+            ...((f.oauthProject || "").trim() ? { project: f.oauthProject.trim() } : {}) }),
         });
         const connected = f.id ? next.providers.find((p) => p.id === f.id)
           : next.providers.find((p) => !(latest.current.info?.providers || []).some((old) => old.id === p.id));
@@ -190,7 +196,11 @@ export function useProviderEditor({ info, setInfo, base, signIn = base, onSaved,
           method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ state: watching }),
         });
         if (stopped) return;
-        if (s.ready) { connectSignIn(""); return; }
+        if (s.ready) {
+          setForm((f) => (f?.oauthState === watching ? { ...f, oauthReady: true } : f));
+          connectSignIn("");
+          return;
+        }
         if (s.error) { setForm((f) => (f?.oauthState === watching ? { ...f, oauthWaitError: s.error } : f)); return; }
       } catch {}
       if (!stopped) timer = setTimeout(ask, 2500);
@@ -225,9 +235,10 @@ export function useProviderEditor({ info, setInfo, base, signIn = base, onSaved,
     setBusy(true);
     setError("");
     try {
-      setInfo(await call());
+      const next = await call();
+      setInfo(next);
       if (closeForm) setForm(null);
-      onSaved?.();
+      onSaved?.(next);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -240,8 +251,10 @@ export function useProviderEditor({ info, setInfo, base, signIn = base, onSaved,
     if (!f) return;
     const oauth = isOauth(f.protocol);
     const callback = oauth ? (f.oauthCallback || "").trim() : "";
-    // A typed callback completes the sign-in (or a reconnect).
-    if (callback) { await connectSignIn(callback); return; }
+    // A typed callback completes the sign-in (or a reconnect), and so does
+    // Connect on a sign-in the server already holds: a setup Google refused
+    // (a Gemini project to name) is tried again without signing in again.
+    if (callback || (oauth && f.oauthState && f.oauthReady)) { await connectSignIn(callback); return; }
     if (oauth && !f.id) {
       setError(f.oauthState ? signInWords(f.protocol).unfinished : signInWords(f.protocol).unstarted);
       return;
@@ -267,22 +280,23 @@ export function useProviderEditor({ info, setInfo, base, signIn = base, onSaved,
     if (made) onConnected?.(made, f);
   }
 
-  // A new connection's form, set to `service`: a protocol id, or "other"
-  // (the first named service, else a custom endpoint). Without one it starts
-  // on the first tile, the subscription sign-in. `list` stands in for `info`
-  // when the form opens right as the list lands; `fromChat` marks the chat's
-  // setup card as the opener.
+  // A new connection's form, set to `service`: a protocol id, a named
+  // service's id (a tile of the Models pane's first run), "custom" (a
+  // custom endpoint) or "other" (the first named service, else a custom
+  // endpoint). Without one it starts on the first tile, the subscription
+  // sign-in. `list` stands in for `info` when the form opens right as the
+  // list lands; `fromChat` marks the chat's setup card as the opener.
   function startAdd(service = "", { list = info, fromChat = false } = {}) {
     setError("");
     const protocols = list?.protocols || [];
-    const preset = service === "other" ? list?.services?.[0] : null;
-    const protocol = preset?.protocol
-      || (service === "other" ? protocols.find((p) => p.auth !== "oauth")?.id : service)
-      || "";
+    const services = list?.services || [];
+    const preset = services.find((s) => s.id === service) || (service === "other" ? services[0] : null);
+    const custom = service === "custom" || (service === "other" && !preset);
+    const protocol = preset?.protocol || (custom ? protocols.find((p) => p.auth !== "oauth")?.id : service) || "";
     setForm({
       id: "", protocol: protocols.some((p) => p.id === protocol) ? protocol : (protocols.find((p) => p.auth === "oauth") || protocols[0])?.id || "chatgpt",
       name: "", api_key: "", base_url: preset?.base_url || "", models: "", test_model: "", billing: "",
-      ...(service === "other" && !preset ? { custom: true } : {}),
+      ...(custom ? { custom: true } : {}),
       ...(fromChat ? { fromChat: true } : {}),
       ...(shared ? { access: DEFAULT_ACCESS } : {}),
     });
@@ -314,10 +328,14 @@ export function useProviderEditor({ info, setInfo, base, signIn = base, onSaved,
     submitAiProvider: submit,
     run,
     startAdd,
-    startEdit: (p) => {
+    // An entry's form, which opens on its models (the service and the
+    // credential said in a line each); `open: "credential"` opens on the
+    // key or the sign-in instead (a failure's Update key / Sign in again).
+    startEdit: (p, { open = "" } = {}) => {
       setError("");
       setForm({ id: p.id, protocol: p.protocol, name: p.name || "", api_key: "", base_url: p.base_url || "", models: p.models || "",
-        test_model: p.test_model || "", billing: p.billing_override || "", ...(shared ? { access: p.access || DEFAULT_ACCESS } : {}) });
+        test_model: p.test_model || "", billing: p.billing_override || "", ...(shared ? { access: p.access || DEFAULT_ACCESS } : {}),
+        ...(open ? { open } : {}) });
     },
     close: () => { setForm(null); setError(""); },
   };

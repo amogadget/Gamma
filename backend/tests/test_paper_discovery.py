@@ -78,7 +78,7 @@ def test_openalex_key_rides_in_the_header_and_failures_name_the_remedy(monkeypat
     assert seen[-1][1] == {}  # no key, no header
 
     monkeypatch.setattr(metadata_mod, "_http_get", _refusing_get(503))
-    with pytest.raises(openalex.OpenAlexError, match="paused searches without an API key.*Online search"):
+    with pytest.raises(openalex.OpenAlexError, match="paused searches without an API key.*Tools & permissions → Web"):
         openalex.search("q")
     with pytest.raises(openalex.OpenAlexError, match="answered HTTP 503"):
         openalex.search("q", key="k")  # with a key a 503 is just an outage

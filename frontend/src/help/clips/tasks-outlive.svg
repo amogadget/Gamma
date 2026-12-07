@@ -1,0 +1,156 @@
+<svg viewBox="0 0 320 200" xmlns="http://www.w3.org/2000/svg" focusable="false" data-len="6.5" data-beats="1 2.3 4.35" aria-label="An export goes on after its window closes, and finishes in Background tasks">
+  <!-- A server job outlives the window that started it (docs/dev/tasks.md;
+       transfers/ImportExport.jsx ExportJobStep, tasks/TasksTray.jsx
+       TasksButton and TaskBadge, tasks/TasksPanel.jsx). The export dialog's
+       last step: Export, its job running with the bar and the hint "You can
+       close this window: the export goes on in Background tasks", Stop and
+       the primary Close. Close is pressed: the dialog goes; the topbar's
+       Background tasks button (ActivityIcon, after Add, before Search)
+       still carries its spinner, and swells. A press on it opens the panel
+       under it (Background tasks, In progress, the job's row: its spinner,
+       the export icon, its name and time, its bar with its progress text
+       under it, Stop), the bar further on than it was in the dialog, and
+       still going. The row is drawn larger than the app's, so its actions
+       read at a phone's width. The pointer steps aside, and the job
+       finishes by itself: the row's spinner turns to a tick, the bar goes
+       and the info line moves up into its place as the file's name and
+       size, Stop gives way to Download and the remove cross, In progress to Finished, Clear finished comes into the head,
+       and the button's spinner becomes the dot of a file waiting
+       (taskActions, TaskBadge ready). The pointer rests in the left margin
+       of the viewer's well. Beats: 1 Close, 2.3 the button, 4.35 done. The
+       accent is the job: its bars, its spinner and dot, and the dialog's
+       primary Close that lets it go on. -->
+
+  <!-- the window: a tab, the topbar's buttons, the viewer with its page -->
+  <rect class="m-card" x="12" y="12" width="296" height="176" rx="6" />
+  <path class="m-rule" d="M12 36H308" />
+  <g transform="translate(16 15)">
+    <rect class="m-card" x="0" y="0" width="68" height="20" rx="4" />
+    <rect class="m-line" x="8" y="8" width="36" height="4" rx="2" />
+    <path class="m-glyph" d="M56 8l4 4M60 8l-4 4" />
+  </g>
+  <path class="m-glyph" d="M248 19v10M243 24h10" />
+  <g class="m-pulse" style="--m-at: 1.6">
+    <path class="m-glyph" d="M264 24h2.5l2.5-6 3 12 2.5-6h2.5" />
+    <g class="m-leave" style="--m-at: 4.35">
+      <circle class="m-glyph" cx="280" cy="17" r="3" />
+      <path class="m-glyph-on" d="M280 14a3 3 0 0 1 3 3" />
+    </g>
+  </g>
+  <g transform="translate(280 17)">
+    <circle class="m-chip-on m-pop" style="--m-at: 4.45" cx="0" cy="0" r="3.5" />
+  </g>
+  <circle class="m-glyph" cx="291" cy="23" r="4" />
+  <path class="m-glyph" d="M294 26l3 3" />
+  <rect class="m-well" x="16" y="40" width="288" height="144" rx="4" />
+  <g transform="translate(112 48)">
+    <rect class="m-card" x="0" y="0" width="96" height="128" rx="2" />
+    <rect class="m-line" x="10" y="12" width="52" height="6" rx="3" />
+    <rect class="m-line-dim" x="10" y="22" width="36" height="4" rx="2" />
+    <rect class="m-line-dim" x="10" y="34" width="76" height="4" rx="2" />
+    <rect class="m-line-dim" x="10" y="42" width="72" height="4" rx="2" />
+    <rect class="m-line-dim" x="10" y="50" width="76" height="4" rx="2" />
+    <rect class="m-line-dim" x="10" y="58" width="48" height="4" rx="2" />
+    <rect class="m-well" x="10" y="68" width="40" height="28" rx="2" />
+    <path class="m-glyph" d="M14 90L22 82L29 85L37 75L46 79" />
+    <rect class="m-line-dim" x="56" y="70" width="30" height="4" rx="2" />
+    <rect class="m-line-dim" x="56" y="78" width="26" height="4" rx="2" />
+    <rect class="m-line-dim" x="56" y="86" width="30" height="4" rx="2" />
+    <rect class="m-line-dim" x="10" y="104" width="76" height="4" rx="2" />
+    <rect class="m-line-dim" x="10" y="112" width="60" height="4" rx="2" />
+  </g>
+
+  <!-- the export dialog over its scrim, until Close -->
+  <g class="m-leave" style="--m-at: 1.15">
+    <rect class="m-scrim" x="12" y="12" width="296" height="176" rx="6" />
+    <rect class="m-shadow" x="60" y="43" width="200" height="136" rx="6" />
+    <rect class="m-card" x="60" y="40" width="200" height="136" rx="6" />
+    <text class="m-title" x="72" y="61">Export</text>
+    <circle class="m-glyph" cx="229" cy="55" r="4.5" />
+    <path class="m-glyph" d="M227.4 53.6a1.7 1.7 0 1 1 2.3 1.6c-.5 .2-.7 .6-.7 1M229 57.6v.1" />
+    <path class="m-glyph" d="M241 52l6 6M247 52l-6 6" />
+    <path class="m-rule" d="M60 70H260" />
+    <rect class="m-line-dim" x="72" y="78" width="56" height="4" rx="2" />
+    <rect class="m-line-dim" x="136" y="78" width="28" height="4" rx="2" />
+    <rect class="m-line" x="72" y="88" width="72" height="6" rx="3" />
+    <rect class="m-line-dim" x="72" y="100" width="96" height="4" rx="2" />
+    <rect class="m-line" x="72" y="110" width="64" height="4" rx="2" />
+    <rect class="m-line-dim" x="224" y="110" width="24" height="4" rx="2" />
+    <rect class="m-well" x="72" y="118" width="176" height="6" rx="3" />
+    <rect class="m-chip-on" x="72" y="118" width="36" height="6" rx="3" />
+    <rect class="m-chip-on m-type" style="--m-at: 0.25; --m-dur: 1.2" x="72" y="118" width="80" height="6" rx="3" />
+    <rect class="m-line-dim" x="72" y="132" width="164" height="4" rx="2" />
+    <rect class="m-line-dim" x="72" y="140" width="112" height="4" rx="2" />
+    <rect class="m-chip" x="128" y="150" width="56" height="20" rx="4" />
+    <rect class="m-line-dim" x="140" y="158" width="28" height="4" rx="2" />
+    <rect class="m-chip-on" x="188" y="150" width="60" height="20" rx="4" />
+    <text class="m-label-on" x="198" y="164">Close</text>
+  </g>
+
+  <!-- the Background tasks panel under its button: the job's row, still
+       running, then finished -->
+  <g transform="translate(92 40)">
+    <g class="m-pop" style="--m-at: 2.4">
+      <rect class="m-shadow" x="0" y="3" width="196" height="92" rx="6" />
+      <rect class="m-card" x="0" y="0" width="196" height="92" rx="6" />
+      <text class="m-label" x="10" y="18">Background tasks</text>
+      <g class="m-appear" style="--m-at: 4.45">
+        <rect class="m-line-dim" x="140" y="10" width="44" height="4" rx="2" />
+      </g>
+      <g class="m-leave" style="--m-at: 4.35">
+        <text class="m-label-dim" x="10" y="40">In progress</text>
+      </g>
+      <text class="m-label-dim m-light" style="--m-at: 4.35" x="10" y="40">Finished</text>
+      <g class="m-pulse" style="--m-at: 4.9">
+        <!-- while it runs: the spinner, the bar, Stop (a filled square) -->
+        <g class="m-leave" style="--m-at: 4.35">
+          <circle class="m-glyph" cx="16" cy="62" r="5.5" />
+          <path class="m-glyph-on" d="M16 56.5a5.5 5.5 0 0 1 5.5 5.5" />
+          <rect class="m-well" x="52" y="66" width="98" height="4" rx="2" />
+          <rect class="m-chip-on" x="52" y="66" width="49" height="4" rx="2" />
+          <rect class="m-chip-on m-type" style="--m-at: 2.4; --m-dur: 1.6" x="52" y="66" width="78" height="4" rx="2" />
+          <rect class="m-chip-on m-type" style="--m-at: 3.2; --m-dur: 1" x="52" y="66" width="98" height="4" rx="2" />
+          <rect class="m-line" x="158.5" y="56.5" width="11" height="11" rx="2" />
+        </g>
+        <g transform="translate(16 62)">
+          <path class="m-ok m-pop" style="--m-at: 4.4" d="M-5 0l3.5 3.5 6.5-6.5" />
+        </g>
+        <path class="m-glyph" d="M29 64v2.5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V64M32 59.5l4 4 4-4M36 63.5V55" />
+        <rect class="m-line" x="52" y="56" width="64" height="4" rx="2" />
+        <rect class="m-line-dim" x="124" y="56" width="22" height="4" rx="2" />
+        <!-- the info line: the progress text under the bar, then, done, the
+             file's name and size in the bar's place -->
+        <g class="m-move" style="--m-at: 4.5; --m-dx: 0; --m-dy: 8">
+          <g class="m-leave" style="--m-at: 4.5">
+            <rect class="m-line-dim" x="52" y="66" width="56" height="4" rx="2" />
+          </g>
+          <rect class="m-line-dim m-light" style="--m-at: 4.5" x="52" y="66" width="80" height="4" rx="2" />
+        </g>
+        <g transform="translate(164 62)">
+          <g class="m-pop" style="--m-at: 4.45">
+            <path class="m-glyph" d="M0 -6v8M-4 -2l4 4 4-4M-6 4v1.5a1.5 1.5 0 0 0 1.5 1.5h9a1.5 1.5 0 0 0 1.5-1.5V4" />
+          </g>
+        </g>
+        <g transform="translate(184 62)">
+          <g class="m-pop" style="--m-at: 4.5">
+            <path class="m-glyph" d="M-5.5 -5.5l11 11M5.5 -5.5l-11 11" />
+          </g>
+        </g>
+      </g>
+    </g>
+  </g>
+
+  <!-- the hand: Close, the Background tasks button, then aside into the
+       well's left margin while the job finishes by itself -->
+  <circle class="m-ripple m-press" style="--m-at: 1" cx="238" cy="163" r="7" />
+  <circle class="m-ripple m-press" style="--m-at: 2.3" cx="274" cy="30" r="7" />
+  <g class="m-move" style="--m-at: 3.3; --m-dx: 238; --m-dy: -82">
+    <g class="m-move" style="--m-at: 1.4; --m-dx: -36; --m-dy: 133">
+      <g class="m-move" style="--m-at: 0.3; --m-dx: 52; --m-dy: 9">
+        <g transform="translate(34.4 110.4) scale(0.8)">
+          <path class="m-pointer" d="M2 2 L2 20 L7 15.5 L10.5 23 L14 21.5 L10.5 14 L17 14 Z" />
+        </g>
+      </g>
+    </g>
+  </g>
+</svg>

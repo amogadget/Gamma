@@ -1,0 +1,99 @@
+/* Settings › Appearance (SettingsAppearance.jsx), lazy with the Settings
+   chunk: the theme gallery and its dark-pages row, the colour pickers'
+   swatch strips, the colour groups and Library's live card. On the grid
+   (docs/dev/ui-design.md "Grid and alignment"): the gallery and the live
+   card are media blocks of their cards (the kit's setMedia, the inset all
+   round), everything else is a card row. */
+
+/* Theme: the themes four to a row, 8 apart, each a small window of the
+   app in that theme (ThemePreview) over its name and a one-line hint, the
+   name and hint clear of the check in the caption's corner (its 14 and a
+   gap of 8). */
+.themeGallery .setPictureChoices { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-4); }
+.themeGallery .setPictureChoice.uiBtn {
+  position: relative; flex-direction: column; align-items: stretch; justify-content: flex-start;
+  gap: var(--space-3); padding: var(--space-2) var(--space-2) var(--space-3);
+}
+.themeGallery .setPicturePreview {
+  flex: none; width: 100%; height: auto; aspect-ratio: 16 / 10;
+  border-radius: var(--radius-md); box-shadow: 0 0 0 1px var(--border-subtle);
+}
+.themeGallery .setPictureCaption {
+  flex: none; width: auto; gap: 1px;
+  padding-block: 0; padding-inline: var(--space-1) calc(var(--space-6) + var(--space-3));
+}
+.themeGallery .setPictureHint { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A narrow pane keeps the four to a row, smaller: each preview over its
+   name alone (the hint goes to the tile's title), centred, the check on the
+   preview's corner, so the eight take two short rows and the Dark PDF
+   pages row stays on the first screen of a phone. */
+@container settings-pane (max-width: 36rem) {
+  .themeGallery .setPictureChoice.uiBtn { gap: var(--space-2); }
+  .themeGallery .setPictureCaption { position: static; padding: 0; align-items: center; text-align: center; }
+  .themeGallery .setPictureName { overflow-wrap: anywhere; }
+  .themeGallery .setPictureHint { display: none; }
+  .themeGallery .setPictureCheck { top: var(--space-3); inset-inline-end: var(--space-3); }
+}
+/* The row under the gallery (Dark PDF pages): a hairline from its text, as
+   between rows (the live card's stage, below, is its own frame and needs
+   none). Dark PDF pages' icon is a page drawn light or dark, a glyph's
+   width on the label's line. */
+.setGroup > .themeGallery + .setRow::before {
+  content: ""; position: absolute; top: 0; inset-inline: var(--set-rule-at) 0;
+  height: 1px; background: var(--border-subtle); pointer-events: none;
+}
+.setGroup .setRow > .setIcon > .appearancePdfPreview { width: var(--glyph-md); height: var(--lh-label); }
+
+/* Colors: a picker's choice shows its group's first swatches before the
+   name, the name cut short before the trigger outgrows a narrow row (a
+   small phone at a large interface size); in its menu each row's swatches
+   end the row, the unchecked rows keeping the check's room (its 14 and a
+   gap of 8) so the strips line up. The rule's two buttons, 8 apart, go one
+   under the other where the line has no room for both beside the label. */
+.appearanceColorActions { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-4); }
+.appearanceSettings .setSection.card > :not(.appearanceColorActions) { flex-shrink: 0; }
+.appearanceSettings .setRow > .uiSelectBtn { max-width: 100%; }
+.appearanceGroupChoice { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
+.appearanceGroupName { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.appearanceGroupTrail { display: inline-flex; margin-inline-start: var(--space-5); }
+.appearanceGroupTrail.unpicked { padding-inline-end: calc(var(--space-6) + var(--space-3)); }
+
+/* The groups, the Colors card's rows after the pickers', under the kit's
+   sub-group caption (Color groups, on S2) (Row `wide`): a
+   palette glyph on S1, the name over its count on S2, Duplicate and Delete
+   ending on E1 on the name's line (a narrow pane keeps them there, as a
+   switch row keeps its switch), the swatches and the editor on the second
+   line, from S2 to E1. The name is a field at a row label's size and line
+   height, its edge and padding hanging before S2 so its text stands on
+   it; its edge shows while the pointer or the focus is in the group. */
+.settingsPane .setGroup > .appearanceGroup.setRow { grid-template-columns: var(--set-icon-col) minmax(0, 1fr) auto; }
+.appearanceGroup > .setRowControls { align-self: start; height: var(--lh-label); }
+.appearanceGroup .settingLabel { display: flex; min-width: 0; }
+.appearanceGroup .paletteGroupName {
+  flex: 1 1 auto; min-width: 0;
+  font-weight: inherit; line-height: calc(var(--lh-label) - 2px);
+  padding-block: 0; margin-inline-start: calc(-1 * var(--space-3) - 1px);
+}
+/* :where() keeps this at one class, under the field's own :focus edge. */
+:where(.appearanceGroup:hover, .appearanceGroup:focus-within) .paletteGroupName { border-color: var(--border-subtle); }
+.appearanceGroupBody { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
+/* Interface: the size's stepper wraps its Reset under it on a narrow pane,
+   8 below it as between any two buttons. */
+.appearanceSettings .stepper { flex-wrap: wrap; row-gap: var(--space-4); }
+
+/* Library (SettingsLibraryDisplay.jsx): the live card on a stage, a media
+   block from S1 to E1 in the ground the home page draws its cards on, the
+   card centred on it at the width Recently viewed draws it (no wider than
+   the stage on a phone), over its three switches, the card's rows. A card
+   alone at the block's start left the rest of its line empty; centred on
+   a stage of the line's width it reads as the specimen it is. */
+.libraryDisplayExample {
+  display: flex; justify-content: center;
+  padding: var(--space-7) var(--layout-inset);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+}
+.libraryDisplayCard { width: min(calc(200px * var(--ui-scale, 1)), 100%); }
+.libraryDisplayCard .pageCardBody { min-height: 97px; }
+.libraryDisplayCard .pageCardCover .tileGlyph { width: 48px; height: 48px; }

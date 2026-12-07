@@ -211,8 +211,9 @@ class Silent(FakeResp):
     """A provider turn that streams its first event, then goes silent (a
     model thinking) until it is interrupted, when the user steers ``text``
     in from another thread: its socket shut down under the read, which then
-    fails, as a real one does. ``woken`` says the read was ended so, not by
-    waiting out its silence."""
+    fails, as a real one does. ``woken`` says the reply gave the read up
+    (``interrupt``, done before the reply goes on), which ends it, rather
+    than waiting out its silence."""
 
     def __init__(self, events, item_id, text):
         super().__init__(events)
@@ -221,6 +222,7 @@ class Silent(FakeResp):
         self.woken = False
 
     def interrupt(self):
+        self.woken = True
         self.woke.set()
 
     def __iter__(self):
@@ -235,8 +237,7 @@ class Silent(FakeResp):
             ai_steer.push(steering.id, steering.user, {"id": self.item_id, "text": self.text})
 
         threading.Thread(target=steer, daemon=True).start()
-        self.woken = self.woke.wait(10)
-        if self.woken:
+        if self.woke.wait(10):
             raise ConnectionResetError("the socket was shut down")
         yield from self._lines[1:]
 
@@ -269,12 +270,15 @@ def test_a_model_silent_while_it_thinks_is_cut_at_once_when_the_user_steers(org,
 
 
 class Wakeable:
-    """A response a TurnRead may give up and close."""
+    """A response a TurnRead may give up and close; giving it up takes
+    ``slow`` seconds (the thread that wakes the read descheduled meanwhile)."""
 
-    def __init__(self):
+    def __init__(self, slow=0.0):
         self.interrupted = self.closed = 0
+        self.slow = slow
 
     def interrupt(self):
+        time.sleep(self.slow)
         self.interrupted += 1
 
     def close(self):
@@ -292,14 +296,16 @@ def test_the_client_leaving_ends_the_read_at_once_but_never_the_end_of_a_turn():
     from gamma import ai_steer
     from gamma.ai_client import Alarm
 
-    stopped, resp, release = Alarm(), Wakeable(), threading.Event()
+    stopped, resp, release = Alarm(), Wakeable(slow=0.3), threading.Event()
     got, began = [], time.monotonic()
     with ai_steer.TurnRead(resp, None, stopped) as read:
         for item in read.events(_stalls("first", release)):
             got.append(item)
             threading.Timer(0.05, stopped.set).start()
     assert got == ["first"] and read.woken and time.monotonic() - began < 5
-    assert resp.interrupted == 1 and resp.closed == 0   # still read: its thread closes it
+    # Given up before the reader went on, however slowly (its call slot is
+    # free for the next round), and still read: its thread closes it.
+    assert resp.interrupted == 1 and resp.closed == 0
     release.set()
     deadline = time.monotonic() + 5
     while not resp.closed and time.monotonic() < deadline:

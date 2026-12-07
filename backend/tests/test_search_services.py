@@ -105,6 +105,28 @@ def test_which_engine_a_chat_gets(account, server_option):
     assert search_services.web_engine(user, ANTHROPIC, ENTRY) == ""
 
 
+def test_the_view_says_what_a_chat_searches_with_now(account, server_option):
+    """Every answer carries ``now``, web_engine's pick for a chat on the
+    account's chat model: what Settings says Automatic uses."""
+    c, _ = account
+    server_option("searxng_url", "")
+    assert c.get("/api/ai/search-services").json()["now"] == ""  # no connection, no service
+    added = c.post("/api/ai/providers", json={"protocol": "anthropic", "api_key": "sk-test-key-123", "models": "claude-solo"})
+    assert added.status_code == 200, added.text
+    try:
+        assert c.get("/api/ai/search-services").json()["now"] == "ai"  # Anthropic's own search
+        view = c.put("/api/ai/search-services/tavily", json={"fields": {"api_key": "tvly-secret-7890"}}).json()
+        assert view["now"] == "tavily"  # a service set up comes first
+        assert c.put("/api/ai/search-services/engine", json={"engine": "brave"}).json()["now"] == ""  # named, not set up
+        assert c.put("/api/ai/search-services/engine", json={"engine": "ai"}).json()["now"] == "ai"
+        assert c.put("/api/ai/search-services/engine", json={"engine": "off"}).json()["now"] == ""
+        c.put("/api/ai/search-services/engine", json={"engine": "auto"})
+        assert c.delete("/api/ai/search-services/tavily").json()["now"] == "ai"
+    finally:
+        for provider in c.get("/api/ai/settings").json()["providers"]:
+            c.delete(f"/api/ai/providers/{provider['id']}")
+
+
 # ------------------------------------------------------------- the request
 
 @pytest.mark.parametrize("value, host", [

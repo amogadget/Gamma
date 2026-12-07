@@ -49,9 +49,13 @@ export const MERGE_KIND = {
 // `conflict` (gamma/ops.py), where it has some: "locked", the work-folder
 // rule's (docs/dev/work_folders.md "The op rule"), says the server's
 // `detail`, in this language where it is one of the rule's words
-// (workFolders.WORDS), and a fixed sentence when it sent none. "" for any
-// other: the session says what it says of a block gone or moved.
+// (workFolders.WORDS), and a fixed sentence when it sent none;
+// "untrackable", an edit too large to keep as a suggestion while the
+// account reviews (gamma/change_tracking.py), the server's sentence in this
+// language. "" for any other: the session says what it says of a block
+// gone or moved.
 export function refusalWords(conflict, detail = "") {
+  if (conflict === "untrackable") return t("Too large to keep as a suggestion. Switch to Editing to make this change.");
   if (conflict !== "locked") return "";
   const kind = Object.keys(WORDS).find((key) => WORDS[key] === detail);
   return kind ? refusalText(kind) : detail || t("That file's name and place follow its synced folder.");

@@ -7,13 +7,18 @@
 /* The tokens (theme colours, type, radii, layers) live in tokens.css, which
    index.html links ahead of this file; this file only reads them. */
 
-/* A PDF text selection's colour: the text highlighter's while it is on (the
-   viewer sets --selection-color, pdf/PdfViewer.jsx), else a light blue. A
-   translation's text is selected as the text it replaces. */
+/* Selected text, everywhere (notes and their editors, the chat, fields): the
+   theme's --selection wash under the text's own colour. Over a PDF's text
+   the text highlighter's colour while it is on (the viewer sets
+   --selection-color, pdf/PdfViewer.jsx); a translation's text is selected
+   as the text it replaces. */
+::selection {
+  background-color: var(--selection);
+}
 .textLayer ::selection,
 .textLayer span::selection,
 .pdfTransText ::selection {
-  background: var(--selection-color, rgba(180, 200, 255, 0.5));
+  background: var(--selection-color, var(--selection));
 }
 
 * { box-sizing: border-box; }
@@ -88,11 +93,18 @@
   .pageActionBtn,
   .uiBtn,
   .chatMsgActionBtn,
-  .loadMoreBtn,
-  .settingsNavBtn
+  .loadMoreBtn
 ):hover:not(:disabled) {
   background: var(--bg-hover);
   color: var(--text-primary);
+}
+/* The Settings rail, where only a pointer hovers: a phone's category
+   index would keep the row last tapped filled, as if it were chosen. */
+@media (hover: hover) {
+  .settingsNavBtn:hover:not(:disabled) {
+    background: var(--bg-hover);
+    color: var(--text-primary);
+  }
 }
 
 /* Keyboard focus (docs/dev/ui-design.md): one ring on every interactive
@@ -155,7 +167,7 @@
     scroll-behavior: auto !important;
   }
   :is(.guideSpinner, .pillSpin, .transferSpin, .mirrorPill.busy svg, .mirrorSpin svg,
-    .mirrorState.busy > svg, .mirrorAvatar.busy svg, #splash .spin) {
+    .mirrorState.busy > svg, .syncRow[data-tone="busy"] > .setIcon svg, #splash .spin) {
     animation-duration: 2400ms !important;
     animation-iteration-count: infinite !important;
   }
@@ -164,9 +176,15 @@
 /* Section and panel labels (docs/dev/ui-design.md): sentence case at a
    readable size in --text-secondary, like the Settings rail. The text keeps
    its own case, so only real acronyms are uppercase. Each class's own rule
-   holds its layout (dock titles also a size step up). */
-:is(.dockGrip, .homeListLabel, .pinnedLabel, .carouselLabel, .popoverLabel, .popoverSection,
-  .searchSection, .ctxMenuLabel, .slashMenuTitle, .refPopupHead, .keyGroupLabel, .quickOpenSection, .inkOptCaption) {
+   holds its layout (dock titles also a size step up). Defaults (:where, no
+   weight in the cascade): a component's own rule on the label wins
+   wherever it stands. A colour or weight set on the label's parent does
+   not reach it; style the label itself. A Settings section's label (an
+   h3; the search results' pane names are sections too) and the rail's
+   group captions are ones too. */
+:where(.dockGrip, .homeListLabel, .pinnedLabel, .carouselLabel, .popoverLabel, .popoverSection,
+  .searchSection, .ctxMenuLabel, .slashMenuTitle, .refPopupHead, .quickOpenSection, .inkOptCaption, .tlHead,
+  .setSectionLabel, .settingsNavGroup) {
   font-size: var(--fs-xs);
   font-weight: 600;
   letter-spacing: 0;
@@ -345,29 +363,6 @@ html[data-shell] .app { padding-bottom: env(safe-area-inset-bottom); }
   min-height: 38px;
 }
 
-/* Settings → Diagnostics: session system log — scrolls in place, text is
-   selectable for copying into bug reports. Fixed height (not max-height):
-   the boxes are flex children of the scrolling settingsPane column, and a
-   shrinkable box gets squished to a sliver when the other log is long. */
-.sysLogBox {
-  margin-top: 4px;
-  height: 200px;
-  flex-shrink: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  padding: 6px 10px;
-  font-size: var(--fs-xs);
-  user-select: text;
-  -webkit-user-select: text;
-  cursor: text;
-}
-.sysLogRow { display: flex; gap: 10px; padding: 2px 0; }
-.sysLogTime { color: var(--text-tertiary); flex: none; font-variant-numeric: tabular-nums; }
-.sysLogMsg { color: var(--text-muted); word-break: break-word; white-space: pre-wrap; } /* pre-wrap: server tracebacks are multi-line */
-.sysLogEmpty { color: var(--text-tertiary); padding: 4px 0; }
-
 @media (max-width: 680px) {
 
   .topbar input {
@@ -416,6 +411,8 @@ html[data-shell] .app { padding-bottom: env(safe-area-inset-bottom); }
   align-items: flex-start;
   gap: 10px;
   margin-bottom: 12px;
+  /* A narrow row keeps the review switch's icon alone (.reviewModeLabel). */
+  container: pageTitleRow / inline-size;
 }
 
 .pageTitleRow h3 {
@@ -473,12 +470,29 @@ html[data-shell] .app { padding-bottom: env(safe-area-inset-bottom); }
   background: color-mix(in srgb, var(--accent) 18%, transparent);
 }
 
-/* While a drag selects notes, no text: the browser's selection would
+/* While a box selects notes, no text: the browser's selection would
    follow the pointer across them. */
 .blockList.blockSelecting {
   user-select: none;
   -webkit-user-select: none;
 }
+
+/* While text is selected across notes, only the notes' own text takes it:
+   not the rows' buttons, handles and labels it runs through, nor what a copy
+   leaves out. The hover line between a note's paragraphs stays away. */
+.blockList.noteTextSelection {
+  user-select: none;
+  -webkit-user-select: none;
+}
+.blockList.noteTextSelection .blockRendered {
+  user-select: text;
+  -webkit-user-select: text;
+}
+.blockList.noteTextSelection .blockRendered :is([data-markdown-copy-ignore], button) {
+  user-select: none;
+  -webkit-user-select: none;
+}
+.blockList.noteTextSelection .mdGapLine { display: none; }
 
 /* The box a drag from the blank beside the notes draws. */
 .blockSelectBand {
@@ -558,6 +572,21 @@ html[data-shell] .app { padding-bottom: env(safe-area-inset-bottom); }
    indistinguishable from the rendered view's typography so entering/leaving
    edit mode doesn't shift the text. */
 .blockEditorCm { min-height: 1.45em; overflow: visible; } /* one line, as rendered */
+/* A note's open editor while the account reviews (editor/BlockTree.jsx
+   `tracked`): what is typed is a suggestion, so an accent edge runs down
+   its left, outside the text, as a change's mark runs down its row. */
+.blockEditorCm.tracked { position: relative; }
+.blockEditorCm.tracked::before {
+  content: "";
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  left: calc(-1 * var(--space-2));
+  width: 2px;
+  border-radius: var(--radius-xs);
+  background: var(--accent);
+  pointer-events: none;
+}
 .blockEditorCm .cm-editor { background: transparent; }
 .blockEditorCm .cm-editor.cm-focused { outline: none; }
 .blockEditorCm .cm-scroller {
@@ -1092,30 +1121,29 @@ html[data-shell] .app { padding-bottom: env(safe-area-inset-bottom); }
 .mdObject.mdObject-diagram.mdObjectSelected .diagramCard { border-color: transparent; }
 /* Dropping an object inside a block: the line in the gap it lands in. */
 .dropIndicatorInside { transform: translateY(-1px); border-radius: 1px; }
-/* The in-place cell editor: a field laid over the clicked cell, as wide as
-   its column (MdTableWrap lends a narrow cell the room to its right), its
-   text wrapping and the field growing down over the rows below with it.
-   Tab/Shift-Tab and the arrows move between cells, Enter commits, Esc
-   cancels. */
+/* The in-place cell editor (editor/TableCellField.jsx): the note's own
+   editor in a field laid over the clicked cell, at the table's type. It is
+   as wide as its text, never narrower than the cell nor wider than the room
+   MdTableWrap measures to the note's edge (min- / max-width), and past that
+   its text wraps and the field grows down over the rows below. Tab/Shift-Tab
+   and the arrows move between cells, Enter commits, Esc cancels. */
 .mdTableCellInput {
   position: absolute;
   z-index: 5;
-  display: block;
   box-sizing: border-box;
-  margin: 0;
-  padding: 2px 7px;
-  font: inherit;
+  width: max-content;
   font-size: 0.95em;
-  color: var(--text-primary);
   background: var(--bg-input);
-  border: 1.5px solid var(--accent);
   border-radius: var(--radius-xs);
-  outline: none;
-  resize: none;
-  overflow: hidden;
-  overflow-wrap: anywhere;
-  box-shadow: var(--shadow-1);
+  /* The accent ring outside the box, which is the cell's: its text lies
+     where the cell's did. */
+  box-shadow: 0 0 0 1.5px var(--accent), var(--shadow-1);
 }
+/* ui-allow inherit-size: no control, the editor's text at the table's size, where .blockEditorCm sets a note's */
+.mdTableCellInput .blockEditorCm .cm-scroller { font-size: inherit; }
+/* The cell's padding and height are the text's own, so a press anywhere in
+   the field places the caret. */
+.mdTableCellInput .blockEditorCm .cm-content { padding: 3px 8px; min-height: var(--cell-height); }
 
 /* Images (MdImage): centred on their own row, Notion-style, with a hover
    toolbar pill, a resize grip on each side, alt text shown as a caption line,
@@ -1420,15 +1448,6 @@ html[data-shell] .app { padding-bottom: env(safe-area-inset-bottom); }
   font-size: var(--fs-sm);
 }
 
-/* Who made a highlight when an agent did, under its passage (BlockTree). */
-.blockMadeBy {
-  display: flex; align-items: center; gap: var(--space-2);
-  margin-top: 6px; min-width: 0;
-  font-size: var(--fs-xs); color: var(--text-muted);
-}
-.blockMadeBy > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.blockMadeBy .agentAvatar { flex-shrink: 0; width: 16px; height: 16px; border: none; }
-
 /* Area-selection crop on a note card — quote-style left border in the
    highlight's color; clicking anywhere on the card already jumps the PDF. */
 .blockAreaSnap {
@@ -1693,10 +1712,12 @@ html[data-shell] .app { padding-bottom: env(safe-area-inset-bottom); }
   60% { background: color-mix(in srgb, var(--accent) 14%, transparent); box-shadow: inset 3px 0 0 var(--accent); }
   100% { background: transparent; box-shadow: inset 3px 0 0 transparent; }
 }
-/* The ghost row's handle columns are inert stand-ins that keep its card
-   aligned with its siblings'. Its tint is the one the block it becomes
-   starts its fade from (ai-create), so the handoff does not pulse. */
-.sortableBlockWrap.aiGhostWrap > .rowHandles { visibility: hidden; pointer-events: none; }
+/* A ghost row's handle column (a note streaming in, a note an agent
+   deleted, editor/BlockTree.jsx GhostRow) is an inert stand-in that keeps
+   its card aligned with its siblings'. The streaming row's tint is the one
+   the block it becomes starts its fade from (ai-create), so the handoff
+   does not pulse. */
+.sortableBlockWrap:is(.aiGhostWrap, .aiDeletedWrap) > .rowHandles { visibility: hidden; pointer-events: none; }
 .aiGhostWrap .blockRow { animation: none; background: color-mix(in srgb, var(--accent) 22%, transparent); box-shadow: inset 3px 0 0 var(--accent); }
 .blockRendered.aiStreaming { min-height: 1.45em; }
 .blockRendered.aiStreaming > :last-child { display: inline-block; margin-bottom: 0; }
@@ -1711,12 +1732,14 @@ html[data-shell] .app { padding-bottom: env(safe-area-inset-bottom); }
   animation: aiCaretBlink 0.9s steps(1) infinite;
 }
 @keyframes aiCaretBlink { 50% { opacity: 0; } }
-/* An AI's change drawn in its note as tracked changes (editor/mdDiff.js,
+/* A suggestion, a person's or an agent's, or the change the chat shows,
+   drawn in its note as tracked changes (editor/mdDiff.js,
    chat/noteReview.js). The words' marks are the word diff's (del.mdDiff,
    ins.mdDiff, with the approval card's below); a code block or display
    formula that went or came is marked whole, by a bar at its side and the
-   tint; a note the AI made is all new, its text as it renders on the
-   inserted tint. Under it, the bar of editor/NoteReviewBar.jsx. */
+   tint; a new note is all new, its text as it renders on the inserted
+   tint. At the row's right edge, the buttons of
+   editor/ReviewButtons.jsx (.reviewBtns). */
 /* In a note's own reading size what went reads as gone: its line the full
    red (the tint under it would swallow a paler one in a dark theme), its
    words a step quieter, a little room before what came, bold or not. */
@@ -1730,31 +1753,191 @@ ins.mdDiff img { outline-color: color-mix(in srgb, var(--ok) 60%, transparent); 
 .mdDiffBlock.del > * { opacity: 0.6; }
 .mdDiffBlock.ins { border-color: var(--ok); background: color-mix(in srgb, var(--ok) 10%, transparent); }
 .mdDiffBlock.mixed { border-color: var(--warn); background: var(--warn-bg); }
+/* A picture the change replaced by another (editor/PictureDiff.jsx): one
+   frame centred as a note's picture is, its Swipe / Side by side choice
+   above it. Swipe sizes the frame by the picture after and lays the one
+   before over it, cut at the divider (--split); side by side sets the two
+   in equal columns. */
+.pictureDiff { display: block; width: fit-content; max-width: 100%; margin: var(--space-2) auto; }
+.pictureDiffBar { display: flex; justify-content: flex-end; margin-bottom: var(--space-3); }
+.pictureDiffSwipe {
+  position: relative;
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  margin: 0 auto;
+  border-radius: var(--radius-sm);
+  outline: 2px solid color-mix(in srgb, var(--warn) 60%, transparent);
+  outline-offset: 2px;
+  cursor: ew-resize;
+  touch-action: pan-y;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.pictureDiff .pictureDiffImg { display: block; max-width: 100%; height: auto; }
+.pictureDiffBefore { position: absolute; inset: 0; clip-path: inset(0 calc(100% - var(--split)) 0 0); }
+.pictureDiffBefore > .pictureDiffImg { width: 100%; height: 100%; object-fit: contain; background: var(--bg-surface); }
+/* The labels on the frame: what went's is cut with its picture, what
+   came's lies under the picture before, so each shows only on its side. */
+.pictureDiffTag {
+  position: absolute;
+  top: var(--space-2);
+  padding: 0 var(--space-2);
+  font-size: var(--fs-2xs);
+  border-radius: var(--radius-xs);
+  background: var(--bg-elevated);
+  pointer-events: none;
+}
+.pictureDiffTag.before { left: var(--space-2); color: var(--danger); }
+.pictureDiffTag.after { right: var(--space-2); color: var(--ok); }
+.pictureDiffHandle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: var(--split);
+  width: 2px;
+  margin-left: -1px;
+  background: var(--accent);
+  outline: none;
+}
+.pictureDiffHandle::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 16px;
+  height: 16px;
+  transform: translate(-50%, -50%);
+  border: 2px solid var(--bg-surface);
+  border-radius: var(--radius-full);
+  background: var(--accent);
+}
+.pictureDiffHandle:focus-visible::after { box-shadow: 0 0 0 3px var(--accent-bg); }
+.pictureDiffSides { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); }
+.pictureDiffSide { display: flex; flex-direction: column; align-items: center; min-width: 0; }
+.pictureDiffSide > .pictureDiffImg { cursor: zoom-in; }
+.pictureDiffLabel { margin-bottom: var(--space-1); font-size: var(--fs-2xs); }
+.pictureDiffLabel.before { color: var(--danger); }
+.pictureDiffLabel.after { color: var(--ok); }
 .blockRendered.mdDiffNew {
   padding-left: var(--space-3);
   border-radius: var(--radius-xs);
   background: color-mix(in srgb, var(--ok) 10%, transparent);
-  box-shadow: inset 3px 0 0 var(--ok);
 }
-.noteReviewBar {
+/* A change drawn in its note marks its row's left edge, as a diff's gutter
+   marks a line (chat/noteReview.js): the accent for an edit or a move, green for
+   what was added (a note, a drawing, a text box, a picture, a highlight,
+   a page of paper), red for a deletion. A pseudo-element, never the row's
+   own box-shadow, which the fading tint of an agent's edit (.ai-edit)
+   keeps at its last frame. */
+.blockRow.aiReview { position: relative; --review-mark: var(--accent); }
+.blockRow:is(.aiReview-add, .aiReview-object) { --review-mark: var(--ok); }
+.blockRow.aiReview-delete { --review-mark: var(--danger); }
+.blockRow.aiReview::before {
+  content: "";
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  left: 0;
+  width: 3px;
+  border-radius: var(--radius-xs);
+  background: var(--review-mark);
+  pointer-events: none;
+}
+/* A change that is no text (a move, a placed block): its row tinted in its
+   mark's colour too. */
+.blockRow:is(.aiReview-move, .aiReview-object) .blockBody {
+  border-radius: var(--radius-xs);
+  background: color-mix(in srgb, var(--review-mark) 8%, transparent);
+}
+/* A note an agent deleted (editor/BlockTree.jsx DeletedRow): its text
+   struck through and faded at the place it had, and how many notes went
+   with it under that. */
+.aiDeletedText { opacity: 0.55; text-decoration: line-through; text-decoration-color: var(--danger); }
+.aiDeletedUnder { margin-top: var(--space-1); font-size: var(--fs-xs); color: var(--text-muted); }
+/* A change's buttons (editor/ReviewButtons.jsx) at its row's right edge,
+   before the row's comment and its ×: one pill, apart from them, in their
+   height (comments.css .commentCtl), always shown, since the suggestion
+   waits on them: Accept in green, Reject red under the pointer
+   (.ctlBtn.danger), or the shown change's Hide. An Accept or a Reject that
+   stopped says why in a small card under them, over what follows. A
+   deleted note's ghost row holds stand-ins of the comment control and the
+   × after them (.rowToolStandIn), so its buttons stand where the other
+   rows' do. */
+.reviewBtns {
+  position: relative;
+  display: inline-flex;
+  flex-shrink: 0;
+  align-self: flex-start;
+  gap: 1px;
+  height: var(--ctl-icon-btn-xs);
+  margin: 1px var(--space-1) 0 0;
+  padding: 0 1px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-full);
+  background: var(--bg-elevated);
+}
+.reviewBtns > .ctlBtn { width: var(--ctl-close-sm); height: 100%; border-radius: var(--radius-full); }
+.reviewBtns > .ctlBtn.reviewAccept { color: var(--ok); }
+.reviewBtns > .ctlBtn.reviewAccept:hover:not(:disabled) { color: var(--ok); background: color-mix(in srgb, var(--ok) 14%, transparent); }
+/* Where the viewer reads the page and decides nothing (a page they set to
+   Reading), the pill says who made the change, quietly, in its place. */
+.reviewBtns.reviewWho {
+  display: inline-block;
+  max-width: 16rem;
+  line-height: calc(var(--ctl-icon-btn-xs) - 2px);
+  padding: 0 var(--space-2);
+  overflow: hidden;
+  font-size: var(--fs-2xs);
+  color: var(--text-muted);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  cursor: default;
+}
+/* In a note's row it gives way to the note: a part of the row at most,
+   shortened with an ellipsis (its title says it whole), the text keeping
+   the rest however narrow the pane. */
+.blockRow > .reviewBtns.reviewWho { flex-shrink: 1; min-width: 0; max-width: min(16rem, 30%); }
+.reviewRefusal {
+  position: absolute;
+  top: calc(100% + var(--space-1));
+  right: 0;
+  z-index: var(--z-float);
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
+  flex-direction: column;
   gap: var(--space-2);
-  margin-top: var(--space-2);
+  width: max-content;
+  max-width: min(22rem, calc(100vw - 2 * var(--space-4)));
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-2);
   font-size: var(--fs-xs);
   color: var(--text-secondary);
+  overflow-wrap: anywhere;
 }
-.noteReviewLabel { display: inline-flex; align-items: center; gap: var(--space-2); min-width: 0; overflow-wrap: anywhere; }
-.noteReviewLabel svg { flex: none; color: var(--accent); }
-/* The approval card's answers (chat/ApprovalShell.jsx) in the bar's row:
-   the buttons after the label, Don't allow at the row's end; its line of
-   what to do instead beside them; a refusal on a line of its own. */
-.noteReviewBar > .chatApprovalActions { flex: 1 1 auto; margin-top: 0; }
-.noteReviewBar > .chatApprovalDecline { display: flex; flex: 1 1 18rem; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
-.noteReviewBar .chatApprovalDecline .aiKeyInput { flex: 1 1 14rem; width: auto; min-width: 0; margin: 0; }
-.noteReviewBar .chatApprovalDecline .chatApprovalActions { margin-top: 0; }
-.noteReviewBar > :is(.chatApprovalStatus, .chatApprovalError) { flex-basis: 100%; margin-top: 0; }
+.reviewRefusal > .chatApprovalDiff { margin-top: 0; }
+.reviewRefusalActions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.aiDeletedWrap .rowToolStandIn { visibility: hidden; pointer-events: none; }
+/* The page header's Editing / Reviewing switch (editor/ReviewMode.jsx): a
+   page action with its mode's name, in the accent while Reviewing; in its
+   menu a line under each mode's name says what it does. */
+.pageActionBtn.reviewModeBtn { width: auto; padding: 0 var(--space-2); gap: var(--space-1); font-size: var(--fs-xs); }
+.pageActionBtn.reviewModeBtn.on { color: var(--accent); }
+/* The mode's name gives the title its room where the notes are narrow (a
+   pane beside a PDF, a phone): the glyph says which mode it is. */
+@container pageTitleRow (max-width: 30rem) {
+  .reviewModeLabel { display: none; }
+}
+/* In the Notes window's title bar (InWindowHeader) it shares the row with
+   the window's title alone, so it keeps its name down to a narrower window. */
+@container dockHeader (max-width: 26rem) {
+  .reviewModeLabel { display: none; }
+}
+.reviewModeMenu { max-width: min(20rem, calc(100vw - 2 * var(--space-4))); }
+.reviewModeMenu .ctxMenuText:has(> .reviewModeHint) { display: flex; flex-direction: column; white-space: normal; }
+.reviewModeHint { font-size: var(--fs-xs); color: var(--text-muted); }
 /* Whole-page read (read_page / read_block on the page id): the outline's
    left edge breathes once. */
 .blockList.aiPageRead { animation: aiPageReadPulse 1.6s ease-in-out 2; }
@@ -2894,7 +3077,7 @@ button.pdfOutlineChevron:hover { background: rgba(128, 128, 128, 0.28); color: v
 .mergeChipWrap { position: absolute; right: 4px; top: 2px; z-index: 4; }
 .mergeChip { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; border-radius: 50%; border: 1px solid var(--warn); background: var(--bg-elevated); color: var(--warn); cursor: pointer; padding: 0; }
 .mergeChip:hover, .mergeChip.on { background: var(--warn); color: #fff; }
-.mergePopover { position: absolute; right: 0; top: 22px; width: 480px; max-width: calc(100vw - 24px); z-index: var(--z-float); cursor: default; text-align: left; font-weight: normal; }
+.mergePopover { position: fixed; width: 480px; max-width: calc(100vw - 24px); z-index: var(--z-float); cursor: default; text-align: left; font-weight: normal; } /* placed by MergePopover */
 .mergeCard { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .mergeHead { display: flex; align-items: flex-start; gap: 8px; padding: 2px 4px 4px; }
 .mergeKindIcon { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: var(--radius-md); background: var(--warn-bg); color: var(--warn); flex-shrink: 0; }
@@ -2932,14 +3115,10 @@ mark.merge-del { background: color-mix(in srgb, var(--danger) 16%, transparent);
 /* Lists of cards (the pill's conflicts view, Settings' conflicts). */
 .mirrorCards { display: flex; flex-direction: column; gap: 10px; }
 .mirrorCards .mergeCard { padding: 8px; border-radius: var(--radius-lg); border: 1px solid var(--border-subtle); }
-/* A clone row's avatar in Settings carries its state. */
-.mirrorAvatar.ok { color: var(--ok); }
-.mirrorAvatar.warn { color: var(--warn); }
-.mirrorAvatar.busy svg { animation: mirrorSpin 1.2s linear infinite; }
-.uiTag.warn { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 45%, transparent); }
-.uiTag.ok { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 45%, transparent); }
+.uiTag.warn { color: var(--warn-text); border-color: color-mix(in srgb, var(--warn) 45%, transparent); }
+.uiTag.ok { color: var(--ok-text); border-color: color-mix(in srgb, var(--ok) 45%, transparent); }
 .uiTag.failed { color: var(--danger); border-color: currentColor; }
-.uiTag.pending { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
+.uiTag.pending { color: var(--accent-text); border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
 .mirrorPopLog { list-style: none; margin: 0; padding: 0; max-height: 260px; overflow: auto; }
 /* out-specifies the topbar's popoverItem rule, which centres its content */
 .mirrorPopover .mirrorPopLog .popoverItem.mirrorPopItem { display: flex; flex-direction: column; align-items: flex-start; text-align: left; gap: 1px; width: 100%; }
@@ -2998,8 +3177,8 @@ mark.merge-del { background: color-mix(in srgb, var(--danger) 16%, transparent);
 .publishState .mirrorStateLine .iconBtn { margin-left: auto; }
 .uiBtn .mirrorSpin { display: inline-flex; }
 .settingsPaneHint.shareSummary { display: flex; align-items: flex-start; gap: 6px; padding: 0 8px 2px; }
-.settingsPaneHint.shareWarn { color: var(--warn); }
-.shareWarn svg { flex-shrink: 0; margin-top: 2px; }
+.settingsPaneHint.shareWarn { color: var(--warn-text); }
+.shareWarn svg { flex-shrink: 0; margin-top: 2px; color: var(--warn); } /* the glyph keeps the tone, the words its text colour */
 .sharePopover .aiProvActions { display: inline-flex; align-items: center; gap: 6px; }
 /* The invite box on top of who has access: the picker (its matches open
    under the box) beside the Invite button. */
@@ -3013,9 +3192,6 @@ mark.merge-del { background: color-mix(in srgb, var(--danger) 16%, transparent);
 .topbar .sharePopover .setPickItem { padding: 5px 7px; border: 0; border-radius: var(--radius-sm); background: transparent; font-size: var(--fs-xs); }
 .topbar .sharePopover .setPickItem:is(.cursor, :hover) { background: var(--bg-hover); }
 .topbar .sharePopover .setPickItem.picked { background: var(--accent-bg); }
-/* Slide citation / BibTeX: a sub-label line, then a copy box. */
-.citeHead { display: flex; align-items: baseline; gap: 4px; padding: 6px 8px 4px; }
-.citeLabel { font-size: var(--fs-xs); font-weight: 600; color: var(--text-secondary); }
 .copyBox {
   position: relative;
   background: var(--bg-block);
@@ -3145,7 +3321,7 @@ mark.merge-del { background: color-mix(in srgb, var(--danger) 16%, transparent);
 }
 .settingRow:hover { background: var(--bg-hover); }
 .settingLabel { font-size: var(--fs-sm); color: var(--text-primary); }
-.settingDesc { font-size: var(--fs-2xs); color: var(--text-muted); line-height: 1.35; }
+.settingDesc { font-size: var(--fs-2xs); color: var(--text-hint); line-height: 1.35; } /* 4.5:1 on a card: tokens.css --text-hint */
 
 /* A settingRow that isn't itself a control (a label + <select>), and one whose
    switch the current choice can't honour — shown disabled, not hidden, so the
@@ -3467,6 +3643,13 @@ mark.searchMark {
 /* Folded, the whole header opens it. */
 .dockWindow.collapsed .dockWindowHeader { cursor: pointer; }
 .dockHeaderSpacer { flex: 1; min-width: 0; }
+/* What the window's body puts in its header (InWindowHeader in
+   Widgets.jsx: the notes' page buttons) stands in the header's own row; a
+   window too narrow for it and the title on one row takes it onto a second,
+   at the right, as the title row did (it has its own ⋯, so it never folds
+   into the header's). */
+.dockHeaderSlot { display: contents; }
+.dockWindowHeader:has(> .dockHeaderSlot > *) { flex-wrap: wrap; row-gap: 2px; }
 .dockWindow.collapsed { flex: 0 0 auto; background: var(--bg-page); }
 /* slot layout: collapsed windows are fixed header bars above/beside the
    resizable group of expanded windows */
@@ -3510,7 +3693,7 @@ mark.searchMark {
 .chatPanel.chatWindow { padding: 0 6px 6px; display: flex; flex-direction: column; overflow: hidden; }
 
 /* --- compact layout (phones, and tablets held upright — PHONE_MQ in
-   App.jsx): dock slots collapse, windows become full-screen overlays over
+   app/useIsPhone.js): dock slots collapse, windows become full-screen overlays over
    the work area, switched from a bottom tab bar --- */
 .phonePanel {
   position: absolute;
@@ -3630,7 +3813,11 @@ mark.searchMark {
   overflow-y: auto;
 }
 /* A flyout in the sheet opens under its row: beside it, the sheet's own
-   scroll box would clip it (the account menu's Tours). */
+   scroll box would clip it (the account menu's Tours). Its rows keep the
+   glyph column the sheet's rows have, though none of them has a glyph (the
+   shared rule drops an unused one, .ctxMenuIcon below), so they stay
+   indented under their row's label. */
+.phoneBottomBar .popover:has(.ctxMenuIcon:not(:empty)) .ctxSubMenu.ctxMenu .ctxMenuIcon:empty { display: inline-flex; }
 .phoneBottomBar .popover .ctxSubMenu {
   position: static;
   min-width: 0;
@@ -3897,6 +4084,10 @@ html.appFocusFullscreen, html.appFocusFullscreen body { overflow: hidden; oversc
   padding: 0;
 }
 .pageActionBtn:disabled { opacity: 0.6; cursor: default; }
+/* A hidden Document or metadata button (Settings → Toolbars › Page header):
+   only its popover's anchor, zero wide, as tall as the row, its gap given
+   back, so the popover hangs where the button would be. */
+.pageActionCol > .popoverAnchor.offBar { width: 0; align-self: stretch; margin-inline-start: -2px; }
 .pageActionBtn.active { color: var(--text-primary); }
 .attachFileName { display: flex; align-items: center; gap: 6px; padding: 4px 10px 8px; word-break: break-all; }
 .pageActionBtn.pageDeleteBtn:hover { color: #d05050; }
@@ -3918,7 +4109,7 @@ html.appFocusFullscreen, html.appFocusFullscreen body { overflow: hidden; oversc
   pointer-events: none;
 }
 .metaValWarn { color: var(--danger); }
-.metaStatus { display: flex; align-items: center; gap: 8px; flex: 1; }
+.metaStatus { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) 8px; flex: 1; }
 .metaStatus .metaCell { font-size: var(--fs-xs); }
 /* Provenance beside "Slide citation" in the share dialog (same "!" dot, inline) */
 .citeSourceTag {
@@ -3929,10 +4120,11 @@ html.appFocusFullscreen, html.appFocusFullscreen body { overflow: hidden; oversc
   font-size: var(--fs-2xs);
   font-weight: 400;
   color: var(--text-muted);
+  white-space: nowrap;
 }
 .citeSourceTag.warn { color: var(--danger); }
 .metaWarnDot.inline { position: static; display: inline-block; }
-.citeWarnHint { color: var(--danger); padding: 0 8px 4px; }
+.citeWarnHint { color: var(--danger); padding: 0 0 6px; }
 .sourcePopover { min-width: 300px; right: 0; }
 
 .searchResult.active { background: color-mix(in srgb, var(--accent-fill) 14%, transparent); }
@@ -3951,13 +4143,20 @@ html.appFocusFullscreen, html.appFocusFullscreen body { overflow: hidden; oversc
   flex-direction: column;
   overflow: hidden;
 }
-/* Chat settings popover (header ⚙): model, effort, context slider, tools.
-   Like every dock header action's popover it hangs from the whole header
-   (.dockHeaderPop), so a narrow chat dock cannot clip it. */
-.chatSettingsPop { width: min(340px, calc(100% - 16px)); min-width: 0; max-height: min(640px, var(--dock-pop-room, calc(100dvh - 100px))); overflow-y: auto; overscroll-behavior: contain; }
-.chatSettingsPop .setSlider { padding: 0 4px; width: 100%; }
+/* Chat settings popover (header ⚙): a title with All settings…, then one
+   band each for the context per page, the tools and the tokens, split by
+   hairlines. Like every dock header action's popover it hangs from the
+   whole header (.dockHeaderPop), so a narrow chat dock cannot clip it. */
+.chatSettingsPop { width: min(360px, calc(100% - 16px)); min-width: 0; max-height: min(640px, var(--dock-pop-room, calc(100dvh - 100px))); overflow-y: auto; overscroll-behavior: contain; padding: 0; gap: 0; }
+.chatSetHead { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); padding: var(--space-3) var(--space-3) var(--space-3) var(--space-5); }
+.chatSetHead > .popoverTitle { padding: 0; }
+.chatSetSection { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-5); border-top: 1px solid var(--border-subtle); }
+.chatSetSectionHead { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-4); }
+.chatSetSection .popoverSection, .chatSetSection .popoverHint { padding: 0; }
+.chatSetValue { font-size: var(--fs-xs); color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.chatSettingsPop .setSlider { width: 100%; }
 .chatSettingsPop .setRange { flex: 1; min-width: 0; }
-.chatToolPicker { padding: 2px 4px; }
+.chatSetSection .settingRow { padding: 0; }
 /* Chat history popover (header clock): search box over the bucket's earlier
    conversations; the active one leads, highlighted. Layout only — rows are
    plain hover rows with a menu each ("⋯", .rowMenuHost), rename is an
@@ -4290,7 +4489,7 @@ html.appFocusFullscreen, html.appFocusFullscreen body { overflow: hidden; oversc
   overflow-wrap: anywhere;
 }
 /* A word diff's marks, here, on a highlight's review card (.hlReviewDiff,
-   pdf/HighlightReview.jsx) and in a note showing an AI's change (.mdDiff,
+   pdf/HighlightReview.jsx) and in a note showing a change (.mdDiff,
    editor/mdDiff.js; a note's own ~~strikethrough~~ is a plain <del>): what
    went struck out, what came tinted. */
 :is(.chatApprovalDiff, .hlReviewDiff) :is(del, ins), :is(del, ins).mdDiff { color: var(--text-primary); border-radius: 2px; }
@@ -4512,7 +4711,7 @@ html.appFocusFullscreen, html.appFocusFullscreen body { overflow: hidden; oversc
    muted hint class that is declared later (.settingsPaneHint, .aiProvDesc,
    .aiKeyCheck), so the pair outranks it. */
 .aiKeysError, :is(.settingsPaneHint, .aiProvDesc, .aiKeyCheck).aiKeysError { color: var(--danger); }
-.aiTestOk, :is(.settingsPaneHint, .aiProvDesc, .aiKeyCheck).aiTestOk { color: var(--ok); }
+.aiTestOk, :is(.settingsPaneHint, .aiProvDesc, .aiKeyCheck).aiTestOk { color: var(--ok-text); }
 /* --- Interface size (Settings → Appearance) ----------------------------
    Text uses --ui-font-scale; controls zoom their box, text and icon together.
    Reset the text multiplier inside controls to scale exactly once. Include
@@ -4527,6 +4726,7 @@ html.appFocusFullscreen, html.appFocusFullscreen body { overflow: hidden; oversc
 }
 :where(button, summary, [role="button"], .uiBtn, .ctlBtn, .uiClose, .switch) :where(button, summary, [role="button"], .uiBtn, .ctlBtn, .uiClose, .switch) {
   zoom: 1;
+  /* ui-allow inherit-size: a control inside a control, unzoomed here, takes its parent's size once */
   font-size: inherit;
 }
 
@@ -4581,6 +4781,7 @@ html.appFocusFullscreen, html.appFocusFullscreen body { overflow: hidden; oversc
   font-family: inherit;
   line-height: var(--lh-ui);
   white-space: nowrap;
+  text-decoration: none; /* a link drawn as a button (Help's privacy policy, the standby page's update) */
   box-shadow: var(--shadow-1);
   transition: background var(--dur-fast), color var(--dur-fast), border-color var(--dur-fast), box-shadow var(--dur-fast);
 }
@@ -4590,7 +4791,9 @@ html.appFocusFullscreen, html.appFocusFullscreen body { overflow: hidden; oversc
 .uiBtn.iconSq { width: var(--ctl-btn); height: var(--ctl-btn); padding: 0; flex-shrink: 0; }
 .uiBtn.sm.iconSq { width: var(--ctl-btn-sm); height: var(--ctl-btn-sm); }
 /* Dropdown trigger (Codex-style select): a uiBtn whose content is the
-   current choice plus a chevron. `.block` stretches it into a form field. */
+   current choice plus a chevron. `.block` stretches it into a form field:
+   the choice's icon and words from its start, as a field reads, the
+   chevron at its end (the label takes the room between them). */
 .uiSelectBtn { gap: 7px; }
 .uiSelectBtn .uiSelectLabel {
   max-width: 220px;
@@ -4600,7 +4803,7 @@ html.appFocusFullscreen, html.appFocusFullscreen body { overflow: hidden; oversc
 }
 .uiSelectBtn .uiSelectChev { color: var(--text-dim); flex-shrink: 0; }
 .uiSelectBtn.block { width: 100%; justify-content: space-between; }
-.uiSelectBtn.block .uiSelectLabel { max-width: none; }
+.uiSelectBtn.block .uiSelectLabel { flex: 1 1 auto; min-width: 0; max-width: none; text-align: start; }
 /* Selected state for a button that is a choice rather than an action —
    segmented groups (Settings) light the active option this way. */
 .uiBtn.on {
@@ -4689,20 +4892,25 @@ html.appFocusFullscreen, html.appFocusFullscreen body { overflow: hidden; oversc
 .aiProvPwForm { display: flex; gap: 6px; align-items: center; margin-top: 6px; }
 .aiProvPwForm .aiKeyInput { margin-bottom: 0; width: auto; flex: 1; }
 .ctxMenu.uiSelectMenu { max-height: min(360px, calc(100dvh - 16px)); max-width: calc(100vw - 16px); overflow-y: auto; overscroll-behavior: contain; }
-/* small badge chips (admin / guest / you) */
+/* small badge chips (admin / guest / you): one line, never wrapped inside
+   the pill (a narrow row wraps around the tag instead). The tag role
+   (docs/dev/ui-design.md "Type"): 11/16 medium in the hint colour, which
+   holds 4.5:1 on its fill; a toned tag in its tone's text colour. */
 .uiTag {
   display: inline-block;
-  margin-left: 6px;
+  margin-inline-start: var(--space-3);
   padding: 1px 7px;
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-full);
   background: var(--bg-block);
-  color: var(--text-muted);
+  color: var(--text-hint);
   font-size: var(--fs-2xs);
+  line-height: var(--lh-caption);
   font-weight: 500;
+  white-space: nowrap;
   vertical-align: 1px;
 }
-.uiTag.admin { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 40%, transparent); }
+.uiTag.admin { color: var(--accent-text); border-color: color-mix(in srgb, var(--accent) 40%, transparent); }
 /* A tag whose state changes in place (StateTag): its spinner beside the words while work is under way. */
 .uiTag.stateTag { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
 .uiTag.stateTag .transferSpin.inline, .uiTag.stateTag > svg { flex: none; }
@@ -4713,7 +4921,7 @@ html.appFocusFullscreen, html.appFocusFullscreen body { overflow: hidden; oversc
 .stateDetail { font-size: var(--fs-xs); line-height: var(--lh-ui); color: var(--text-muted); overflow-wrap: anywhere; }
 .stateDetail.failed { color: var(--danger); }
 /* An agent that cannot run (not signed in, not found): amber, as a warning, wherever it is said. */
-.agentProblem { color: var(--warn); }
+.agentProblem { color: var(--warn-text); }
 /* Text for screen readers only: the sentence behind an icon, a table header without a visible word. */
 .srOnly { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 /* The share view's "as <name>" tag (an editing visitor without an account) and
@@ -4839,24 +5047,31 @@ a.shareBrand:hover { background: var(--bg-hover); }
 /* Sub-dialogs opened from inside the settings modal (edit key, edit account,
    add user): above the settings overlay, still below the confirm box. */
 .reportOverlay.subDialog { z-index: var(--z-subdialog); }
+/* A dialog on the layout grid (docs/dev/ui-design.md "Dialogs"): 24
+   around its content (16 on a phone), 12 between its title, its blocks
+   and its buttons; its title a dialog title's 15/20, a hint line the hint
+   role (12/16, --text-hint). A SubDialog, a confirm box and a plain modal
+   are the one geometry. */
 .reportModal {
   border-radius: var(--radius-lg);
-  padding: 16px;
+  padding: var(--layout-section-gap);
   width: min(440px, calc(100vw - 32px));
   max-height: 80vh;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: var(--layout-gutter);
 }
+@media (max-width: 36rem) { .reportModal { padding: var(--layout-inset); } }
 .reportModalTitle {
-  font-size: var(--fs-md);
+  font-size: var(--fs-body);
+  line-height: var(--lh-label);
   font-weight: 600;
   color: var(--text-primary);
 }
 .reportModalHint {
-  font-size: var(--fs-2xs);
-  color: var(--text-muted);
-  line-height: 1.45;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-caption);
+  color: var(--text-hint);
 }
 .reportPageList {
   overflow-y: auto;
@@ -5089,7 +5304,7 @@ a.shareBrand:hover { background: var(--bg-hover); }
   font-family: inherit;
 }
 /* The model chip: a borderless pill naming the model (and effort), whose
-   menu opens upward with the reasoning effort as a second section; with a
+   panel opens upward (ModelChip.jsx, modelMenu.css .modelPanel); with a
    computer's agent the folder chip, the same pill naming where it works,
    leads the bar and gives way first. */
 .chatModelChip, .chatPlaceChip { min-width: 0; display: inline-flex; }
@@ -5104,15 +5319,25 @@ a.shareBrand:hover { background: var(--bg-hover); }
 }
 :is(.chatModelChip, .chatPlaceChip) .uiSelectBtn:hover { background: var(--bg-hover); color: var(--text-primary); }
 .chatPlaceChip .uiSelectBtn > svg { flex-shrink: 0; }
-/* The chip's label is a row: the agent while there are several, then the
-   model (with its effort), each ellipsized, the model giving way first,
-   then the speed tier's glyph. In a reply's foot the same glyph sits
-   inline. */
+/* The chip's label is a row: the bolt while it runs fast, the logo, the
+   model, ellipsized, then its effort, whole. In a reply's foot the bolt
+   sits inline. */
+.chatModelChip .uiSelectBtn { max-width: 240px; }
 .chatModelChip .uiSelectLabel { display: inline-flex; align-items: center; gap: 5px; overflow: hidden; }
-.chatModelChip .chatModelName { display: flex; min-width: 0; overflow: hidden; }
-.chatModelChip :is(.chatModelAgent, .chatModelText) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.chatModelChip .chatModelAgent { flex: 0 1 auto; }
-.chatModelChip .chatModelText { flex: 0 100 auto; }
+.chatModelChip .chatModelText { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chatModelChip .chatModelEffort { flex: none; color: var(--text-dim); }
+/* Who answers (AgentPicker.jsx): a frameless pill leading the chat
+   header's buttons, the agent's icon before its name. It keeps its width
+   (a long name ellipsized at the cap); in a narrow header it is the icon
+   and the chevron alone, the name its tooltip, so the window's buttons
+   keep their place (dockHeader, above). */
+.chatAgentPicker { display: inline-flex; flex: none; min-width: 0; margin-right: var(--space-2); }
+.chatAgentPicker .uiSelectBtn { min-width: 0; max-width: 200px; color: var(--text-secondary); }
+.chatAgentPicker .uiSelectBtn > svg { flex-shrink: 0; }
+@container dockHeader (max-width: 27rem) {
+  .chatAgentPicker .uiSelectLabel { display: none; }
+  .chatAgentPicker .uiSelectBtn { gap: var(--space-1); padding-inline: var(--space-3); }
+}
 .chatSpeedGlyph { flex-shrink: 0; vertical-align: -2px; }
 .chatMsgModel .chatSpeedGlyph { margin-left: 4px; }
 .chatMentionInput { flex: 1; min-width: 0; display: flex; }
@@ -5163,8 +5388,8 @@ a.shareBrand:hover { background: var(--bg-hover); }
 .chatReferenceStrip { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 4px 2px; max-height: 100px; overflow-y: auto; flex-shrink: 0; }
 .chatReferenceLabel { font-size: var(--fs-2xs); color: var(--text-dim); margin-right: 3px; }
 .chatReferenceChip { display: inline-flex; align-items: center; min-width: 0; max-width: 100%; font-size: var(--fs-2xs); }
-.chatReferenceChip .crumbBtn, .chatMsgPdfs .crumbBtn { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 100%; }
-.chatReferenceChip svg, .chatMsgPdfs .crumbBtn svg { flex-shrink: 0; }
+.chatReferenceChip .crumbBtn { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 100%; }
+.chatReferenceChip svg { flex-shrink: 0; }
 .chatReferenceChip .uiClose { flex-shrink: 0; margin-right: 3px; }
 /* --- Login page --- */
 /* The card hangs from a fixed height near the optical centre instead of being
@@ -5366,7 +5591,6 @@ a.shareBrand:hover { background: var(--bg-hover); }
    a line under each action, and the server's own words (steps, technical
    details) in the small sizes. Layout only. */
 .loginCard.standbyCard { max-width: 460px; }
-.standbyCard a.uiBtn { text-decoration: none; } /* the update button is a link */
 .standbyCard .setRow { padding-left: 0; padding-right: 0; }
 .standbyHint {
   margin: 0 0 20px;
@@ -5633,38 +5857,43 @@ a.shareBrand:hover { background: var(--bg-hover); }
   border: 1px solid var(--border-subtle);
 }
 .chatMsgPdfs { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 4px; font-size: calc(var(--fs-2xs) * var(--text-scale, 1)); }
-/* The skill a user message ran (chat/skills.js), a chip ahead of its text;
-   an edited message's has the × that drops it. */
-.chatMsgSkillRow { display: flex; margin-bottom: var(--space-1); }
-.chatMsgSkill {
-  display: inline-flex; align-items: center; gap: 2px; margin-left: 0;
-  font-family: var(--font-mono); font-size: calc(var(--fs-2xs) * var(--text-scale, 1)); color: var(--accent);
-}
-.chatMsgSkillDrop {
-  display: inline-flex; align-items: center; justify-content: center; margin-right: -4px; padding: 1px;
-  border: none; border-radius: var(--radius-full); background: none; color: inherit; cursor: pointer;
-}
-.chatMsgSkillDrop:hover { background: var(--bg-hover); }
+/* A skill a user message ran, marked where its text mentions it
+   (chat/skills.js skillMentions), as Codex marks one: the accent's colour
+   in the text's own line. */
+.chatMsgSkill { font-family: var(--font-mono); font-size: 0.9em; color: var(--accent); }
+/* A page a user message mentions (@“title”, chat/paperMentions.js), the
+   same accent in the text's own line and font, the quotes left out; one
+   of its context's pages is a button that opens it. */
+.chatMsgPage { color: var(--accent); font-weight: 500; }
+button.chatMsgPage { display: inline; padding: 0; border: none; background: none; font-family: inherit; text-align: inherit; cursor: pointer; }
+button.chatMsgPage:hover { text-decoration: underline; }
 /* A message the user steered into the reply while it ran (chat/chatQueue.js). */
 .chatMsgSteered {
   display: flex; align-items: center; gap: var(--space-2);
   margin-bottom: var(--space-1);
   font-size: calc(var(--fs-2xs) * var(--text-scale, 1)); color: var(--text-muted);
 }
-.chatBubble.user .crumbBtn { color: inherit; }
+/* What a sent message carried (chat/paperMentions.js sentChips), one pill
+   each, a title ellipsized at about 40 characters: a file, a passage, a
+   page of its context, which is a button that opens it. */
 .chatPdfChip {
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  font-family: inherit;
   font-size: calc(var(--fs-2xs) * var(--text-scale, 1));
   padding: 1px 8px;
+  border: none;
   border-radius: var(--radius-full);
   background: color-mix(in srgb, var(--text-primary) 9%, transparent);
   color: inherit;
   white-space: nowrap;
-  max-width: 100%;
+  max-width: min(100%, 40ch);
   overflow: hidden;
 }
+.chatPdfChip svg { flex-shrink: 0; }
+button.chatPdfChip { cursor: pointer; }
+button.chatPdfChip:hover { background: color-mix(in srgb, var(--text-primary) 15%, transparent); }
 /* A reply's status pills, one look — both buttons, so they scale alike with
    the interface size: what the model was given (ContextCoverage in
    ChatDock, a click unfolds why) and the agent's steps (AgentSteps). */
@@ -5753,7 +5982,7 @@ a.shareBrand:hover { background: var(--bg-hover); }
 .chatChange > svg { flex: none; margin-top: 0.2em; color: var(--text-muted); }
 .chatChangeText { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 /* Taking a change back (chat/AgentChanges.jsx): a frameless undo icon at
-   the row's end, "Revert…" in the head, a reverted row muted with its tag,
+   the row's end, "Undo…" in the head, an undone row muted with its tag,
    and the prompt a row shows when the note changed since. */
 /* The compact buttons give back what they stand above an 18 px line (16 in
    the head), so a row keeps its text's height. */
@@ -5762,6 +5991,8 @@ a.shareBrand:hover { background: var(--bg-hover); }
 .chatChange.reverted .chatChangeLink { color: inherit; }
 .chatChangeTag { flex: none; color: var(--text-muted); font-size: calc(var(--fs-2xs) * var(--text-scale, 1)); }
 .uiBtn.chatChangesAll { gap: 4px; min-height: var(--ctl-icon-btn-xs); margin-block: calc((16px - var(--ctl-icon-btn-xs)) / 2); margin-left: auto; padding: 0 var(--space-2); }
+/* Keep All and Undo… side by side: the head's end holds them together. */
+.uiBtn.chatChangesAll + .uiBtn.chatChangesAll { margin-left: 0; }
 .chatRevertAsk { margin: 0 0 4px 21px; color: var(--text-secondary); }
 .chatRevertAsk .chatApprovalActions { margin-top: 6px; }
 .chatChangeOld { color: var(--text-muted); }
@@ -6666,6 +6897,7 @@ a.shareBrand:hover { background: var(--bg-hover); }
 }
 .pdfTransMath.bare { z-index: auto; width: auto; height: auto; margin-block: 0; vertical-align: baseline; background: none; }
 .pdfTransMath.bare > canvas { display: none; }
+/* ui-allow inherit-size: a span of a translated passage, not a control */
 .pdfTransMath.bare > .pdfTransMathText { position: static; color: inherit; font-size: inherit; }
 /* Translation still arriving (pdf/TransOverlay.jsx TransPending / TransPara
    streaming): queued paragraphs get a faint accent wash over their original
@@ -6816,9 +7048,10 @@ a.shareBrand:hover { background: var(--bg-hover); }
   user-select: none !important;
   -webkit-user-select: none !important;
 }
-/* A pen's text selection (pdf/penSelect.js): the caret under the pen comes
-   from a hit test, so while it drags only the text answers one. */
-.pdfViewer[data-pen-select] .pdfPageWrap :not(.textLayer, .textLayer *, .pdfTransText, .pdfTransText *) {
+/* A text selection across the marks over the text (pdf/textDrag.js): a
+   hit test stops at a mark, so while a press selects only the text answers
+   one. */
+.pdfViewer[data-text-drag] .pdfPageWrap :not(.textLayer, .textLayer *, .pdfTransText, .pdfTransText *) {
   pointer-events: none !important;
 }
 :is(.pdfCtlBox button, .ctlBtn).modeActive {
@@ -6839,6 +7072,53 @@ a.shareBrand:hover { background: var(--bg-hover); }
 
 .pptCitePreview { min-width: 0; font-size: var(--fs-sm); line-height: 1.5; color: var(--text-secondary); }
 .pptCitePreview p { margin: 0; }
+/* --- citations (citations/CitationHtml.jsx, CitationShareSection.jsx, ReferenceLine.jsx) --- */
+/* A part's label line (Reference, Slide citation, BibTeX), level with the
+   section's title and its boxes: one left edge. Its control at its end
+   (the Reference's style picker, the slide citation's Regenerate) drops
+   under the label where the line is too narrow (a phone). */
+.citeHead { display: flex; flex-wrap: wrap; align-items: center; column-gap: 4px; row-gap: var(--space-2); padding: 10px 0 6px; }
+.citeLabel { font-size: var(--fs-xs); font-weight: 600; color: var(--text-secondary); }
+.citeHeadEnd { margin-left: auto; display: flex; align-items: center; min-width: 0; max-width: 100%; }
+.citeHeadEnd .uiSelectBtn { max-width: 100%; }
+.citeHeadEnd .uiSelectBtn .uiSelectLabel { max-width: 200px; }
+/* A part's one-line state ("Formatting…", "Not made yet.", the AI's
+   Set up AI…). */
+.citeHint { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); min-height: var(--ctl-btn-sm); }
+/* Citation HTML as the engine renders it, read as text on screen
+   (CitationHtml's screen variant: no print spacing, the hanging indent on
+   each entry): an entry gap, the reading line height, the label columns
+   (IEEE's [1]) never broken, links in the accent. The Settings pane's
+   preview and the Export dialog's list; the popovers' references
+   (citeRefPreview) quieter and tighter. */
+.citeHtml { min-width: 0; font-size: var(--fs-sm); line-height: var(--lh-read); color: var(--text-primary); overflow-wrap: anywhere; }
+.citeHtml .csl-entry + .csl-entry { margin-top: var(--space-3); }
+.citeHtml .csl-left-margin { overflow-wrap: normal; white-space: nowrap; }
+.citeHtml a { color: var(--accent); text-decoration: none; }
+.citeHtml a:hover { text-decoration: underline; }
+.citeRefPreview { color: var(--text-secondary); line-height: var(--lh-ui); }
+/* The entry picked in a list (the Export dialog's paper), tinted as the
+   picked paper's row is. */
+.citeHtml .csl-entry.citeMark { background: var(--bg-selected); box-shadow: 0 0 0 var(--space-2) var(--bg-selected); border-radius: var(--radius-xs); }
+/* Copy citation under the Reference, the in-text citation beside it, on
+   two lines at most (a note style's note is long). */
+.citeInText { display: flex; align-items: center; gap: var(--space-4); padding: var(--space-3) 0 var(--space-1); min-width: 0; }
+.citeInText .uiBtn { flex-shrink: 0; }
+.citeInTextPreview {
+  min-width: 0;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-ui);
+  color: var(--text-secondary);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+}
+/* The metadata popover's Reference, full width under its table. */
+.metaRefBlock { padding: 2px 4px 4px; }
+.metaRefBlock .citeHead { padding-top: 8px; }
+/* --- end citations --- */
 /* Full BibTeX entry in the share dialog: scrolls instead of growing. */
 .bibtexPre {
   min-width: 0;
@@ -6851,17 +7131,17 @@ a.shareBrand:hover { background: var(--bg-hover); }
   color: var(--text-secondary);
   white-space: pre;
 }
-/* The BibTeX review needs room for two panes; every other step keeps the
+/* The bibliography review needs room for two panes; every other step keeps the
    dialog's usual width. */
 .reportModal.transferModalWide { width: min(1000px, calc(100vw - 32px)); max-width: 1000px; }
-/* The picked paper's entry in the BibTeX step: taller than the share
+/* The picked paper's entry in the bibliography step: taller than the share
    popover's, and long titles wrap instead of scrolling sideways. */
 .bibtexPreview {
   max-height: 240px;
   white-space: pre-wrap;
   word-break: break-word;
 }
-/* The BibTeX step's two panes, the shape the Zotero import review uses: the
+/* The bibliography step's two panes, the shape the Zotero import review uses: the
    papers on the left, the picked one's entry on the right. The dialog widens
    for this step only (.transferModalWide). */
 .bibColumns {
@@ -6911,6 +7191,22 @@ a.shareBrand:hover { background: var(--bg-hover); }
 .bibPaperSkipped:hover { background: transparent; }
 .bibPaperSkipped .bibPaperKey { font-family: inherit; }
 .bibPaneEmpty { margin: 4px 2px; color: var(--text-muted); font-size: var(--fs-xs); }
+/* The bibliography's choices over its panes: the format, a Formatted one's
+   style, language and file, and Include pages inside. */
+.bibOptions { margin-bottom: 10px; }
+/* A reference list in the right-hand pane, as the style renders it: one
+   box filling the pane and scrolling inside, so its copy button stays in
+   view while the picked entry is scrolled to; room inside for that
+   entry's tint. */
+.bibFormattedPreview { padding: 2px 0; }
+.bibEntryPane:has(> .copyBox .bibFormattedPreview) { display: flex; flex-direction: column; overflow: hidden; }
+.bibEntryPane > .copyBox:has(.bibFormattedPreview) { display: flex; flex: 1; min-height: 0; }
+.bibEntryPane > .copyBox:has(.bibFormattedPreview) > .copyBoxBody {
+  flex: 1;
+  overflow-y: auto;
+  padding: var(--space-2);
+  margin: calc(-1 * var(--space-2));
+}
 /* One column on a phone, at the import review's breakpoint (importReview.css). */
 @media (max-width: 640px) {
   .bibColumns { grid-template-columns: minmax(0, 1fr); }
@@ -6918,12 +7214,12 @@ a.shareBrand:hover { background: var(--bg-hover); }
 }
 
 /* --- paper metadata popover --- */
-.metaPopover { min-width: 340px; max-width: 420px; }
+.metaPopover { min-width: min(340px, calc(100vw - 16px)); max-width: min(420px, calc(100vw - 16px)); }
 .metaTable { display: flex; flex-direction: column; gap: 4px; padding: 2px 4px; }
 .metaRow { display: flex; gap: 8px; font-size: var(--fs-xs); line-height: 1.45; }
-/* Wide enough for the longest key, a conference paper's "Proceedings", on
-   one line. */
-.metaKey { color: var(--text-dim); flex: 0 0 74px; }
+/* Wide enough for the longest keys, a conference paper's "Proceedings" and
+   an article's "Journal abbr.", on one line. */
+.metaKey { color: var(--text-dim); flex: 0 0 84px; }
 .metaVal { color: var(--text-secondary); min-width: 0; word-break: break-word; }
 .metaVal a { color: var(--accent); text-decoration: none; }
 .metaVal a:hover { text-decoration: underline; }
@@ -6956,9 +7252,12 @@ a.shareBrand:hover { background: var(--bg-hover); }
    what the hit target stands above a 12 px line, so it never inflates the
    text row's height and keys and values stay on one baseline. */
 .metaTable .metaRowBtn { width: var(--ctl-icon-btn-xs); height: var(--ctl-icon-btn-xs); margin-block: calc((12px - var(--ctl-icon-btn-xs)) / 2); }
-/* The Source row's Verify, at the row's end: a compact uiBtn whose negative
-   margins keep the row's height, like the icon buttons above. */
-.metaTable .uiBtn.metaVerifyBtn { gap: 4px; min-height: var(--ctl-icon-btn-xs); margin-block: calc((16px - var(--ctl-icon-btn-xs)) / 2); margin-left: auto; padding: 0 var(--space-3); }
+/* The Source row's Verify and the Status row's Run OCR, at the row's
+   end: compact uiBtns whose negative margins keep the row's height, like
+   the icon buttons above. */
+.metaTable .uiBtn:is(.metaVerifyBtn, .metaRecognizeBtn) { gap: 4px; min-height: var(--ctl-icon-btn-xs); margin-block: calc((16px - var(--ctl-icon-btn-xs)) / 2); padding: 0 var(--space-3); }
+.metaTable .uiBtn.metaVerifyBtn { margin-left: auto; }
+.metaStatusEnd { display: inline-flex; align-items: center; gap: var(--space-1); margin-left: auto; }
 /* The Type row's select: quiet like the inputs (a border on hover), its
    text flush at the value column, the same negative margins as Verify. */
 .metaTable .metaTypeRow .uiSelectBtn {
@@ -7042,6 +7341,11 @@ a.shareBrand:hover { background: var(--bg-hover); }
   color: var(--text-muted);
   flex-shrink: 0;
 }
+/* A menu or flyout none of whose rows has a glyph keeps no empty glyph
+   column: its labels start at the rows' own padding (the Copy as ▸
+   flyout's formats and styles; a flyout drawn inline in the phone's sheet
+   keeps it, above). */
+.ctxMenu:not(:has(.ctxMenuIcon:not(:empty))) .ctxMenuIcon:empty { display: none; }
 /* Label column of an iconed row — long folder paths ellipsize instead of
    stretching the menu across the screen (the full path stays in the title). */
 .ctxMenuText {
@@ -7057,12 +7361,14 @@ a.shareBrand:hover { background: var(--bg-hover); }
 .ctxMenuItem.danger:hover:not(:disabled) .ctxMenuIcon { color: var(--danger); }
 .ctxMenuItem:disabled { opacity: 0.45; cursor: default; }
 
-/* Section label row inside a menu (MenuLabel). */
+/* Section label row inside a menu (MenuLabel); the first one heads the
+   menu, with no rule above it. */
 .ctxMenuLabel {
   padding: 6px 10px 2px;
   border-top: 1px solid var(--border-subtle);
   margin-top: 4px;
 }
+.ctxMenu > .ctxMenuLabel:first-child { border-top: none; margin-top: 0; }
 
 /* Trailing markers of an iconed row — the selected-choice check and the
    flyout chevron. Spacing is margin, never padding: with the global
@@ -7084,7 +7390,7 @@ a.shareBrand:hover { background: var(--bg-hover); }
   color: var(--text-dim);
   white-space: nowrap;
 }
-.ctxMenuHint.agentProblem { color: var(--warn); }
+.ctxMenuHint.agentProblem { color: var(--warn-text); }
 .ctxMenuDivider { height: 1px; margin: 4px 0; background: var(--border-subtle); }
 /* A name typed inside a menu (the page menu's "New label…"). */
 .ctxMenuInput {
@@ -7371,7 +7677,7 @@ a.shareBrand:hover { background: var(--bg-hover); }
 /* --- confirm / link dialogs --- */
 /* Same shape as a settings PaneHead: an icon chip leading a title + one line
    of explanation, over a right-aligned action row. */
-.confirmModal { width: min(420px, calc(100vw - 32px)); padding: 18px; gap: 14px; }
+.confirmModal { width: min(420px, calc(100vw - 32px)); }
 .confirmHead { display: flex; align-items: flex-start; gap: 11px; }
 .confirmIcon {
   display: inline-flex;
@@ -7694,6 +8000,7 @@ a.shareBrand:hover { background: var(--bg-hover); }
 .inkEditOptions .ctlBtn, .inkEditOptions .colorBtn { min-width: 32px; min-height: 32px; }
 /* The selection menu's second row (More edits): the first row's targets. */
 .inkEditOptions.inkEditMore .ctlBtn { flex: 1; min-width: 36px; min-height: 36px; }
+/* A dark page flips its ink and its text boxes' bodies with it. */
 :is(.pdfViewer.pdfDark, [data-theme="gamma-dark"] .pdfViewer) :is(.inkLayer, .inkCanvas, .inkWetCanvas, .textBoxBody) { filter: invert(1) hue-rotate(180deg); }
 /* Turned over with the page, a highlighter screens, multiply's dual: the
    dark page shows the light page's highlight inverted, the light text under
@@ -7780,9 +8087,11 @@ a.shareBrand:hover { background: var(--bg-hover); }
 /* A preset: the icon with its colour bar underneath (the bar's height
    follows the width). touch-action: none, since a held finger drags it
    along the row (shared/ui/useDragOrder.js) and the viewer never scrolls
-   from a button. */
-.pdfInkBar .inkToolBtn { position: relative; width: var(--ctl-icon-btn); height: calc(var(--ctl-icon-btn) + 2px); padding-bottom: 6px; touch-action: none; }
-.pdfInkBar .inkToolBtn.inkDragging { opacity: 0.35; }
+   from a button. Settings › Handwriting's pen editor (.penEditor,
+   settings/PenEditor.jsx) draws the presets and their options with the
+   strip's controls. */
+:is(.pdfInkBar, .penEditor) .inkToolBtn { position: relative; width: var(--ctl-icon-btn); height: calc(var(--ctl-icon-btn) + 2px); padding-bottom: 6px; touch-action: none; }
+:is(.pdfInkBar, .penEditor) .inkToolBtn.inkDragging { opacity: 0.35; }
 /* A reorder drag (shared/ui/useDragOrder.js): the 2 px accent bar where
    the dragged item will land, in its container (the hook sizes it: upright
    along a row, flat down a list), and the ghost riding with the pointer
@@ -7825,6 +8134,10 @@ a.shareBrand:hover { background: var(--bg-hover); }
   border-radius: 2px;
   outline: 1px solid rgba(127, 127, 127, 0.25);
 }
+/* A near-black ink on a dark strip, a near-white one on a light strip
+   (ink/PresetOptions.jsx PresetMark): the line's edge in the strongest
+   border, so the pen still shows. */
+.inkToolInk.inkEdge { outline-color: var(--border-hover); }
 .pdfInkSub .colorBtn.inkSwatch { width: 18px; height: 18px; }
 /* The custom colour: a wheel swatch over a native picker; once picked it shows the colour. */
 .inkCustomColor {
@@ -7837,7 +8150,7 @@ a.shareBrand:hover { background: var(--bg-hover); }
 /* The picker is invisible: its keyboard focus rings the swatch, as on every swatch. */
 .inkCustomColor:has(input:focus-visible) { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 /* A width choice: a dot of the tool's colour; an eraser size: a hollow ring. */
-.pdfInkBar .inkSizeBtn { width: calc(var(--ctl-icon-btn) - 2px); }
+:is(.pdfInkBar, .penEditor) .inkSizeBtn { width: calc(var(--ctl-icon-btn) - 2px); }
 .inkSizeDot { display: block; border-radius: var(--radius-full); margin: 0 auto; }
 .inkEraserDot { border: 1.5px solid currentColor; box-sizing: border-box; }
 /* A smoothing level: a hollow dot growing with the string's length. */
@@ -7860,7 +8173,7 @@ a.shareBrand:hover { background: var(--bg-hover); }
 .inkStyleBtn .inkBrushPreview, .inkStyleMenu .inkBrushPreview { flex: none; color: var(--text-primary); }
 .inkStyleMenu .ctxMenuIcon { width: 28px; }
 /* The pills, icon + word (pressed when chosen): the strip's options rows, the selection menu's Style row and the zoom window's bar. */
-:is(.pdfInkBar, .inkEditOptions, .inkZoomBar) .inkSegBtn { width: auto; padding: 0 8px; gap: 5px; font-size: var(--fs-xs); border-radius: var(--radius-full); }
+:is(.pdfInkBar, .penEditor, .inkEditOptions, .inkZoomBar) .inkSegBtn { width: auto; padding: 0 8px; gap: 5px; font-size: var(--fs-xs); border-radius: var(--radius-full); }
 /* The Text tool's sizes as their numbers; "no background" as a struck-out swatch. */
 .pdfInkBar .inkTextSize { width: auto; min-width: calc(var(--ctl-icon-btn) - 2px); padding: 0 4px; font-size: var(--fs-xs); }
 .textNoBackground { background: linear-gradient(135deg, transparent 43%, var(--danger) 43% 57%, transparent 57%), var(--bg-elevated); }
@@ -7873,8 +8186,8 @@ a.shareBrand:hover { background: var(--bg-hover); }
   .inkOptStyle { order: 1; }
   .inkOptWidth { order: 2; }
   .inkOptColor { order: 3; flex-basis: 100%; justify-content: center; }
-  .pdfInkBar .inkSizeBtn { width: 24px; }
-  .pdfInkBar .inkSegBtn { padding: 0 6px; }
+  :is(.pdfInkBar, .penEditor) .inkSizeBtn { width: 24px; }
+  :is(.pdfInkBar, .penEditor) .inkSegBtn { padding: 0 6px; }
 }
 
 /* The notes: a rounded-square pen marker in the dot slot (a text box's is

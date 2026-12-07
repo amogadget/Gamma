@@ -7,7 +7,7 @@
 import { useCallback, useEffect, useRef } from "react";
 import { t } from "../shared/i18n/i18n.js";
 import { isTextField } from "../shared/lib/hotkeys.js";
-import { inkToolName } from "../markup/MarkupToolbar";
+import { inkToolName } from "./InkLayer";
 import { stepBrush, stepWidth, stripKey } from "./stripKeys.js";
 
 // inkUi: the strip's state (useInkStrip.js); the listener is on while

@@ -1,0 +1,157 @@
+<svg viewBox="0 0 320 200" xmlns="http://www.w3.org/2000/svg" focusable="false" data-len="8" data-beats="1.35 2.8 5.4" aria-label="The account menu lists your workspaces; picking one opens that library instead">
+  <!-- Workspaces (docs/dev/workspaces.md; App.jsx's account menu, the
+       userPopover: the user card, then the switcher, data-guide
+       account.workspaces, its wsItem rows with the letter badge, the name,
+       the meta (workspaceMeta: personal, or the role) and the check on the
+       open one, then Workspaces…). The library of the personal workspace
+       Thesis, its papers as cards. The account button (UserIcon) at the
+       right of the top bar is pressed and the menu opens under it, its
+       left edge in the gutter between the second and third columns of
+       cards: your card (.userAvatar: your initial in a ring, your name,
+       this workspace and its kind), the Workspaces section, Thesis
+       checked, Lab (a shared workspace, your role), Workspaces…
+       (UsersIcon). Lab is pressed: the menu closes and the switch opens
+       Lab's library (switchWorkspace reloads the tab on its URL), its own
+       papers. The account button is pressed again: Lab now carries the
+       check, which pops in once the menu is open. The pointer steps aside
+       into the library's empty lower half.
+       The accent means one thing, the open workspace: the check is the
+       accent, as .wsItemCheck is (accent-bright). The badges and your
+       avatar, accent-tinted in the app, are drawn neutral so that the
+       check is the only accent; their letters are strokes (a workspace's
+       or a person's initial, never translated).
+       Beats: 1.35 the account button, 2.8 Lab (its library follows), 5.4
+       the menu again. -->
+
+  <!-- the window: the top bar with the account button, then the library -->
+  <rect class="m-card" x="12" y="12" width="296" height="176" rx="6" />
+  <rect class="m-line-dim" x="24" y="22" width="44" height="4" rx="2" />
+  <circle class="m-glyph" cx="292" cy="21" r="3" />
+  <path class="m-glyph" d="M286 30a6 6 0 0 1 12 0" />
+  <path class="m-rule" d="M12 36H308" />
+  <rect class="m-well" x="16" y="40" width="288" height="144" rx="4" />
+
+  <!-- Thesis's papers -->
+  <g class="m-leave" style="--m-at: 3">
+    <rect class="m-card" x="24" y="48" width="60" height="60" rx="2" />
+    <rect class="m-well" x="30" y="54" width="48" height="28" rx="2" />
+    <rect class="m-line" x="30" y="88" width="40" height="4" rx="2" />
+    <rect class="m-line-dim" x="30" y="96" width="28" height="4" rx="2" />
+    <rect class="m-card" x="92" y="48" width="60" height="60" rx="2" />
+    <rect class="m-well" x="98" y="54" width="48" height="28" rx="2" />
+    <rect class="m-line" x="98" y="88" width="44" height="4" rx="2" />
+    <rect class="m-line-dim" x="98" y="96" width="32" height="4" rx="2" />
+    <rect class="m-card" x="160" y="48" width="60" height="60" rx="2" />
+    <rect class="m-well" x="166" y="54" width="48" height="28" rx="2" />
+    <rect class="m-line" x="166" y="88" width="36" height="4" rx="2" />
+    <rect class="m-line-dim" x="166" y="96" width="24" height="4" rx="2" />
+    <rect class="m-card" x="228" y="48" width="60" height="60" rx="2" />
+    <rect class="m-well" x="234" y="54" width="48" height="28" rx="2" />
+    <rect class="m-line" x="234" y="88" width="44" height="4" rx="2" />
+    <rect class="m-line-dim" x="234" y="96" width="28" height="4" rx="2" />
+    <rect class="m-card" x="24" y="116" width="60" height="60" rx="2" />
+    <rect class="m-well" x="30" y="122" width="48" height="28" rx="2" />
+    <rect class="m-line" x="30" y="156" width="40" height="4" rx="2" />
+    <rect class="m-line-dim" x="30" y="164" width="28" height="4" rx="2" />
+    <rect class="m-card" x="92" y="116" width="60" height="60" rx="2" />
+    <rect class="m-well" x="98" y="122" width="48" height="28" rx="2" />
+    <rect class="m-line" x="98" y="156" width="36" height="4" rx="2" />
+    <rect class="m-line-dim" x="98" y="164" width="32" height="4" rx="2" />
+  </g>
+  <!-- Lab's papers: other ones, each with its page of text, all clear of
+       the menu -->
+  <g class="m-appear" style="--m-at: 3.45">
+    <rect class="m-card" x="24" y="48" width="60" height="60" rx="2" />
+    <rect class="m-line-dim" x="30" y="56" width="48" height="4" rx="2" />
+    <rect class="m-line-dim" x="30" y="64" width="44" height="4" rx="2" />
+    <rect class="m-line-dim" x="30" y="72" width="48" height="4" rx="2" />
+    <rect class="m-line" x="30" y="88" width="36" height="4" rx="2" />
+    <rect class="m-line-dim" x="30" y="96" width="24" height="4" rx="2" />
+  </g>
+  <g class="m-appear" style="--m-at: 3.6">
+    <rect class="m-card" x="92" y="48" width="60" height="60" rx="2" />
+    <rect class="m-line-dim" x="98" y="56" width="48" height="4" rx="2" />
+    <rect class="m-well" x="98" y="64" width="28" height="16" rx="2" />
+    <rect class="m-line" x="98" y="88" width="44" height="4" rx="2" />
+    <rect class="m-line-dim" x="98" y="96" width="28" height="4" rx="2" />
+  </g>
+  <g class="m-appear" style="--m-at: 3.75">
+    <rect class="m-card" x="24" y="116" width="60" height="60" rx="2" />
+    <rect class="m-line-dim" x="30" y="124" width="48" height="4" rx="2" />
+    <rect class="m-line-dim" x="30" y="132" width="40" height="4" rx="2" />
+    <rect class="m-line-dim" x="30" y="140" width="48" height="4" rx="2" />
+    <rect class="m-line" x="30" y="156" width="40" height="4" rx="2" />
+    <rect class="m-line-dim" x="30" y="164" width="32" height="4" rx="2" />
+  </g>
+
+  <!-- the account menu, first with Thesis checked -->
+  <g class="m-leave" style="--m-at: 2.95">
+    <g transform="translate(156 34)">
+      <g class="m-pop" style="--m-at: 1.45">
+        <rect class="m-shadow" x="0" y="3" width="144" height="116" rx="6" />
+        <rect class="m-card" x="0" y="0" width="144" height="116" rx="6" />
+        <circle class="m-chip" cx="16" cy="16" r="9" />
+        <path class="m-glyph" d="M13 19.5L16 12.5L19 19.5M14.2 17h3.6" />
+        <rect class="m-line" x="32" y="10" width="36" height="4" rx="2" />
+        <rect class="m-line-dim" x="32" y="18" width="56" height="4" rx="2" />
+        <path class="m-rule" d="M0 32H144" />
+        <text class="m-label-dim" x="10" y="48">Workspaces</text>
+        <rect class="m-chip" x="8" y="55" width="12" height="12" rx="3" />
+        <path class="m-glyph" d="M11.5 58h5M14 58v6" />
+        <text class="m-label" x="26" y="65">Thesis</text>
+        <rect class="m-line-dim" x="92" y="59" width="28" height="4" rx="2" />
+        <path class="m-glyph-on" d="M126 61l2.5 2.5 5-5" />
+        <rect class="m-well m-light" style="--m-at: 2.6" x="4" y="72" width="136" height="18" rx="4" />
+        <rect class="m-chip" x="8" y="75" width="12" height="12" rx="3" />
+        <path class="m-glyph" d="M12.5 78v6h4" />
+        <text class="m-label" x="26" y="85">Lab</text>
+        <rect class="m-line-dim" x="96" y="79" width="24" height="4" rx="2" />
+        <path class="m-glyph" d="M10 99.5a3 3 0 0 1 6 0M16.5 99.5a2.5 2.5 0 0 1 3.5-2.3M13 93.5m-2 0a2 2 0 1 0 4 0a2 2 0 1 0-4 0" />
+        <rect class="m-line-dim" x="26" y="96" width="44" height="4" rx="2" />
+      </g>
+    </g>
+  </g>
+  <!-- the account menu again: Lab is the open one now -->
+  <g transform="translate(156 34)">
+    <g class="m-pop" style="--m-at: 5.5">
+      <rect class="m-shadow" x="0" y="3" width="144" height="116" rx="6" />
+      <rect class="m-card" x="0" y="0" width="144" height="116" rx="6" />
+      <circle class="m-chip" cx="16" cy="16" r="9" />
+      <path class="m-glyph" d="M13 19.5L16 12.5L19 19.5M14.2 17h3.6" />
+      <rect class="m-line" x="32" y="10" width="36" height="4" rx="2" />
+      <rect class="m-line-dim" x="32" y="18" width="48" height="4" rx="2" />
+      <path class="m-rule" d="M0 32H144" />
+      <text class="m-label-dim" x="10" y="48">Workspaces</text>
+      <rect class="m-chip" x="8" y="55" width="12" height="12" rx="3" />
+      <path class="m-glyph" d="M11.5 58h5M14 58v6" />
+      <text class="m-label" x="26" y="65">Thesis</text>
+      <rect class="m-line-dim" x="92" y="59" width="28" height="4" rx="2" />
+      <rect class="m-chip" x="8" y="75" width="12" height="12" rx="3" />
+      <path class="m-glyph" d="M12.5 78v6h4" />
+      <text class="m-label" x="26" y="85">Lab</text>
+      <rect class="m-line-dim" x="96" y="79" width="24" height="4" rx="2" />
+      <path class="m-glyph" d="M10 99.5a3 3 0 0 1 6 0M16.5 99.5a2.5 2.5 0 0 1 3.5-2.3M13 93.5m-2 0a2 2 0 1 0 4 0a2 2 0 1 0-4 0" />
+      <rect class="m-line-dim" x="26" y="96" width="44" height="4" rx="2" />
+    </g>
+  </g>
+  <g class="m-pop" style="--m-at: 5.95">
+    <path class="m-glyph-on" d="M282 115l2.5 2.5 5-5" />
+  </g>
+
+  <!-- the hand: the account button, Lab, the account button again, then
+       aside into the library's empty lower half -->
+  <circle class="m-ripple m-press" style="--m-at: 1.35" cx="292" cy="30" r="7" />
+  <circle class="m-ripple m-press" style="--m-at: 2.8" cx="236" cy="117" r="7" />
+  <circle class="m-ripple m-press" style="--m-at: 5.4" cx="292" cy="30" r="7" />
+  <g class="m-move" style="--m-at: 6.1; --m-dx: 180; --m-dy: -114">
+    <g class="m-move" style="--m-at: 4.6; --m-dx: -56; --m-dy: 87">
+      <g class="m-move" style="--m-at: 1.95; --m-dx: 56; --m-dy: -87">
+        <g class="m-move" style="--m-at: 0.3; --m-dx: -42; --m-dy: 182">
+          <g transform="translate(110.4 142.4) scale(0.8)">
+            <path class="m-pointer" d="M2 2 L2 20 L7 15.5 L10.5 23 L14 21.5 L10.5 14 L17 14 Z" />
+          </g>
+        </g>
+      </g>
+    </g>
+  </g>
+</svg>

@@ -8,7 +8,7 @@ import { createServer } from "vite";
 
 // Real Models pane and provider editor, with a mocked server. No CLI, live
 // account, or remote sign-in is used. Ignore the app's Vite API proxy.
-test("Models → Add provider gates Claude and runs its scoped sign-in workflow", async () => {
+test("Models gates Claude and uses the shared connection and model UI", async () => {
   const dom = new JSDOM('<div id="root"></div>', { url: "http://localhost", pretendToBeVisual: true });
   Object.assign(globalThis, { window: dom.window, document: dom.window.document, CustomEvent: dom.window.CustomEvent, IS_REACT_ACT_ENVIRONMENT: true });
   globalThis.getComputedStyle = window.getComputedStyle.bind(window);
@@ -53,7 +53,7 @@ test("Models → Add provider gates Claude and runs its scoped sign-in workflow"
       const [models, setModels] = React.useState([]);
       const roles = models.length ? { chat: { pick: "", model: opus.id, state: "follows" } } : {};
       return React.createElement(AiSettings, { value: { ...editor, claudeAccountUser: user,
-        models: { aiInfo: { models, roles }, models, roles, favorites: models.map((m) => m.id), canWrite: true,
+        models: { aiInfo: { models, roles }, models, roles, favorites: models.map((m) => m.id), canWrite: true, toggleFavorite: () => {},
           refresh: () => { refreshes += 1; setModels(status.connected ? [opus] : []); } } } });
     }
     const button = (name) => [...document.querySelectorAll("button")]
@@ -65,10 +65,10 @@ test("Models → Add provider gates Claude and runs its scoped sign-in workflow"
     }
     async function open(user) {
       await act(async () => root.render(React.createElement(Models, { key: user, user })));
-      await click("Add provider");
     }
 
     await open("owner");
+    assert.ok(button("OpenAI API"), "the first-run tiles still offer regular providers");
     assert.match(button("Claude Code").textContent, /Subscription sign-in/);
     assert.doesNotMatch(button("Claude Code").textContent, /text chat only/i);
     await click("Claude Code");
@@ -98,23 +98,30 @@ test("Models → Add provider gates Claude and runs its scoped sign-in workflow"
     await enterCode();
     assert.deepEqual(calls.at(-1), ["complete", "POST", { state: "state-fixture", code: "mock-code" }]);
     assert.ok(button("Manage Claude Code"));
-    const connection = button("Manage Claude Code").closest(".aiProvRow");
+    const connection = button("Manage Claude Code").closest(".aiConnCard");
     assert.doesNotMatch(connection.textContent, /text chat only|Claude Code default/i);
-    const modelTag = connection.querySelector(".aiModelTag");
-    assert.equal(modelTag.textContent, opus.model);
+    const modelTag = connection.querySelector(".aiConnModel");
+    assert.equal(modelTag.textContent, opus.display_name);
     assert.equal(modelTag.querySelector('[data-fact="vision"]')?.getAttribute("aria-label"), "Sees pictures");
     assert.equal(modelTag.querySelector('[data-fact="tools"]'), null);
-    assert.equal(button("Chat").textContent.trim(), opus.display_name);
-    assert.equal(document.querySelector(".chatModelTag").textContent.trim(), opus.display_name);
+    assert.match(document.querySelector('[role="list"][aria-label="Chat models"]').textContent, /Claude Opus 5\.5default/);
+    await click("Close");
     // jsdom has no layout/scrolling, and React was imported before the DOM.
     globalThis.ResizeObserver = class { observe() {} disconnect() {} };
     window.HTMLElement.prototype.scrollIntoView = () => {};
     window.HTMLElement.prototype.attachEvent = () => {};
     window.HTMLElement.prototype.detachEvent = () => {};
-    await click("Chat");
-    assert.deepEqual([...document.querySelectorAll(".modelMenuName")].map((el) => el.textContent),
-      [opus.display_name, opus.display_name]);
-    await act(async () => document.querySelector('.modelMenu [role="option"]').click());
+    await click("Chat models");
+    assert.deepEqual([...document.querySelectorAll(".modelMenuName")].map((el) => el.textContent), [opus.display_name]);
+    assert.equal(document.querySelector('.modelMenu [role="option"]').getAttribute("aria-disabled"), "true", "the default stays in the chat list");
+    await act(async () => document.querySelector('.modelMenu input').dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+    await click("Add connection");
+    assert.ok(document.querySelector('[role="dialog"][aria-label="Connect an AI service"]'));
+    await click("Claude Code");
+    await click("Back");
+    assert.ok(document.querySelector('[role="dialog"][aria-label="Connect an AI service"]'));
+    await click("Cancel");
+    await click("Manage Claude Code");
     await click("Test");
     assert.deepEqual(calls.at(-1), ["test", "POST", {}]);
     assert.match(document.querySelector('[role="dialog"]').textContent, /does not check model capabilities, your subscription plan, or its limits/);

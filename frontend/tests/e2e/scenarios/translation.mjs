@@ -37,6 +37,7 @@ import fs from "node:fs";
 import http from "node:http";
 import { Account, FAKE_AI_MODELS, assertMenuFrom, assertMenuRoles, embeddedWidth, fakeAiModels, keyLabel, wanted } from "../harness.mjs";
 import { dragSelectPdfText, waitForPdf } from "./pdf.mjs";
+import { VIEWER_TOOLS } from "../../../src/app/viewerToolItems.js";
 
 // A paragraph on a tinted panel with a formula in it, one on plain paper right
 // under another so their boxes meet, and a one-line heading in bold blue
@@ -272,22 +273,43 @@ export async function translationScenarios({ server, browser, alice, makePdf, st
     await waitForPdf(page, 1);
   });
 
-  await step("translation: speed is chosen independently of chat and persists after reload", async () => {
+  await step("translation: the effort and the speed under Translate with are the model's own, chosen apart from the chat's, and persist after reload", async () => {
+    // What the translation's model takes, as /api/ai/model-info reads it
+    // from its provider: three levels and both tiers.
+    await page.route("**/api/ai/model-info*", (route) => route.fulfill({ json: {
+      model: "model", context_window: null, source: "", efforts: ["low", "medium", "high"], efforts_source: "provider",
+      speeds: ["flex", "fast"], speeds_source: "provider", images: null, images_source: "" } }));
     await openTranslation();
-    const speed = page.getByRole("button", { name: "Translation speed", exact: true });
-    assertEq(await speed.innerText(), "Default");
+    const speed = page.locator('.settingsPane [data-setting="Speed"]');
+    const tier = (name) => speed.getByRole("button", { name, exact: true });
+    await speed.waitFor();
+    assertEq((await speed.getByRole("button").allInnerTexts()).join(","), "Default,Flex,Fast", "the model's tiers by name");
+    assertEq(await tier("Default").getAttribute("aria-pressed"), "true");
     // Whatever the chat's speed is (another group on this worker may have set alice's), it stays.
     const chatSpeed = (await alice.api("/api/prefs/profile")).value?.chatSpeed || "";
-    await speed.click();
-    const menu = page.locator(".uiSelectMenu");
-    assertEq((await menu.getByRole("menuitemradio").allTextContents()).join(","), "Default,Flex,Fast", "the tiers by name");
-    await menu.getByRole("menuitemradio", { name: "Fast", exact: true }).click();
+    await tier("Fast").click();
     await until(async () => (await alice.api("/api/prefs/profile")).value?.translateSpeed === "fast");
     assertEq((await alice.api("/api/prefs/profile")).value?.chatSpeed || "", chatSpeed, "the chat's speed is left as it was");
+    // The effort: Automatic (the model's lowest) until one of the model's own
+    // levels is picked; Automatic again goes back.
+    const effort = page.locator('.settingsPane [data-setting="Reasoning effort"]');
+    const level = (name) => effort.getByRole("button", { name, exact: true });
+    assertEq((await effort.getByRole("button").allInnerTexts()).join(","), "Automatic,Low,Medium,High", "the model's levels by name");
+    assertEq(await level("Automatic").getAttribute("aria-pressed"), "true");
+    await level("Medium").click();
+    await until(async () => (await alice.api("/api/prefs/profile")).value?.translateEffort === "medium", { what: "the level picked" });
+    assertEq(await level("Medium").getAttribute("aria-pressed"), "true");
+    await level("Automatic").click();
+    await until(async () => ((await alice.api("/api/prefs/profile")).value?.translateEffort || "") === "", { what: "Automatic again" });
+    // A level picked for a model that takes more (Extra high) shows as the
+    // nearest this one takes, and the requests send that (the next step).
+    await alice.api("/api/prefs/profile", { method: "PATCH", body: { set: { translateEffort: "xhigh" } } });
     await page.reload();
     await waitForPdf(page, 1);
     await openTranslation();
-    assertEq(await speed.innerText(), "Fast");
+    await speed.waitFor();
+    assertEq(await tier("Fast").getAttribute("aria-pressed"), "true");
+    await until(async () => (await level("High").getAttribute("aria-pressed")) === "true", { what: "Extra high shown as High, this model's highest" });
     await page.getByRole("button", { name: "Close settings", exact: true }).click();
     assertNoProblems(page);
   });
@@ -309,6 +331,7 @@ export async function translationScenarios({ server, browser, alice, makePdf, st
     assertEq(withJoin.page_id, pageId, "the request names its page");
     assert(!("head" in withJoin), "a stored PDF's requests name the page alone");
     assertEq(withJoin.speed, "fast", "translation requests carry their own speed setting");
+    assertEq(withJoin.effort, "high", "the effort Settings shows: Extra high as this model's nearest level");
     assertEq(withJoin.wait_brief, false, "the job's first chunk does not wait for the paper's brief");
     assertEq(withJoin.keep, true, "its translations may be kept, the default");
     // The job asked for the paper's brief as it started.
@@ -316,6 +339,7 @@ export async function translationScenarios({ server, browser, alice, makePdf, st
     assertEq(briefs[0].page_id, pageId);
     assert(!("head" in briefs[0]), "the server reads its own copy");
     assertEq(briefs[0].speed, "fast");
+    assertEq(briefs[0].effort, "high");
     assertEq(briefs[0].keep, true);
     // The section heading rides along: as the request's section, or as one
     // of its texts when the request starts with it.
@@ -323,6 +347,7 @@ export async function translationScenarios({ server, browser, alice, makePdf, st
     const texts = await boxes.allTextContents();
     assert(texts.some((t) => t.startsWith("译:The collective Rabi frequency")), JSON.stringify(texts));
     assert(texts.some((t) => t.includes("blockade forms [3].")), "the citation marker is back as text");
+    await alice.api("/api/prefs/profile", { method: "PATCH", body: { set: { translateEffort: "" } } });
     assertNoProblems(page);
   });
 
@@ -1101,13 +1126,18 @@ export async function translationScenarios({ server, browser, alice, makePdf, st
     await dialog.waitFor({ state: "detached" });
     // Hidden, the button is a row of the strip's ⋯ once nothing pins it on
     // the strip, and that row opens the menu the button's right-click does.
-    const buttonSetting = async (on) => {
-      await openTranslation();
-      const box = page.getByRole("checkbox", { name: "Translation button", exact: true });
-      if (on) await box.check(); else await box.uncheck();
-      await page.getByRole("button", { name: "Close settings", exact: true }).click();
+    // Its one control is Toolbars › Viewer tools' Translate: the account's
+    // mode set as that pane sets it, which the open viewer takes on its next
+    // pull (a focus of the window, at most one per 15 s: app/prefs.js).
+    const buttonMode = async (mode) => {
+      await alice.api("/api/prefs/profile", { method: "PATCH", body: { set: { viewerTools: VIEWER_TOOLS.setMode(VIEWER_TOOLS.DEFAULT, "translate", mode) } } });
+      await until(async () => {
+        await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+        const stored = await page.evaluate(() => localStorage.getItem("gamma-viewer-tools"));
+        return !!stored && VIEWER_TOOLS.read(JSON.parse(stored)).modes.translate === mode;
+      }, { timeout: 20000, every: 1000, what: `the viewer takes the button ${mode}` });
     };
-    await buttonSetting(false);
+    await buttonMode("hidden");
     try {
       await button.waitFor({ state: "visible" });
       await page.keyboard.press("ControlOrMeta+Shift+O");
@@ -1126,7 +1156,7 @@ export async function translationScenarios({ server, browser, alice, makePdf, st
       await button.waitFor();
       assertNoProblems(page);
     } finally {
-      await buttonSetting(true);
+      await buttonMode("always");
     }
   });
 
@@ -1887,7 +1917,7 @@ async function glossaryScenarios({ server, browser, makePdf, step, until, assert
       await dialog.getByRole("button", { name: "Save", exact: true }).click();
       lang = (await added).postDataJSON().lang;
       await dialog.waitFor({ state: "detached" });
-      const row = pane.locator('.aiProvRow[data-term="Rydberg blockade"]');
+      const row = pane.locator('.glossaryList .settingRow[data-setting="Rydberg blockade"]');
       await row.waitFor();
       assert((await row.innerText()).includes("里德堡阻塞"), await row.innerText());
       await closeSettings();
@@ -1978,10 +2008,10 @@ async function glossaryScenarios({ server, browser, makePdf, step, until, assert
       await waitForPdf(page, 1);
       await openGlossary();
       const pane = page.locator(".settingsPane");
-      await pane.locator('.aiProvRow[data-term="switched"]').waitFor();
-      assertEq(await pane.locator(".aiProvRow[data-term]").count(), 2, "both terms");
+      await pane.locator('.glossaryList .settingRow[data-setting="switched"]').waitFor();
+      assertEq(await pane.locator(".glossaryList .settingRow").count(), 2, "both terms");
       assertEq(await pane.getByRole("button", { name: "Add term", exact: true }).count(), 0, "no Add term");
-      assertEq(await pane.locator(".aiProvRow[data-term]").getByRole("button").count(), 0, "no Edit or Delete");
+      assertEq(await pane.locator(".glossaryList .settingRow").getByRole("button").count(), 0, "no Edit or Delete");
       await closeSettings();
       assertNoProblems(page);
     });

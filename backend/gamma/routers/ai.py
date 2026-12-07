@@ -14,9 +14,9 @@ from urllib.request import urlopen
 
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import JSONResponse, Response, StreamingResponse
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
-from .. import (agents, ai_catalog, ai_permissions, ai_pictures, ai_protocols, ai_revert, ai_steer, ai_usage,
+from .. import (agent_changes, agents, ai_catalog, ai_permissions, ai_pictures, ai_protocols, ai_steer, ai_usage,
                 chatgpt_oauth, fetch_handoff, net_proxy, pdf_ocr, search_services, skills, translate_engines)
 from ..ai_client import (
     Alarm,
@@ -65,18 +65,19 @@ from ..ai_protocols import DEFAULT_MAX_TOKENS
 from ..ai_protocols.base import reasoning_text, truncated_stop
 from ..ai_protocols.claude_private import MODEL_IDS as CLAUDE_MODEL_IDS
 from ..ai_protocols.claude_private import PROVIDER_ID as CLAUDE_PROVIDER_ID, PrivateClaude
+from ..ai_roles import ModelUnavailable, import_roles, resolve_model as _resolve_model, set_roles
 from ..ai_settings import (
     MAX_MODELS_LEN,
     MAX_NAME_LEN,
     MAX_PROVIDERS,
     MAX_TOOL_REASON,
-    ModelUnavailable,
     ai_runtime,
     billing_of,
+    chat_connection,
     clear_refresh_backoff,
+    entry_base_url,
     entry_models,
     forget_tool_check,
-    import_roles,
     is_oauth_protocol as _is_oauth_protocol,
     is_server_id,
     key_optional,
@@ -92,10 +93,8 @@ from ..ai_settings import (
     provider_label,
     renew_rejected,
     require_ai_runtime,
-    resolve_model as _resolve_model,
     save_tool_check,
     server_entries_for,
-    set_roles,
     shared_allowance,
     stored_tool_check,
     transcriber_for,
@@ -103,11 +102,11 @@ from ..ai_settings import (
     update_entry,
     update_provider_entries,
 )
-from ..auth import (actor_of, can_comment, can_write, is_token, link_ratelimit, require_personal_user_id,
-                    require_user_id, require_ws, require_ws_writer)
+from ..auth import (can_comment, can_write, is_token, link_ratelimit, require_personal_user_id, require_user_id,
+                    require_ws, require_ws_writer)
 from ..blocks_store import PATH_SEP, folder_path, page_root_id
 from ..db import CLAUDE_ACCOUNT_PREF_KEY, connect_data_db, connect_pages_db, get_pref, page_now, set_pref
-from ..local_agents import claude_private_client as claude_worker
+from ..local_agents import claude_model_versions, claude_private_client as claude_worker
 from ..logbuf import log
 from ..pdf_text import extract_text
 from ..search.index import doc_info
@@ -204,7 +203,7 @@ class AIChatRequest(BaseModel):
     # focused page — read tools + note editors). "" = plain chat (page_id
     # still names the context page). Every tool call comes back as an
     # {"action": …} NDJSON line alongside the text deltas.
-    # `permissions` is the Settings → AI → Tool usage → Tools map, one state per
+    # `permissions` is the Settings → AI → Tools & permissions → Tools map, one state per
     # permission ({list, read, …, rename, move, block_edit} → "allow" /
     # "ask" / "off", gamma/ai_permissions.py; a key left out allows reading
     # and asks before a change) — everything off degrades to a plain chat.
@@ -214,7 +213,7 @@ class AIChatRequest(BaseModel):
     # scope/permission lines are always appended); tool_rounds overrides the
     # agent round budget and read_char_limit the per-read_page-call document
     # text cap (both 0 = server default). tool_rounds_unlimited (Settings →
-    # AI → Tool usage → Tool limits → Unlimited rounds) lifts the round limit
+    # AI → Tools & permissions › Replies, Tool rounds' Unlimited) lifts the round limit
     # and the per-message change limit (ai_agent.AgentLoop ``unbounded``), for
     # a streamed reply only — Stop is what ends it — and on a shared AI
     # connection only under a daily allowance or for an administrator.
@@ -241,22 +240,25 @@ class AIChatRequest(BaseModel):
     shows_pages: bool = False
     # Whether read_paper is offered: a long document is read by a helper on
     # the same connection, and the chat carries its answer instead of the
-    # document (Settings → AI → Tool usage → "Read long papers with a helper").
+    # document (Settings → AI → Tools & permissions → "Read long papers with a helper").
     delegate_reads: bool = True
     context_char_limit: int = Field(default=60000, ge=100, le=1_000_000)
     multi_context_char_limit: int = Field(default=120000, ge=100, le=1_000_000)
-    # The skill this message runs ("/name" at its start, docs/dev/skills.md):
-    # {id, name, args}, `args` the text after the name, which is also the
-    # message's `prompt`. Its instructions are rendered from the account's
+    # The skills this message runs ("/name" mentions in it, docs/dev/skills.md):
+    # [{id, name, args}], `args` the text after each one's mention; `prompt`
+    # keeps the mentions. Their instructions are rendered from the account's
     # catalog by id (gamma/skills.py turn_text), as they are for a history
-    # item carrying `skill`; an id the catalog no longer holds is a 400
-    # with kind "skill" (_chat_prompt).
+    # item's; an id the catalog no longer holds is a 400 with kind "skill"
+    # (_chat_prompt). A tab from before several sends one, `skill`, its
+    # mention cut off `prompt`: read as that one with the mention put back
+    # (skills.of_message), so it never runs the text without them.
+    skills: list | None = None
     skill: dict | None = None
 
-    @field_validator("skill")
-    @classmethod
-    def _skill_invocation(cls, value):
-        return skills.invocation(value)
+    @model_validator(mode="after")
+    def _skills_run(self):
+        self.skills, self.prompt = skills.of_message({"skills": self.skills, "skill": self.skill, "text": self.prompt})
+        return self
 
 
 def resolve_effort(requested: str) -> str:
@@ -303,7 +305,6 @@ def _served_reply_model(answered, usage):
     changed = _served_speed(answered, usage)
     if not isinstance(usage, dict):
         return changed
-    from ..local_agents import claude_model_versions
     actual = usage.pop("resolved_model", None)
     if claude_model_versions.valid(actual) and answered.get("resolved_model") != actual:
         answered.update(name=claude_model_versions.label(actual), resolved_model=actual)
@@ -625,7 +626,7 @@ def ai_models(request: Request):
         "transcribe": any(ai_protocols.of(conf).transcription(conf) for conf in rt["providers"].values()),
         # The connection dictation goes through with the chat model as the
         # hint (ai_settings.transcriber_of), null when none can take it:
-        # the Dictation row of Settings → AI → Models names it.
+        # the Speech to text row of Settings → AI → Models names it.
         "transcriber": _transcriber(rt),
         "default_prompt": _SYSTEM_PROMPT,   # shown in the prompt editor
         "metadata_prompt": METADATA_PROMPT,  # AI metadata-extraction fallback
@@ -651,14 +652,15 @@ class ModelRolesRequest(BaseModel):
 @router.put("/ai/models/roles")
 def ai_model_roles(payload: ModelRolesRequest, request: Request):
     """Set the model some tasks use, and add or remove favorites, in one
-    write of the account's ``ai-models`` pref (ai_settings.set_roles): 400
+    write of the account's ``ai-models`` pref (ai_roles.set_roles): 400
     for a pick not offered or past 50 favorites; a chat pick clears
     ``chat_migrated``. Any account, a guest's too (among the models it may
     use); never a link visitor or an integration token."""
     user_id = require_user_id(request)
     picks = {role: getattr(payload, role) for role in ("chat", "metadata", "translate", "ink")
              if getattr(payload, role) is not None}
-    return set_roles(user_id, ai_runtime(user_id, private_chat=_private_claude_session(request)), {k: v.strip() for k, v in picks.items()},
+    rt = ai_runtime(user_id, private_chat=_private_claude_session(request))
+    return set_roles(user_id, rt, {k: v.strip() for k, v in picks.items()},
                      payload.favorites_add, payload.favorites_remove)
 
 
@@ -672,7 +674,7 @@ class ModelImportRequest(BaseModel):
 @router.post("/ai/models/import")
 def ai_model_import(payload: ModelImportRequest, request: Request):
     """The client's one-time move of a browser's own picks into the
-    account (ai_settings.import_roles): each taken only while the account's
+    account (ai_roles.import_roles): each taken only while the account's
     is unset (chat also while it holds step 71's pick), atomically; a pick
     not offered is skipped. {taken, roles, favorites, chat_migrated}."""
     user_id = require_user_id(request)
@@ -1102,14 +1104,6 @@ def ai_provider_test(provider_id: str, request: Request, payload: AIProviderTest
     return _probe_entry(user_id, entry, payload.model if payload else "", tools_model=tools_model)
 
 
-def _entry_conf(entry: dict) -> dict:
-    """A saved entry's protocol and effective base URL: what tells its
-    service preset (and so its quota reader) apart."""
-    proto = ai_protocols.PROTOCOLS.get(entry.get("protocol"))
-    base = ((entry.get("base_url") or "").strip() or (proto.base_url if proto else "")).rstrip("/")
-    return {"protocol": entry.get("protocol"), "base_url": base}
-
-
 # Sync def: this read-only account call runs in FastAPI's threadpool.
 @router.post("/ai/providers/{provider_id}/usage")
 def ai_provider_usage(provider_id: str, request: Request):
@@ -1126,7 +1120,8 @@ def ai_provider_usage(provider_id: str, request: Request):
     entry = _saved_entry(request, user_id, provider_id)
     if not entry:
         raise HTTPException(status_code=404, detail="provider not found")
-    reader = ai_protocols.quota_reader(_entry_conf(entry))
+    # The protocol and the endpoint tell its service preset, and so its reader, apart.
+    reader = ai_protocols.quota_reader({"protocol": entry.get("protocol"), "base_url": entry_base_url(entry)})
     if reader is None:
         return {"available": False,
                 "reason": "This API-key provider does not expose a standard remaining-usage percentage."}
@@ -1257,7 +1252,7 @@ def ai_model_info(request: Request, model: str = ""):
             "efforts": efforts, "efforts_source": efforts_source,
             "speeds": speeds, "speeds_source": speeds_source,
             "images": images, "images_source": images_source,
-            **{k:m[k] for k in ("display_name", "resolved_model") if k in m}}
+            **{k: m[k] for k in ("display_name", "resolved_model") if k in m}}
 
 
 class AIHealthRequest(BaseModel):
@@ -1421,7 +1416,7 @@ class WatchedStream(StreamingResponse):
             self.gone.set()
 
 
-# --- Online search services (Settings → AI → Tool usage → Online search) -----
+# --- Online search services (Settings → AI → Tools & permissions → Web) -----
 # Which service searches the general web, and the keys (write-only like the
 # AI keys: GET masks them) — gamma/search_services.py.
 
@@ -1433,31 +1428,40 @@ class SearchEngineRequest(BaseModel):
     engine: str
 
 
+def _search_view(user_id: str, request: Request, can_edit: bool) -> dict:
+    """The settings view every search-services route answers with: the
+    masked settings and ``now``, the engine a chat on the account's chat
+    model searches the web with ("" for none: the choice is Off, or nothing
+    it names is ready) — what Settings says Automatic uses."""
+    runtime, entry = chat_connection(user_id, private_chat=_private_claude_session(request))
+    return {**search_services.masked(user_id, can_edit), "now": search_services.web_engine(user_id, runtime, entry)}
+
+
 @router.get("/ai/search-services")
 def search_services_get(request: Request):
     user_id = require_user_id(request)
-    return search_services.masked(user_id, can_edit=not request.state.is_guest)
+    return _search_view(user_id, request, can_edit=not request.state.is_guest)
 
 
 @router.put("/ai/search-services/engine")
 def search_engine_set(payload: SearchEngineRequest, request: Request):
     user_id = require_key_owner(request)
     search_services.set_engine(user_id, payload.engine)
-    return search_services.masked(user_id, can_edit=True)
+    return _search_view(user_id, request, can_edit=True)
 
 
 @router.put("/ai/search-services/{service}")
 def search_service_save(service: str, payload: SearchServiceRequest, request: Request):
     user_id = require_key_owner(request)
     search_services.save(user_id, service, payload.fields)
-    return search_services.masked(user_id, can_edit=True)
+    return _search_view(user_id, request, can_edit=True)
 
 
 @router.delete("/ai/search-services/{service}")
 def search_service_remove(service: str, request: Request):
     user_id = require_key_owner(request)
     search_services.remove(user_id, service)
-    return search_services.masked(user_id, can_edit=True)
+    return _search_view(user_id, request, can_edit=True)
 
 
 # Sync def: the service call runs in the threadpool.
@@ -1487,7 +1491,8 @@ def ai_transcribe(request: Request, file: UploadFile = File(...),
     OpenAI transcriptions API with the user's own key — `model_hint` is the
     chat's current model-registry id, so dictation billing follows the chat's
     provider when that entry speaks the OpenAI protocol. `model` and
-    `language` (ISO-639-1, "" = auto-detect) come from Settings → AI chat."""
+    `language` (ISO-639-1, "" = auto-detect) come from Settings → AI → Models'
+    Speech to text and Spoken language rows."""
     user_id = require_user_id(request)
     proto, conf = transcriber_for(user_id, model_hint)
     # Transcription is billed on the entry's key but reports no tokens: it is
@@ -1554,6 +1559,9 @@ class SignInComplete(BaseModel):
     provider_id: str = ""   # existing entry to reconnect; "" creates a new one
     name: str = ""
     models: str = ""
+    # A sign-in's own fields (Protocol.signin_fields), passed on to its
+    # flow's redeem only where the protocol takes them.
+    project: str = Field("", max_length=100)  # the Gemini sign-in's Google Cloud project
 
 
 def _same_machine(request: Request, claimed: bool) -> bool:
@@ -1592,15 +1600,23 @@ def signin_status(protocol: str, owner, state: str) -> dict:
     return signin_flow(protocol).status(owner, state)
 
 
-def redeem_signin(protocol: str, owner, state: str, callback: str) -> dict:
+def signin_fields(protocol: str, payload: SignInComplete) -> dict:
+    """The fields of a complete request a sign-in protocol takes beyond the
+    callback (``Protocol.signin_fields``: the Gemini sign-in's project)."""
+    proto = ai_protocols.PROTOCOLS.get(protocol)
+    return {name: getattr(payload, name) for name in getattr(proto, "signin_fields", ())}
+
+
+def redeem_signin(protocol: str, owner, state: str, callback: str, **fields) -> dict:
     """The tokens of a sign-in ``owner`` started (400 otherwise): the ones the
-    server caught, else the pasted redirect URL's code. The state belongs to
+    server caught, else the pasted redirect URL's code; ``fields`` the
+    protocol's own (``signin_fields``). The state belongs to
     whoever started it — another account, or the same admin's own-entry
     form, can't redeem it (and so can't attach that login's tokens
     elsewhere)."""
     flow = signin_flow(protocol)
     try:
-        return flow.redeem(owner, state, callback)
+        return flow.redeem(owner, state, callback, **fields)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
@@ -1652,7 +1668,7 @@ def signin_wait(protocol: str, payload: SignInStatus, request: Request):
 @router.post("/ai/oauth/{protocol}/complete")
 def signin_complete(protocol: str, payload: SignInComplete, request: Request):
     user_id = require_key_owner(request)
-    oauth = redeem_signin(protocol, user_id, payload.state, payload.callback)
+    oauth = redeem_signin(protocol, user_id, payload.state, payload.callback, **signin_fields(protocol, payload))
     # Every write below is a read-modify-write of the list as it is THEN
     # (update_provider_entries): a key added in another tab during the
     # network calls stays.
@@ -1868,6 +1884,13 @@ def _chat_scope(request: Request, ws: str, user_id: str, payload, runtime=None, 
             # What a block or a comment the chat makes says of who made it
             # (agents.stamp): Gamma AI, or a token's connection that drives it.
             "agent": agents.stamp(agents.of_request(request) or agents.gamma(), request.state.user or ""),
+            # Where its changes are journaled (gamma/agent_changes.py): the
+            # chat's, and the token that drives it.
+            "journal": {"source": "chat", "token": request.state.token_id if is_token(request) else ""},
+            # The account's review mode, read once for the request: in
+            # Reviewing a tracked tool asks nobody and its change is a
+            # suggestion (ai_agent.ApprovalGate, ai_tools.run_agent_tool).
+            "reviewing": agent_changes.reviewing(user_id),
             # The skills a message may run and load_skill may load
             # (gamma/skills.py): the account's own only in its own session,
             # the built-ins alone for a guest, a share link or an integration
@@ -1952,10 +1975,15 @@ def _chat_prompt(ws: str, payload, scope: dict, tools, allow_native: bool, drop:
     ``quote_budget`` sizes what the message points at (the request's
     ``passage_budget`` unless the window fit shrank it); what it cut is
     kept on the scope as ``quoted`` (ai_context.gather_inputs). A
-    ``skill`` the scope's catalog does not hold is skills.SkillGone."""
+    skill the message runs that the scope's catalog does not hold is
+    skills.SkillGone."""
     catalog = scope.get("skills") or []
-    if payload.skill and not skills.find(catalog, payload.skill["id"]):
-        raise skills.SkillGone(payload.skill)
+    gone = next((one for one in payload.skills if not skills.find(catalog, one["id"])), None)
+    if gone is not None:
+        raise skills.SkillGone(gone)
+    # A change undone since, by whoever and wherever, replays as undone
+    # (its journal row, not the mark the chat saved).
+    agent_changes.mark_history(ws, payload.history)
     crops = []
     quote_budget = quote_budget or passage_budget(payload)
     quoted = {"budget": quote_budget}
@@ -2052,36 +2080,6 @@ def ai_chat_steer(reply_id: str, payload: AISteer, request: Request):
     if not ai_steer.push(reply_id, request.state.user_id or "", payload.model_dump()):
         raise HTTPException(404, "This reply is no longer running")
     return {"ok": True}
-
-
-class AIRevert(BaseModel):
-    kind: Literal["edit", "create", "move", "delete", "pages", "trash", "made"]
-    block_id: str = Field(default="", max_length=64)  # "" for "pages": a page tool's record names its pages
-    revert: dict   # the action's `revert`, as the tool recorded it
-    force: bool = False
-    redo: bool = False  # put a reverted change back
-
-
-@router.post("/ai/revert")
-def ai_revert_change(payload: AIRevert, request: Request):
-    """Take back one change the agent made to the notes, the pages it
-    renamed, moved or labelled (``kind: "pages"``), or a folder or label it
-    deleted, or with ``redo`` put a reverted one back, from its row under
-    the reply (gamma/ai_revert.py): ``{page_id, noop, kept?}``. 409
-    ``{detail, conflict, preview?}`` when the note changed since —
-    ``preview`` is what ``force`` would do — or can't go there, and 409
-    ``conflict: "kept"`` (``preview.kept``) when every page of a page
-    tool's change changed since; 404 when it is gone. A workspace
-    editor's, like the chat's writes; the change is theirs to make by hand
-    anyway. Sync: it waits on the write lock."""
-    ws = require_ws(request, write=True)
-    try:
-        return ai_revert.revert_change(ws, payload.kind, payload.block_id, payload.revert,
-                                       force=payload.force, redo=payload.redo, actor=actor_of(request))
-    except ai_revert.RevertError as e:
-        return JSONResponse(status_code=e.status, content={
-            "detail": e.detail, **({"conflict": e.conflict} if e.conflict else {}),
-            **({"preview": e.preview} if e.preview else {})})
 
 
 class AIChatContextRequest(AIChatRequest):

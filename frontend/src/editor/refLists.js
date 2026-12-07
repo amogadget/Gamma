@@ -3,7 +3,7 @@
 // page path. Also the typed "[[query" and the edit a picked row makes, and
 // the hand-typed [[title]] rule: the one page with exactly that title.
 // Pure, so node tests it (tests/refLists.test.mjs).
-import { createLibraryMatcher } from "../library/librarySearch.js";
+import { createLibraryMatcher, nearBonus, nearRank } from "../library/librarySearch.js";
 import { plainSnippet } from "../search/snippets.js";
 import { REF_RE, refWords } from "./refLabels.js";
 
@@ -12,22 +12,28 @@ const RECENT_PAGES = 4; // offered before anything is typed
 
 // App's page list (libraryUtils.pageBlocksOf: [{id, content, _folderChips,
 // _labelChips, _path, _updatedAt, …}]) → the pages the query names, best
-// first: the library's own title matcher (typo-tolerant), with the
-// folder and label chips by name and a sub-page's path as weaker hits, as
-// Ctrl+P matches (librarySearch.rankLibraryPages; a sub-page's folders are
-// its top's). An empty query offers the most recently edited pages.
+// first, ranked as Ctrl+P ranks them (librarySearch.rankLibraryPages): the
+// library's own title matcher (typo-tolerant), with the folder and label
+// chips by name and a sub-page's path as weaker hits (a sub-page's
+// folders are its top's), and where the account is (`near`, App's
+// {recentViews, openTabs}) weighed in. An empty query offers the pages
+// viewed lately and the open tabs, then the most recently edited.
 // `excludeId` is the open page (a note linking its own page is no link).
-export function rankRefPages(pages, query, excludeId) {
+export function rankRefPages(pages, query, excludeId, near = {}) {
   const list = (pages || []).filter((p) => p.id !== excludeId);
   const q = (query || "").trim();
-  if (!q) return [...list].sort((a, b) => (b._updatedAt || "").localeCompare(a._updatedAt || "")).slice(0, RECENT_PAGES);
+  const rank = nearRank(near);
+  const edited = (a, b) => (b._updatedAt || "").localeCompare(a._updatedAt || "");
+  if (!q) return list.map((p) => ({ p, r: rank(p.id) })).sort((a, b) => a.r - b.r || edited(a.p, b.p)).slice(0, RECENT_PAGES).map((x) => x.p);
   const match = createLibraryMatcher(q);
   if (!match) return [];
+  const bonus = nearBonus(near);
   const chips = (p) => [...(p._folderChips || []), ...(p._labelChips || [])].map((c) => c.name).concat(p._path || []);
   return list
-    .map((p, i) => ({ p, i, s: match(p.content || "", chips(p)) }))
+    .map((p) => ({ p, s: match(p.content || "", chips(p)) }))
     .filter((x) => x.s > 0)
-    .sort((a, b) => b.s - a.s || a.i - b.i)
+    .map((x) => ({ ...x, s: x.s + bonus(x.p.id), r: rank(x.p.id) }))
+    .sort((a, b) => b.s - a.s || a.r - b.r || edited(a.p, b.p))
     .map((x) => x.p);
 }
 

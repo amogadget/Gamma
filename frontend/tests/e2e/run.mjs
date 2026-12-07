@@ -36,6 +36,7 @@ import { pdfScenarios } from "./scenarios/pdf.mjs";
 import { fileScenarios } from "./scenarios/files.mjs";
 import { collabScenarios } from "./scenarios/collab.mjs";
 import { collabSoakScenarios } from "./scenarios/collabSoak.mjs";
+import { reviewScenarios } from "./scenarios/review.mjs";
 import { shareScenarios } from "./scenarios/share.mjs";
 import { settingsScenarios } from "./scenarios/settings.mjs";
 import { mcpScenarios } from "./scenarios/mcp.mjs";
@@ -92,6 +93,8 @@ import { viewerScenarios } from "./scenarios/viewers.mjs";
 import { textSearchScenarios } from "./scenarios/textSearch.mjs";
 import { textAnchorScenarios } from "./scenarios/textAnchors.mjs";
 import { explorerScenarios } from "./scenarios/explorer.mjs";
+import { citationScenarios } from "./scenarios/citations.mjs";
+import { helpScenarios } from "./scenarios/help.mjs";
 import { GROUPS, changedFromGit, selectGroups, shardOf } from "./select.mjs";
 
 const RUNNERS = {
@@ -127,6 +130,7 @@ const RUNNERS = {
   "inbox": inboxScenarios,
   "collab": collabScenarios,
   "collab-soak": collabSoakScenarios,
+  "review": reviewScenarios,
   "mirror": mirrorScenarios,
   "vaults": vaultScenarios,
   "work-folders": workFolderScenarios,
@@ -159,6 +163,8 @@ const RUNNERS = {
   "android": androidScenarios,
   "touch": touchScenarios,
   "block-properties": blockPropertiesScenarios,
+  "citations": citationScenarios,
+  "help": helpScenarios,
 };
 
 const missing = GROUPS.filter((g) => !RUNNERS[g.id]).map((g) => g.id);

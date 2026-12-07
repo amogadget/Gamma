@@ -26,24 +26,35 @@ const NONE = Object.freeze({ data: undefined, error: "", at: 0 });
 // far down the pane (the server log), shows only in a dialog (the account
 // pickers) or asks other servers (the people an agent may serve). `who`:
 // {admin, signedIn, desktop (the desktop app's window), lang (the
-// translation's target language, whose glossary the translation pane shows)}.
+// translation's target language, whose glossary the translation pane shows
+// first; another language's is read when the glossary's menu picks it)}.
 export const LOG_START = "/admin/logs?after=0";
 export const PANE_READS = {
-  account: ({ admin, signedIn }) => [admin && "/admin/users", admin && "/admin/settings",
-    signedIn && "/auth/cloud/status", signedIn && LINK_BASES.mirror, signedIn && { path: "/zotero/account", later: true }],
-  // Users: the accounts, then under them the storage defaults, sign-in,
-  // guests (/admin/settings) and the reports.
-  users: () => ["/admin/users", "/admin/settings", "/admin/workspaces", "/auth/cloud/status", "/admin/join-requests",
+  // Account & sync: how the account signs in (the head, the Gamma Cloud
+  // row), its storage (the guest's too), what it publishes.
+  account: ({ signedIn }) => [signedIn && "/auth/cloud/status", "/workspaces/mine", signedIn && LINK_BASES.mirror],
+  // Users: the accounts with the default quota (/admin/settings, which the
+  // sign-in and guests sections share) and their personal workspaces, who
+  // waits to join, the reports; the invitations are not waited for.
+  users: () => ["/admin/users", "/admin/settings", "/admin/workspaces", "/admin/join-requests",
     "/admin/reports", { path: "/admin/invitations", later: true }],
-  workspaces: ({ signedIn }) => ["/workspaces/mine", signedIn && LINK_BASES.mirror, signedIn && LINK_BASES.zotero, { path: "/accounts", later: true },
+  // Workspaces: the list (an admin's with every shared workspace on the
+  // server), the clones and links in it, then what is further down (the
+  // Zotero section's account) or shows only in a dialog.
+  workspaces: ({ admin, signedIn }) => ["/workspaces/mine", signedIn && LINK_BASES.mirror, signedIn && LINK_BASES.zotero,
+    admin && "/admin/workspaces", signedIn && { path: "/zotero/account", later: true }, { path: "/accounts", later: true },
     { path: "/server-config", later: true }],
   // Backups: the workspaces, then each one's snapshots; the tasks; for an
   // admin, every backup destination's state (backupStores.js STORE `read`).
   backups: ({ admin }) => [{ path: "/workspaces/mine", then: (d) => (d?.workspaces || []).map((w) => backupsOf(w.id)) },
     "/backup-tasks", ...(admin ? ["/admin/clouds/drive", "/admin/clouds/onedrive", "/admin/offsite"] : [])],
-  server: () => ["/admin/server-info", "/admin/settings", "/admin/zotero-app", "/admin/ai-providers",
-    "/admin/workspaces", "/admin/backups", { path: "/accounts", later: true }, { path: LOG_START, later: true }],
-  proxy: () => ["/admin/proxy"],
+  // Server: the Overview's status (the build, the log's counts), the
+  // settings every section over /admin/settings shares, the Zotero app,
+  // the network proxy (its section and the Overview's tile) and the
+  // snapshots its Backups tile and Server backups list; the log, at the
+  // pane's end, later.
+  server: () => ["/admin/server-info", "/admin/settings", "/admin/zotero-app", "/admin/proxy",
+    "/admin/backups", { path: LOG_START, later: true }],
   integrations: () => ["/integrations/tokens"],
   // Local agents: the account's other computers (which the rail reads too,
   // to know whether to offer the pane: chat/agents.js showsLocalAgents),
@@ -52,14 +63,27 @@ export const PANE_READS = {
   agents: ({ signedIn, desktop }) => [signedIn && "/computers", signedIn && desktop && "/computer-links",
     signedIn && desktop && { path: "/local-agents/people", later: true }],
   translation: ({ lang }) => ["/translate/engines", "/translations/stats", termsOf(lang)],
+  // AI → Models: the account's own list is App's (GET /api/ai/settings, read
+  // as any AI pane opens); an admin's Shared with everyone reads the shared
+  // entries.
+  ai: ({ admin }) => [admin && "/admin/ai-providers"],
   // AI → Usage opens on the last 30 days of every task.
   usage: () => [usageOf("month")],
-  tools: ({ admin }) => ["/ai/search-services", admin && "/admin/settings"],
-  maintenance: () => ["/quota", "/metadata/status"],
+  // Tools & permissions › Web: the account's search services (the ones
+  // every account shares are Server's, which reads them with its settings).
+  tools: () => ["/ai/search-services"],
+  // Maintenance: the open workspace's papers; for an admin, the server
+  // options its OCR section shows.
+  maintenance: ({ admin }) => ["/metadata/status", admin && "/admin/settings"],
 };
 export const backupsOf = (id) => `/workspaces/${encodeURIComponent(id)}/backups`;
 // The workspace's glossary in one target language.
 export const termsOf = (lang) => `/translate/terms?lang=${encodeURIComponent(lang || "zh-CN")}`;
+// What a model takes (its effort levels, its service tiers): the effort and
+// the speed Language & translation offers under Translate with. Read once
+// the translation's model is known, not with the pane: it asks the
+// provider's listing and may take a while, and only that sub-row waits.
+export const modelInfoOf = (model) => `/ai/model-info?model=${encodeURIComponent(model)}`;
 // The account's AI usage over a period, of one task ("" for every task).
 export const usageOf = (period, kind = "") => `/ai/usage?${new URLSearchParams({ period, ...(kind ? { kind } : {}) })}`;
 

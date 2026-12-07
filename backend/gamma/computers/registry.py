@@ -99,6 +99,7 @@ class _Live:
         self.shown = False         # whether the account's windows were last told it is online
         self.sessions = False      # whether its last announce says it answers the asks of its sessions
         self.skills = False        # whether it says it runs a turn's skill (the instructions with the claim)
+        self.several_skills = False   # and a turn of several (the claim's ``skills`` list)
 
 
 _live: dict[str, _Live] = {}
@@ -199,7 +200,9 @@ def normalise(body) -> dict:
     agents' sessions (``sessions``: gamma/computers/sessions.py; false from
     an app before that) and whether it runs a turn's skill (``skills``:
     the instructions the claim carries, ``far_turns.claim``; false from an
-    app before that, which would run the arguments alone). An older app's announce, whose assistants carry no
+    app before that, which would run the text alone) and a turn of several
+    (``several_skills``: the claim's list; false from an app before that,
+    which reads its one ``skill``). An older app's announce, whose assistants carry no
     ``enabled``, has on the agent its folder vaults name. ValueError for a
     body of another shape, and for this server's own computer id (a far
     turn's token would then write as this computer's agent)."""
@@ -254,7 +257,8 @@ def normalise(body) -> dict:
             "vaults": kept, "assistants": there, "asks": bool(_flag(body.get("asks"), "asks")),
             "dirs": dirs if any(a["enabled"] for a in there) else [],
             "sessions": bool(_flag(body.get("sessions"), "sessions")),
-            "skills": bool(_flag(body.get("skills"), "skills"))}
+            "skills": bool(_flag(body.get("skills"), "skills")),
+            "several_skills": bool(_flag(body.get("several_skills"), "several_skills"))}
 
 
 def _kept_here(ws: str, vaults: list[dict]) -> list[dict]:
@@ -344,7 +348,7 @@ def announce(user_id: str, username: str, ws: str, token_id: str, body) -> dict:
         if live is None:
             live = _live[token_id] = _Live(user_id)
         live.version, live.written = secrets.token_urlsafe(8), time.monotonic()
-        live.sessions, live.skills = found["sessions"], found["skills"]
+        live.sessions, live.skills, live.several_skills = found["sessions"], found["skills"], found["several_skills"]
         live.pending = [reason for reason in live.pending if reason != "announce"]
         version = live.version
         came = _beat(token_id, live)
@@ -950,14 +954,17 @@ def answers(token_id: str) -> bool:
         return live is not None and live.sessions
 
 
-def runs_skills(token_id: str) -> bool:
-    """Whether the computer behind ``token_id`` runs a turn's skill, as its
-    announce since it was last online said: a turn that ran one is
-    refused for a computer that does not (routers/local_agents.py
-    ``_far_turn_started``)."""
+def runs_skills(token_id: str, count: int) -> bool:
+    """Whether the computer behind ``token_id`` runs a turn of ``count``
+    skills, as its announce since it was last online said: one, ``skills``;
+    several, ``several_skills`` (an app before that reads only the claim's
+    one ``skill``). A turn it does not run is refused for it
+    (routers/local_agents.py ``_far_turn_started``)."""
+    if not count:
+        return True
     with _lock:
         live = _live.get(token_id)
-        return live is not None and live.skills
+        return live is not None and (live.several_skills if count > 1 else live.skills)
 
 
 def own_computer(user_id: str, ws: str, computer_id: str) -> dict | None:

@@ -1,29 +1,34 @@
 // The one model menu (docs/dev/ai.md "The model menu"): a search box over
-// every connection's models, the chat models first (the account's
-// favorites: the list the chat's model chip offers), then a group per
-// connection under its logo, named with how it is paid for. A row shows the model, what it
-// can't do ("no tools", for the handwriting task "can't convert to text"),
-// whether it sees pictures, its context window and, on a connection paid
-// per token, its price; its star adds it to the chat models. A task's menu starts
-// with "Use chat model", the translation task's ends with the translation
-// services, and a pick that is no longer offered stands at the top, marked
-// unavailable. What it lists is modelMenu.js menuGroups.
+// every connection's models, a group per connection under its logo, named
+// with how it is paid for. A row shows the model, what it can't do ("no
+// tools", for the handwriting task "can't convert to text"), whether it
+// sees pictures, its context window and, on a connection paid per token,
+// its price. The chat's (the chip's All models…) lists the chat models
+// first (the account's favorites: the list the chip offers), and a row's
+// star adds it to them or takes it off; a task's menu starts with "Use
+// chat model", the translation task's ends with the translation services,
+// and a pick that is no longer offered stands at the top, marked
+// unavailable; Settings' Chat row opens it as a checklist of the chat
+// models. What it lists is modelMenu.js menuGroups.
 //
 // The focus stays in the search box: the arrow keys move through the
 // rows, Enter picks, Escape closes (ContextMenu), and an input method's
-// Enter is its own. The list is a listbox inside a ContextMenu, its options
-// drawn as menu rows. ModelMenuList is the open menu, for a caller that
+// Enter is its own; opened by a finger it takes no focus, so no on-screen
+// keyboard covers the list. The list is a listbox inside a ContextMenu, its
+// options drawn as menu rows. ModelMenuList is the open menu, for a caller that
 // opens it from a control of its own (the chat's model chip);
 // TaskModelMenu is a task's, a MenuSelect that opens it (Settings → AI →
-// Models, Language & translation's Translate with). ChatModels is Settings
-// → AI → Models' list of the chat models. ModelFacts is a row's facts, the
-// connect dialog's model checklist's too.
+// Models, Language & translation's Translate with). ModelFacts is a row's
+// facts, the connect dialog's model checklist's and the chat models' rows'
+// too.
 import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ContextMenu, MenuItem, MenuLabel, MenuSelect } from "../shared/ui/Menus";
-import { CheckIcon, EyeIcon, SearchIcon, StarIcon, XIcon } from "../shared/ui/Icons";
+import { CheckIcon, EyeIcon, SearchIcon, StarIcon } from "../shared/ui/Icons";
 import { composing } from "../shared/lib/hotkeys.js";
+import { touchTyping } from "../shared/lib/pointer.js";
 import { t } from "../shared/i18n/i18n.js";
-import { billingLabel, followed, modelName } from "./aiModels.js";
+import { billingLabel } from "../chat/tokenUsage.js";
+import { followed, modelName } from "./aiModels.js";
 import { menuGroups, modelFacts, pickableRows } from "./modelMenu.js";
 import { ProviderLogo } from "./ProviderLogo.jsx";
 import "./modelMenu.css";
@@ -47,21 +52,27 @@ export function ModelFacts({ model, task = "", children }) {
 }
 
 const NONE_MISSING = {};
+const NONE = [];
 
-// `models` the registry's, `favorites` the starred ids, `missing` the
-// names of the ids no longer offered (/api/ai/models'), `value` the pick
-// shown checked, `onPick(id)`, `onToggleFavorite(id)` (none: no stars),
-// `follow` the "Use chat model (X)" row's words (a task's menu), `engines`
-// the translation services, `task` the task ("ink" marks the models that
-// see no pictures), `label` the list's name; the rest is the ContextMenu's
-// placement and dismissal.
+// `models` the registry's, `favorites` the chat models (none: no group of
+// them), `missing` the names of the ids no longer offered
+// (/api/ai/models'), `value` the pick shown checked, `onPick(id)`,
+// `onToggleFavorite(id)` (none: no stars), `follow` the "Use chat model
+// (X)" row's words (a task's menu), `engines` the translation services,
+// `task` the task ("ink" marks the models that see no pictures), `label`
+// the list's name; the rest is the ContextMenu's placement and dismissal.
+// With `onToggle(id)` the menu is a checklist (Settings' chat models):
+// each row ticked while `checked` holds its id, a press ticking it or not
+// with the menu left open; `value` (the default) stays ticked and inert.
 export function ModelMenuList({ x, y, anchorRight = false, anchorBottom = false, flipY, onClose, ignoreRef,
-  models, favorites = [], missing = NONE_MISSING, value = "", onPick, onToggleFavorite = null, follow = "", engines = [], task = "", label }) {
+  models, favorites = NONE, missing = NONE_MISSING, value = "", onPick, onToggleFavorite = null, follow = "", engines = NONE, task = "", label,
+  checked = NONE, onToggle = null }) {
   const id = useId();
   const listRef = useRef(null);
   const [query, setQuery] = useState("");
   const groups = useMemo(() => menuGroups(models, { favorites, query, value, follow: !!follow, engines, missing }),
     [models, favorites, query, value, follow, engines, missing]);
+  const ticked = useMemo(() => new Set(checked), [checked]);
   const rows = useMemo(() => pickableRows(groups), [groups]);
   const [active, setActive] = useState(() => Math.max(0, rows.findIndex((r) => r.id === value)));
   useEffect(() => { if (query) setActive(0); }, [query]);
@@ -78,6 +89,10 @@ export function ModelMenuList({ x, y, anchorRight = false, anchorBottom = false,
   useLayoutEffect(() => { if (listRef.current) setMinHeight(listRef.current.offsetHeight); }, []);
   const pick = (row) => {
     if (!row || row.unavailable) return;
+    if (onToggle) {
+      if (row.id !== value) onToggle(row.id);
+      return;
+    }
     onClose();
     if (row.id !== value) onPick(row.id);
   };
@@ -104,17 +119,20 @@ export function ModelMenuList({ x, y, anchorRight = false, anchorBottom = false,
   };
   const row = (group, r) => {
     const key = `${group.key}|${r.id}`;
-    const selected = r.id === value && !r.unavailable;
+    const locked = !!onToggle && r.id === value;
+    const selected = onToggle ? locked || ticked.has(r.id) : r.id === value && !r.unavailable;
     const name = r.id === "" ? follow : r.label;
     // Where a row stands outside its connection's group, it names the connection.
     const where = r.model && group.key === "favorites" ? r.model.provider_name
       : r.unavailable && !r.engine ? missing?.[r.id]?.connection || t("a removed connection") : "";
-    const starrable = onToggleFavorite && !r.engine && r.id !== "" && (r.model || r.favorite);
+    const starrable = !onToggle && onToggleFavorite && !r.engine && r.id !== "" && (r.model || r.favorite);
     return (
       <div key={key} className="modelMenuRow">
-        <MenuItem id={optionId(key)} role="option" aria-selected={key === activeKey} aria-disabled={r.unavailable || undefined}
-          tabIndex={-1} disabled={r.unavailable} className={`modelMenuOption${key === activeKey ? " active" : ""}`}
-          title={r.unavailable ? t("{model} is no longer offered", { model: name }) : undefined}
+        <MenuItem id={optionId(key)} role="option" aria-selected={key === activeKey} aria-checked={onToggle ? selected : undefined}
+          aria-disabled={r.unavailable || locked || undefined}
+          tabIndex={-1} disabled={r.unavailable || locked} className={`modelMenuOption${key === activeKey ? " active" : ""}`}
+          title={r.unavailable ? t("{model} is no longer offered", { model: name })
+            : locked ? t("New chats start with {model}: make another the default to take it off", { model: name }) : undefined}
           onMouseDown={(e) => e.preventDefault()} onClick={() => pick(r)}
           trailing={r.unavailable ? <span className="modelMenuFacts"><span className="uiTag warn modelMenuTag">{t("unavailable")}</span></span>
             : <ModelFacts model={r.model} task={task}>{selected ? <CheckIcon size={14} className="ctxMenuCheck" /> : null}</ModelFacts>}>
@@ -139,10 +157,11 @@ export function ModelMenuList({ x, y, anchorRight = false, anchorBottom = false,
         <SearchIcon size={14} />
         <input className="aiKeyInput" type="text" role="combobox" aria-expanded="true" aria-controls={id}
           aria-autocomplete="list" aria-activedescendant={activeKey ? optionId(activeKey) : undefined}
-          aria-label={t("Search models")} placeholder={t("Search models…")} spellCheck={false} autoComplete="off" autoFocus
+          aria-label={t("Search models")} placeholder={t("Search models…")} spellCheck={false} autoComplete="off" autoFocus={!touchTyping()}
           value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={onKeyDown} />
       </label>
-      <div ref={listRef} id={id} role="listbox" aria-label={label || t("Models")} className="modelMenuList"
+      <div ref={listRef} id={id} role="listbox" aria-label={label || t("Models")} aria-multiselectable={onToggle ? true : undefined}
+        className="modelMenuList"
         style={minHeight ? { minHeight } : undefined}>
         {groups.map((group) => {
           const head = heading(group);
@@ -160,71 +179,28 @@ export function ModelMenuList({ x, y, anchorRight = false, anchorBottom = false,
   );
 }
 
-// A task's model menu: `role` of the account's models (`ai`, useAiModels),
-// a MenuSelect opening ModelMenuList under it. The trigger names the model
-// the task resolves to, or says Choose… while its pick is no longer
-// offered (its Settings row is then red: aiModels.js taskRow); the menu
-// checks the pick, with the row for no pick first, "Use chat model (X)"
-// (translation's names the free service, "Default: X", when that is what
-// it falls to) and, for translation, the services last.
+// A task's model menu, every task's but the chat's (whose models are a
+// list: settings/ChatModels.jsx): `role` of the account's models (`ai`,
+// useAiModels), a MenuSelect opening ModelMenuList under it. The trigger
+// names the model the task resolves to, or says Choose… while its pick is
+// no longer offered (its Settings row is then red: aiModels.js taskRow);
+// the menu checks the pick, with the row for no pick first, "Use chat
+// model (X)" (translation's names the free service, "Default: X", when
+// that is what it falls to) and, for translation, the services last.
 export function TaskModelMenu({ role, ai, label }) {
   const info = ai.aiInfo;
   const r = ai.roles[role] || { pick: "", model: "", state: "follows" };
-  const engines = role === "translate" ? info?.translate_engines || [] : [];
-  const target = role === "chat" ? "" : followed(info, role);
-  const follow = role === "chat" ? ""
-    : engines.some((e) => e.id === target) ? t("Default: {name}", { name: modelName(info, target) })
-      : t("Use chat model ({model})", { model: target ? modelName(info, target) : t("none") });
+  const engines = role === "translate" ? info?.translate_engines || NONE : NONE;
+  const target = followed(info, role);
+  const follow = engines.some((e) => e.id === target) ? t("Default: {name}", { name: modelName(info, target) })
+    : t("Use chat model ({model})", { model: target ? modelName(info, target) : t("none") });
   return (
     <MenuSelect label={label} options={[]} disabled={!ai.canWrite}
       display={r.state === "missing" ? t("Choose…") : modelName(info, r.model) || t("None")}
       listbox={(at) => (
-        <ModelMenuList {...at} label={label} models={ai.models} favorites={ai.favorites} missing={info?.missing}
-          value={role === "chat" && !r.pick ? r.model : r.pick} onPick={(id) => ai.setRole(role, id)}
-          onToggleFavorite={ai.canWrite ? ai.toggleFavorite : null} follow={follow} engines={engines} task={role} />
+        <ModelMenuList {...at} label={label} models={ai.models} missing={info?.missing}
+          value={r.pick} onPick={(id) => ai.setRole(role, id)} follow={follow} engines={engines} task={role} />
       )} />
   );
 }
 
-// The chat models (Settings → AI → Models): the models the chat's model
-// chip offers to switch to, besides the one in use — the account's
-// favorites, in the order they were added. Each is a chip with its
-// connection's logo and a remove button; one no longer offered stays,
-// marked unavailable, so it can be removed. "Add model…" opens the model
-// menu: a pick adds that model and closes it, a star adds or removes one
-// and leaves it open for the next. `ai` is useAiModels'.
-export function ChatModels({ ai }) {
-  const info = ai.aiInfo;
-  const favorites = ai.favorites;
-  const add = (id) => { if (!favorites.includes(id)) ai.toggleFavorite(id); };
-  return (
-    <div className="aiModelChips" role="list" aria-label={t("Chat models")}>
-      {favorites.map((id) => {
-        const model = ai.models.find((m) => m.id === id);
-        const name = modelName(info, id);
-        const where = model ? model.provider_name : info?.missing?.[id]?.connection || t("a removed connection");
-        return (
-          <span key={id} role="listitem" className="categoryTag chatModelTag"
-            title={model ? where : t("{model} is no longer offered", { model: name })}>
-            {model ? <ProviderLogo service={model.service} size={14} fallback={false} /> : null}
-            {name}
-            {model ? null : <span className="uiTag warn modelMenuTag">{t("unavailable")}</span>}
-            {ai.canWrite ? (
-              <button type="button" className="uiClose uiCloseSm" title={t("Remove from the chat models")}
-                aria-label={t("Remove {model} from the chat models", { model: name })} onClick={() => ai.toggleFavorite(id)}>
-                <XIcon size={14} />
-              </button>
-            ) : null}
-          </span>
-        );
-      })}
-      {ai.canWrite ? (
-        <MenuSelect label={t("Add a chat model")} options={[]} display={t("Add model…")} disabled={!ai.models.length}
-          listbox={(at) => (
-            <ModelMenuList {...at} label={t("Add a chat model")} models={ai.models} favorites={favorites}
-              missing={info?.missing} onPick={add} onToggleFavorite={ai.toggleFavorite} />
-          )} />
-      ) : null}
-    </div>
-  );
-}

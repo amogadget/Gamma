@@ -70,7 +70,7 @@ release skill ───▶ desktop.yml  meta: version = max(package.json, newest
                         └─▶ push an empty commit marked ipad-test-release-NNN to main
                             ─▶ the Mac mini: TestFlight (below)
                         store: MSIX → msstore publish (if PARTNER_CENTER_* secrets)
-                        play: bundle → Google Play internal track (if PLAY_SERVICE_ACCOUNT_JSON)
+                        play: bundle → Google Play internal + closed tracks (if PLAY_SERVICE_ACCOUNT_JSON)
 release-ipad ────▶ a commit marked ipad-test-release-NNN merged to main  ← TestFlight between releases
                    └─▶ the Mac mini (polls main every minute): build, test, sign → TestFlight
 ```
@@ -271,21 +271,22 @@ store's refusal is a warning, never a failed release.
 - **`play`** runs only when the Android build was signed. It downloads
   `store-android` and, when the `PLAY_SERVICE_ACCOUNT_JSON` secret exists,
   sends the bundle to Google Play with `r0adkll/upload-google-play`
-  (package `com.gammapdf.gamma`, the track in the `PLAY_TRACK` variable,
-  `internal` by default; the status in `PLAY_RELEASE_STATUS`, `completed`
-  by default, `draft` while the app is a draft, when the upload waits on
-  the track until someone rolls it out by hand in the Console). A notice
-  names the version, its versionCode and the track; a warning lists the
-  usual causes when Play refused (a versionCode sent before, an app still
-  a draft, no first upload by hand).
+  (package `com.gammapdf.gamma`, the tracks in the `PLAY_TRACK` variable,
+  comma-separated and each given the bundle in one edit, `internal` by
+  default and `internal,alpha` here; the status in `PLAY_RELEASE_STATUS`,
+  `completed` by default, `draft` while the app is a draft, when the
+  upload waits on its tracks until someone rolls it out by hand in the
+  Console). A notice names the version, its versionCode and the tracks;
+  a warning lists the usual causes when Play refused (a versionCode sent
+  before, an app still a draft, no first upload by hand).
 
 ### Google Play, once
 
 The Play Console is the developer's personal account. A personal account
 created after November 2023 reaches production only after a closed test
 with at least 12 testers opted in for 14 days, so CI feeds the internal
-track and promotion to closed testing and production is done by hand in
-the Console. Why each step is so, with Google's sources, is in
+track and, once the closed test is set up, its closed track too (step 7);
+promotion to production is done by hand in the Console. Why each step is so, with Google's sources, is in
 [android.md "Publishing on Google Play"](android.md#publishing-on-google-play);
 the account's own checks (identity, device verification, the trader
 declaration), the listing and the closed test are in
@@ -360,7 +361,16 @@ declaration), the listing and the closed test are in
    `com.gammapdf.gamma` lists the release key's SHA-256; if it does not,
    **Add key** with it (Play may ask for an APK signed with the key that
    carries `assets/adi-registration.properties`).
-7. **The public link**, only once the app is public on production:
+7. **The closed track**, once the closed test has its testers and
+   countries ([android/STORE.md](../../android/STORE.md#the-closed-test),
+   step 8): `gh variable set PLAY_TRACK --body internal,alpha` (`alpha`
+   is Play's id for the *Closed testing - Alpha* track), so each release
+   lands on both tracks with no promotion by hand. The closed track's
+   release reaches its testers once Google has reviewed it, and with
+   managed publishing on, once *Publishing overview* publishes it. A
+   release already on the internal track before then is promoted by hand
+   (its versionCode is never sent again).
+8. **The public link**, only once the app is public on production:
    `gh variable set PLAY_URL --body https://play.google.com/store/apps/details?id=com.gammapdf.gamma`
    puts Google's *Get it on Google Play* badge in the release notes. Never the closed
    test's opt-in link, which only the testers on its lists can use.
@@ -711,7 +721,7 @@ hold configuration that is not a credential:
 | Variable | Used by |
 |---|---|
 | `CWS_PUBLISHER_ID`, `CWS_ITEM_ID`, `CWS_SERVICE_ACCOUNT`, `CWS_WORKLOAD_IDENTITY_PROVIDER` | `chrome-store.yml` (and `desktop.yml`, which dispatches it only when `CWS_ITEM_ID` is set): the store item and the keyless Google sign-in ([extension/STORE.md](../../extension/STORE.md)) |
-| `PLAY_TRACK` (default `internal`), `PLAY_RELEASE_STATUS` (default `completed`; `draft` while the app is a draft, each upload then rolled out by hand in the Console) | `desktop.yml`, the `play` job |
+| `PLAY_TRACK` (comma-separated tracks, default `internal`; `internal,alpha` here), `PLAY_RELEASE_STATUS` (default `completed`; `draft` while the app is a draft, each upload then rolled out by hand in the Console) | `desktop.yml`, the `play` job |
 | `PLAY_URL` | `desktop.yml`, the release notes: Google's *Get it on Google Play* badge beside the APK's, the store listing; set only once the app is public on production ([above](#google-play-once)) |
 
 ## Adding or changing a workflow

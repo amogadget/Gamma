@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { changeCount, changePlace, chipNote, helperStatus, isChange, noteChangeText, runningLabel, splitActions, stepsSummary, toolWords, withHelper } from "../src/chat/agentSteps.js";
+import { changeCount, changePlace, isChange } from "../src/chat/agentActions.js";
+import { chipNote, helperStatus, noteChangeText, runningLabel, splitActions, stepsSummary, toolWords, withHelper } from "../src/chat/agentSteps.js";
 
 const actions = [
   { kind: "list", tool: "list_pages", summary: "Listed 12 pages" },

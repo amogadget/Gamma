@@ -112,8 +112,9 @@ stand in for a recording.
 What works: a scene is ~10 KB against 1–5 MiB per WebP, renders crisp at
 any size, needs no server, no demo workspace and no re-recording when the
 UI's pixels change — only when the interaction itself changes. SMIL keeps
-it a plain `<img>` (GitHub strips scripts and ignores CSS animation inside
-an embedded SVG; SMIL plays). Typing is one `<tspan>` per character switched
+it a plain `<img>` (GitHub strips scripts; we believed it also ignored CSS
+animation inside an embedded SVG, which a later test disproved: see the
+follow-up below). Typing is one `<tspan>` per character switched
 on in turn (`branding.typewriter()`, a wipe looked like a curtain, not a
 keyboard); drawing is `stroke-dashoffset`; a cursor is an `animateTransform`.
 
@@ -140,3 +141,10 @@ the browser restarts a dash pattern at every subpath, so a handwriting line
 is one stroke per word; and the pointer needs a white outline, or it vanishes
 over the amber buttons it clicks. The three original scenes were removed from
 `docs/assets/branding/`, which the brand check reserves for its own outputs.
+
+Follow-up (2026-11): CSS animations do play inside an `<img>`, in Chromium,
+Firefox and WebKit, under GitHub's raw CSP and sandbox and under the site's
+own; only scripts are blocked ([help-systems.md](help-systems.md)). The user
+guide now shows the app's Help clips, CSS-animated and generated from the same
+files the app plays (`docs/user_guide/clips/`, [dev/help.md](../dev/help.md)),
+and `tools/user_guide/` with its 22 SMIL scenes was removed.

@@ -118,7 +118,7 @@ export default function FolderTree({ rows, tree, folderId, pageOf, query, atTop,
         </button>
       ) : null}
       {none ? <div className="empty homeEmpty">{empty}</div> : null}
-      <div className="fileList folderTree" ref={listRef} onClick={(e) => { if (e.target === e.currentTarget) onBlank(); }}>
+      <div className="fileList folderTree" ref={listRef} data-guide="explorer.tree" onClick={(e) => { if (e.target === e.currentTarget) onBlank(); }}>
         {none ? null : (
           <div className="fileListHead folderTreeHead" aria-hidden="true">
             <span className="fileListHeadName">{t("Name")}</span>

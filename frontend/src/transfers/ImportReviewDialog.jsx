@@ -18,7 +18,8 @@
 // page and closes (`onOpenPage`); any other summary offers the page, or
 // the folder the import went into (`onShowFolder`).
 import React from "react";
-import { FormNotice, Segmented, SubDialog } from "../settings/SettingsKit";
+import { FormNotice, Segmented } from "../settings/SettingsKit";
+import { SubDialog } from "../settings/DialogKit";
 import { fmtBytes } from "../shared/lib/format.js";
 import ImportTree from "./ImportTree";
 import { dialogSource, discardImport, fetchReview, importFormat, importJobBody, keepReview, requestImport } from "./importApi";

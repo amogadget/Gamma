@@ -8,8 +8,10 @@
 // from the handlers the dock passes: editing a sent message, reporting a
 // reply, reverting a change, saving its papers are Gamma AI's, and a
 // conversation with a computer's agent passes none of them.
-import { useMemo, useState } from "react";
+import { memo, startTransition, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { API, withWorkspace } from "../shared/lib/utils";
+import { makeStableActions } from "../shared/lib/stableActions.js";
+import { useNearRows } from "./nearRows.js";
 import { chipPicture, pictureAlt } from "./chatPictures.js";
 import { pictureSrc } from "./pictureSrc.js";
 import { AutoGrowTextarea, ChatMarkdown } from "../shared/ui/Widgets";
@@ -21,16 +23,17 @@ import StepsPill from "./StepsPill";
 import ApprovalCard, { AskCard } from "./ApprovalCard";
 import ChatErrorCard from "./ChatErrorCard";
 import AgentChanges, { ACTION_ICONS, FileChanges, ThreadsOpened } from "./AgentChanges";
-import { changeSteps, noteReview } from "./noteReview.js";
 import { declinedSummary } from "./approvals.js";
 import { cachedPercent, costLabel, fmtTokens, liveUsage, usageDetail } from "./tokenUsage";
 import { areaPicturesNote, canContinueAfterLimit, continueAfterLimitPrompt, coverageNote, limitNote, shortenedNote, trimmedNote,
   toolsOffNote, truncatedNote } from "./coverage.js";
 import { failureCopy } from "./chatErrors";
 import { actionSummary, chipNote, helperStatus, runningLabel, splitActions, stepsSummary } from "./agentSteps";
-import { skillText } from "./skills.js";
+import { skillMentions, skillsOf, skillText } from "./skills.js";
+import { pageMentions, sentChips } from "./paperMentions.js";
 import { sendsOnEnter } from "./enterKey.js";
 import { splitQuoted } from "./chatQuotes.js";
+import { effortLabel } from "./modelPrefs.js";
 import ChipPreview from "./ChipPreview.jsx";
 import { composing } from "../shared/lib/hotkeys.js";
 import { openReport } from "../support/reportContent.js";
@@ -245,49 +248,58 @@ function ToolCallDetail({ action: a }) {
 }
 
 // A user message's words, the passages it quoted drawn as quotes ahead of
-// or after them (chat/chatQuotes.js splitQuoted): a quote of the
-// transcript, the start of a PDF passage or note text it carried. A quote
-// shows a few lines, the whole of it in its title.
-function UserText({ text }) {
+// or after them (chat/chatQuotes.js splitQuoted), and what they mention
+// marked where they do: the skills it ran (`skills`, chat/skills.js
+// skillMentions), each titled "/name", and the pages (chat/paperMentions.js
+// pageMentions) as chips, one that names a page of its context (`pages`,
+// the message's contextPages) opening it (`onOpenPage`). Each copies as it
+// was written (the copy serializer reads `data-mention`,
+// shared/ui/Widgets.jsx). A quote shows a few lines, the whole of it in its
+// title.
+function UserText({ text, skills = [], pages = [], onOpenPage }) {
   const parts = useMemo(() => splitQuoted(text), [text]);
-  if (!parts.some((p) => p.quote)) return <div className="chatUserText">{text}</div>;
+  const words = (said) => {
+    const marks = [...skillMentions(said, skills.map((s) => s.name)), ...pageMentions(said)].sort((a, b) => a.start - b.start);
+    if (!marks.length) return said;
+    const out = [];
+    let from = 0;
+    for (const m of marks) {
+      out.push(said.slice(from, m.start), m.name ? (
+        <span key={m.start} className="chatMsgSkill" data-mention={`/${m.name}`}
+          title={t("Ran the skill /{name}", { name: m.name })}>/{m.name}</span>
+      ) : <PageMention key={m.start} title={m.title} page={pages.find((p) => p.title === m.title)} onOpen={onOpenPage} />);
+      from = m.end;
+    }
+    return [...out, said.slice(from)];
+  };
+  if (!parts.some((p) => p.quote)) return <div className="chatUserText">{words(text)}</div>;
   return parts.map((p, i) => (p.quote ? (
     <blockquote key={i} className="chatUserQuote" title={p.text.slice(0, 2000)}>
       <ChipPreview text={p.text} max={1200} className="chatUserQuoteText" />
     </blockquote>
-  ) : <div key={i} className="chatUserText">{p.text}</div>));
+  ) : <div key={i} className="chatUserText">{words(p.text)}</div>));
 }
 
-// The skill a user message ran (chat/skills.js), as a chip ahead of its
-// text: a copy of the transcript's text writes it as "/name" (the copy
-// serializer reads `data-mention`, shared/ui/Widgets.jsx). `onDrop` gives
-// it the × that drops the skill (an edited message's).
-function SkillChip({ skill, onDrop = null }) {
-  return (
-    <div className="chatMsgSkillRow">
-      <span className="uiTag chatMsgSkill" data-mention={`/${skill.name}`} title={t("Ran the skill /{name}", { name: skill.name })}>
-        /{skill.name}
-        {onDrop ? (
-          <button type="button" className="chatMsgSkillDrop" onClick={onDrop}
-            title={t("Send it without the skill")} aria-label={t("Remove the skill /{name}", { name: skill.name })}>
-            <XIcon size={10} />
-          </button>
-        ) : null}
-      </span>
-    </div>
-  );
+// A page a user message mentions (@“title”), drawn in its words without
+// the quotes: one its context carried (`page`) opens with a press.
+function PageMention({ title, page, onOpen }) {
+  const written = `@“${title}”`;
+  return page && onOpen ? (
+    <button type="button" className="chatMsgPage" data-mention={written} title={t("Open {title}", { title })}
+      onClick={() => onOpen(page.id)}>@{title}</button>
+  ) : <span className="chatMsgPage" data-mention={written} title={title}>@{title}</span>;
 }
 
 // A sent message edited in place (Gamma AI's): Send goes again from it,
-// replacing it and everything after it, with the skill it ran unless its
-// chip's × dropped it.
+// replacing it and everything after it, with the skills its text mentions
+// then (`editing.skills`, the ones it ran, keep their ids: ChatDock
+// resendFrom).
 function EditBubble({ i, editing, onEdit, onResend, replying }) {
-  const resend = () => { const { text, skill = null } = editing; onEdit(null); onResend(i, text, skill); };
+  const resend = () => { const { text, skills = [] } = editing; onEdit(null); onResend(i, text, skills); };
   return (
     <div className="chatBubbleRow user" data-msg-idx={i} data-motion-key={i}>
       <div className="chatMsgCol">
         <div className="chatBubble user chatEditBubble">
-          {editing.skill ? <SkillChip skill={editing.skill} onDrop={() => onEdit({ ...editing, skill: null })} /> : null}
           <AutoGrowTextarea
             autoFocus
             className="chatEditTextarea"
@@ -304,7 +316,7 @@ function EditBubble({ i, editing, onEdit, onResend, replying }) {
           <div className="chatEditBtns">
             <button type="button" className="uiBtn sm" onClick={() => onEdit(null)}>{t("Cancel")}</button>
             <button type="button" className="uiBtn sm chatEditSend"
-              disabled={(!editing.text.trim() && !editing.skill) || replying}
+              disabled={!editing.text.trim() || replying}
               onClick={resend}
               title={t("Re-send — replaces this message and everything after it")}>{t("Send")}</button>
           </div>
@@ -314,18 +326,52 @@ function EditBubble({ i, editing, onEdit, onResend, replying }) {
   );
 }
 
+// A row's height before it was ever drawn, and how many rows a conversation
+// opens with drawn (doubled while they don't fill its view twice over).
+const ROW_GUESS = 120;
+const OPEN_ROWS = 2;
+
 // One message's row. A reply that had ended when its row was first drawn
 // is still, as one loaded is (`still`): its pill folds and relabels at once
-// and is not read out.
-function MessageRow({ m, i, last, responding, still, findHit, props }) {
+// and is not read out. `errors`: its error card's buttons (errorActions).
+// Drawn while near the view (`rows`, chat/nearRows.js), in a transition
+// so scrolling stays smooth, as a comment's text is (comments/Thread.jsx
+// CommentText); before the window first says, while `opening`, or from the
+// start if it came `late` (a message back from being edited); always while
+// it replies or holds Find's match. A row let go holds nothing and stands
+// at the height it was drawn at.
+const MessageRow = memo(function MessageRow({ m, i, isLast, responding, still, findHit, titleOf, errors, rows, opening, late, props }) {
   const {
-    replying, titleOf, onOpenPage, openActions, toggleAction, onEdit, copiedIdx, onCopy, canReport, approvals, onAnswer,
-    errorActions, changes, handoffs, papers,
+    replying, onOpenPage, openActions, toggleAction, onEdit, copiedIdx, onCopy, canReport, approvals, onAnswer,
+    changes, handoffs, papers,
   } = props;
   const [settled] = useState(!responding);
+  const ref = useRef(null);
+  // What the window last said of the row: null before it has, true near,
+  // else the height the row stood at as it went away.
+  const [seen, setSeen] = useState(late ? true : null);
+  useLayoutEffect(() => rows?.observe(ref.current, {
+    draw: (now) => (now ? setSeen(true) : startTransition(() => setSeen(true))),
+    away: (height) => setSeen(height),
+  }), [rows]);
+  // The height it stands at while not drawn (0 while drawn), and the one it
+  // stood at last, for the view to keep its place as it is drawn.
+  const standsAt = responding || findHit || (seen === null ? opening : seen === true) ? 0 : seen || ROW_GUESS;
+  const stood = useRef(0);
+  useLayoutEffect(() => {
+    if (standsAt) stood.current = standsAt;
+    else if (stood.current) { rows?.drawn(ref.current, stood.current); stood.current = 0; }
+  }, [standsAt, rows]);
   const isUser = m.role === "user";
+  if (standsAt) {
+    return (
+      <div ref={ref} className={`chatBubbleRow ${isUser ? "user" : "ai"}`} data-msg-idx={i} data-motion-key={i}
+        style={{ height: standsAt }} />
+    );
+  }
+  const chips = sentChips(m);
   return (
-    <div className={`chatBubbleRow ${isUser ? "user" : "ai"}${findHit ? " findHit" : ""}`} data-msg-idx={i} data-motion-key={i}>
+    <div ref={ref} className={`chatBubbleRow ${isUser ? "user" : "ai"}${findHit ? " findHit" : ""}`} data-msg-idx={i} data-motion-key={i}>
       <div className="chatMsgCol">
         <div className={`chatBubble ${isUser ? "user" : "ai"}${m.error && !m.errorKind ? " error" : ""}`}>
           {m.notice ? <div className="chatNotice">{m.notice}</div> : null}
@@ -334,14 +380,23 @@ function MessageRow({ m, i, last, responding, still, findHit, props }) {
               {m.images.map((p, j) => <img key={j} src={pictureSrc(p)} className="chatMsgImage" alt={pictureAlt(p)} title={pictureAlt(p)} loading="lazy" />)}
             </div>
           ) : null}
-          {m.pdfs?.length || m.passages?.length ? (
+          {/* what went with the message, each once (paperMentions.js
+              sentChips): the files, the open page's PDF, the pages of its
+              context, each opening with a press */}
+          {chips.length || m.passages?.length ? (
             <div className="chatMsgPdfs" data-markdown-copy-ignore="">
-              {(m.pdfs || []).map((n, j) => (
-                <span key={j} className="chatPdfChip" title={n}>
+              {chips.map((c, j) => (c.kind === "page" ? (
+                <button type="button" key={c.id} className="chatPdfChip" onClick={() => onOpenPage?.(c.id)}
+                  title={c.pdf ? t("{title} — its PDF went with this message", { title: c.title }) : c.title}>
+                  {c.pdf ? <FileIcon size={14} /> : <BookIcon size={14} />}
+                  <span className="linkChipText">{c.title}</span>
+                </button>
+              ) : (
+                <span key={j} className="chatPdfChip" title={c.name}>
                   <FileIcon size={14} />
-                  {n.slice(0, 40)}{n.length > 40 ? "…" : ""}
+                  <span className="linkChipText">{c.name}</span>
                 </span>
-              ))}
+              )))}
               {(m.passages || []).map((s, j) => (
                 <span key={`q${j}`} className="chatPdfChip" title={s.text}>
                   <QuoteMarkIcon size={14} />
@@ -401,20 +456,15 @@ function MessageRow({ m, i, last, responding, still, findHit, props }) {
           {!isUser && m.actions?.length ? (
             <AgentChanges actions={m.actions} onOpenPage={onOpenPage} busy={replying}
               onReverted={changes.onReverted && m.id ? (indexes, answer, reverted) => changes.onReverted(m.id, indexes, answer, reverted) : undefined}
-              onRevertMany={changes.onReverted && m.id && changes.many ? () => changes.onRevertMany(m.id) : undefined}
-              onShowChange={m.id ? (k) => noteReview.show(changeSteps(changes.messages, m.id, k, changes.key)) : undefined} />
+              onRevertMany={changes.onReverted && m.id && changes.many ? () => changes.onRevertMany(m.id) : undefined} />
           ) : null}
           {isUser && m.steered ? (
             <div className="chatMsgSteered" data-markdown-copy-ignore="" title={t("Sent into the reply while it ran: the reply took it in here")}>
               <CornerDownRightIcon size={14} />{t("Steered")}
             </div>
           ) : null}
-          {isUser && m.contextPages?.length ? <div className="chatMsgPdfs" data-markdown-copy-ignore="">
-            {m.contextPages.map((p) => <button type="button" key={p.id} className="crumbBtn" title={p.title} onClick={() => onOpenPage?.(p.id)}><BookIcon size={14} /><span className="linkChipText">{p.title}</span></button>)}
-          </div> : null}
-          {isUser && m.skill?.name ? <SkillChip skill={m.skill} /> : null}
           {isUser
-            ? <UserText text={m.text} />
+            ? <UserText {...skillsOf(m)} pages={m.contextPages} onOpenPage={onOpenPage} />
             : m.text && !(m.error && m.errorKind) ? <ChatMarkdown text={m.text} copyBlocks /> : null}
           {responding && m.approval ? (
             <ApprovalCard key={m.approval.id} approval={m.approval} kindLabel={approvals.kindLabel}
@@ -428,12 +478,12 @@ function MessageRow({ m, i, last, responding, still, findHit, props }) {
               autoOpen={handoffs.autoOpen} onNeverWait={handoffs.onNeverWait} />
           ) : null}
           {!isUser && !responding && m.actions?.some((a) => a.handoff) ? (
-            <FetchHandoffCards actions={m.actions} isLast={i === last}
+            <FetchHandoffCards actions={m.actions} isLast={isLast}
               busy={replying} draft={handoffs.draft} readOnly={handoffs.readOnly}
               autoOpen={handoffs.autoOpen} onContinue={handoffs.onContinue} />
           ) : null}
           {!isUser && !responding && canContinueAfterLimit({ limit: m.limit, truncated: m.truncated,
-            isLast: i === last, idle: !replying && !handoffs.draft, readOnly: handoffs.readOnly }) ? (
+            isLast, idle: !replying && !handoffs.draft, readOnly: handoffs.readOnly }) ? (
             <div className="chatLimitActions">
               <button type="button" className="uiBtn sm primary"
                 title={t("Carry on where the reply stopped, in a new message with a fresh budget")}
@@ -445,14 +495,12 @@ function MessageRow({ m, i, last, responding, still, findHit, props }) {
           {!isUser && !responding && papers && !m.error ? (
             <ReplyPapers actions={m.actions} text={m.text} {...papers} />
           ) : null}
-          {!isUser && m.errorKind && !responding ? (
-            <ReplyErrorCard message={m} compact={!m.error} actions={errorActions(m, i)} />
-          ) : null}
+          {errors ? <ReplyErrorCard message={m} compact={!m.error} actions={errors} /> : null}
         </div>
         {!responding ? <div className="chatMsgFoot" data-markdown-copy-ignore="">
           {!isUser && m.model ? (
             <span className="chatMsgModel" title={knobsLabel(m.speed)}>
-              {[m.model, m.effort].filter(Boolean).join(" · ")}
+              {[m.model, effortLabel(m.effort)].filter(Boolean).join(" · ")}
               <SpeedGlyph speed={m.speed} size={12} />
             </span>
           ) : null}
@@ -472,7 +520,7 @@ function MessageRow({ m, i, last, responding, still, findHit, props }) {
           ) : null}
           {onEdit && isUser && !replying ? (
             <button type="button" className="chatMsgActionBtn" title={t("Edit and re-send (removes later messages)")}
-              onClick={() => onEdit({ idx: i, text: m.text, skill: m.skill || null })}>
+              onClick={() => onEdit({ idx: i, ...skillsOf(m) })}>
               <PencilIcon size={14} />
             </button>
           ) : null}
@@ -481,14 +529,17 @@ function MessageRow({ m, i, last, responding, still, findHit, props }) {
       </div>
     </div>
   );
-}
+});
 
 // `messages` the rows (Gamma AI's with the reply's placeholder while one is
 // on its way, or a computer agent's conversation, shownMessages), `scope`
 // what they are of (a switch is another list: nothing of the one before
 // moves into it), `replying` while the last one is under way, `still` when
 // they were loaded, not this tab's own, `findHit` the row Find is on (-1:
-// none). The rest are what the rows offer:
+// none), `box` the scroller they are drawn in (the rows near its view are
+// drawn: chat/nearRows.js), `keepEnd()` the dock's way to keep its end in
+// view if it follows it, asked before paint as a conversation opens and as
+// rows come. The rest are what the rows offer:
 //   titleOf(pageId)          a page a step names; onOpenPage(id) opens one
 //   openActions, toggleAction  the chips unfolded ("<row>:<chip>", "<row>:steps")
 //   editing, onEdit, onResend  a sent message edited and sent again
@@ -501,31 +552,81 @@ function MessageRow({ m, i, last, responding, still, findHit, props }) {
 //   onAnswer(m, ask, decision, note)  a computer agent's asks answered
 //   errorActions(m, i)       an error card's buttons
 //   changes                  Gamma AI's changes under a reply: {onReverted
-//                            (null where nothing is reverted: a viewer),
+//                            (null where nothing is undone: a viewer),
 //                            onRevertMany, many (whether the conversation has
-//                            several to revert), messages, key}
+//                            several to undo)}
 //   handoffs                 the fetch handoffs' and the limit's cards:
 //                            {readOnly, autoOpen, onNeverWait, onContinue,
 //                            draft}
 //   papers                   Save to library's props; null where nothing is
 //                            saved
-export default function ChatTranscript({ messages, scope, replying, still, findHit = -1, editing = null, onResend, ...props }) {
+//
+// The rows are memoized: a render of the dock or of App around it (a
+// keystroke in a note, a page of the PDF scrolled in) draws none of them
+// again, and a streaming reply only its own. So what they are handed keeps
+// its identity while it reads the same: each handler, here and in each
+// group, a stable wrapper that calls the latest one of the conversation
+// shown (shared/lib/stableActions.js), so a call a row started that ends
+// after a switch (an Undo under way) reaches the conversation it was made
+// in. `titleOf` reads data and is passed as it is: a new one draws the
+// rows again. An error card's buttons are worked out here, for the rows
+// that have one.
+export default function ChatTranscript({ messages, scope, box, keepEnd, replying, still, findHit = -1, editing = null, onResend,
+  titleOf, errorActions, approvals, changes, handoffs, papers, ...props }) {
   // The messages' keys for ListMotion: their places, as React keys them (a
   // reply takes its placeholder's place, so it does not come in twice).
   const motionKeys = useMemo(() => messages.map((_, i) => String(i)), [messages.length]);
   const last = messages.length - 1;
-  const all = { ...props, replying };
+  const rows = useNearRows(box);
+  // The conversation shown: the scope's, known by its first message (an
+  // entry opened from History is another one in the same bucket).
+  const head = messages[0];
+  const shows = `${scope}\n${head ? String(head.id || head.text).slice(0, 200) : ""}`;
+  // It opens at its end: the rows from `from` on are drawn before the
+  // window has said where they are, as many as fill the view twice over,
+  // grown before the browser paints so no row on screen shows empty. It
+  // opens when its rows first come (a stored copy read after the switch
+  // too) and keeps that; a row that comes later is drawn from the start
+  // (MessageRow `late`: a message sent, a reply, one edited far up). The
+  // dock keeps the end in view, if it follows it, before each paint.
+  const [opened, setOpened] = useState({ shows: null, from: 0 });
+  let from = opened.from;
+  if (opened.shows !== shows) {
+    from = Math.max(0, messages.length - OPEN_ROWS);
+    setOpened({ shows, from });
+  }
+  const shown = useRef(null); // the conversation shown before this render
+  useLayoutEffect(() => { shown.current = shows; });
+  useLayoutEffect(() => {
+    keepEnd();
+    if (!box || from <= 0) return;
+    const top = box.querySelector(`[data-msg-idx="${from}"]`), end = box.querySelector(`[data-msg-idx="${last}"]`);
+    if (top && end && end.getBoundingClientRect().bottom - top.getBoundingClientRect().top < 2 * box.clientHeight) {
+      setOpened((was) => ({ ...was, from: Math.max(0, 2 * from - last - 1) }));
+    }
+  }, [box, from, last, keepEnd]);
+  const stable = useMemo(() => ({ rows: makeStableActions(), approvals: makeStableActions(), changes: makeStableActions(),
+    handoffs: makeStableActions(), papers: makeStableActions() }), [shows]);
+  const all = stable.rows({ ...props, replying, approvals: stable.approvals(approvals), changes: stable.changes(changes),
+    handoffs: stable.handoffs(handoffs), papers: papers ? stable.papers(papers) : null });
   return (
     // A message sent or answered rises into place; a conversation loaded or
     // switched to shows still (its messages are the ones just loaded). Rows
     // are keyed by their conversation as well as their place, so a switch
-    // mounts its own: nothing of the one before opens, folds or morphs
-    // into it.
+    // or an entry opened from History mounts its own: nothing of the one
+    // before opens, folds or morphs into it.
     <ListMotion scope={scope} keys={motionKeys} enter="rise" moves={false} still={still}>
-      {messages.map((m, i) => (editing?.idx === i
-        ? <EditBubble key={`${scope}:${i}`} i={i} editing={editing} onEdit={props.onEdit} onResend={onResend} replying={replying} />
-        : <MessageRow key={`${scope}:${i}`} m={m} i={i} last={last} still={still} findHit={findHit === i} props={all}
-            responding={replying && m.role !== "user" && !!m.partial && i === last} />))}
+      {messages.map((m, i) => {
+        if (editing?.idx === i) {
+          return <EditBubble key={`${shows}:${i}`} i={i} editing={editing} onEdit={props.onEdit} onResend={onResend} replying={replying} />;
+        }
+        const responding = replying && m.role !== "user" && !!m.partial && i === last;
+        return (
+          <MessageRow key={`${shows}:${i}`} m={m} i={i} isLast={i === last} still={still} findHit={findHit === i}
+            titleOf={titleOf} props={all} responding={responding} rows={rows} opening={i >= from} late={shown.current === shows}
+            errors={m.role !== "user" && m.errorKind && !responding ? errorActions(m, i) : null} />
+        );
+      })}
     </ListMotion>
   );
 }

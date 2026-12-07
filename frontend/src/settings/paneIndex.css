@@ -1,0 +1,65 @@
+/* PaneIndex (settings/PaneIndex.jsx): a slim bar of section chips, sticky
+   at the top of the pane's scrollport (a sticky box stops at the scroller's
+   padding edge, so it reaches past the pane's top padding, and 1 px beyond,
+   so the component can tell it is stuck and draw its hairline; its own top
+   padding then covers that strip), over the pane's own surface. The chips
+   scroll sideways on a narrow pane, never wrapping, their edges fading
+   where more chips hide; the lit chip's pill slides to the next one lit
+   (useSlidingPill). It spans the pane's column; the head gap from its
+   chips to the first block, whose header follows it as it would the pane
+   head (settings.css). */
+.paneIndex {
+  flex-shrink: 0;
+  min-width: 0;
+  margin-bottom: calc(var(--layout-head-gap) - var(--space-2));
+  padding: calc(var(--space-2) + 1px) 0 var(--space-2);
+  box-shadow: inset 0 -1px 0 transparent;
+  transition: box-shadow var(--dur-base);
+}
+.paneIndex[data-stuck] { box-shadow: inset 0 -1px 0 var(--border-subtle); }
+.paneIndexStrip {
+  --fade-start: 0px;
+  --fade-end: 0px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 var(--fade-start), #000 calc(100% - var(--fade-end)), transparent);
+  mask-image: linear-gradient(to right, transparent, #000 var(--fade-start), #000 calc(100% - var(--fade-end)), transparent);
+}
+.paneIndexStrip::-webkit-scrollbar { display: none; }
+.paneIndexStrip[data-more~="start"] { --fade-start: var(--space-7); }
+.paneIndexStrip[data-more~="end"] { --fade-end: var(--space-7); }
+/* The first chip's box on S0, the column's edge the section titles start
+   on (its focus ring is drawn inside it); the chips 8 apart, as any two
+   targets. */
+.paneIndexChips { position: relative; display: inline-flex; gap: var(--space-4); padding-block: var(--space-1); padding-inline: 0 var(--space-1); white-space: nowrap; }
+.paneIndexChips > .slidePill { z-index: 0; background: var(--accent-bg); }
+.paneIndexChip {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex: none;
+  height: calc(var(--ctl-btn-sm) - var(--space-3));
+  padding: 0 var(--space-4);
+  border: none;
+  border-radius: var(--radius-full);
+  background: none;
+  color: var(--text-hint);
+  font-family: inherit;
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  line-height: 1;
+  cursor: pointer;
+  transition: color var(--dur-fast), background-color var(--dur-fast);
+}
+.paneIndexChip:hover { color: var(--text-primary); background: var(--bg-hover); }
+.paneIndexChip:focus-visible { outline-offset: -2px; }
+.paneIndexChip[aria-current="true"] { color: var(--accent-text); }
+.paneIndexChips[data-pill] > .paneIndexChip[aria-current="true"] { background: none; }
+.paneIndexChips:not([data-pill]) > .paneIndexChip[aria-current="true"] { background: var(--accent-bg); }
+.paneIndexCount { font-weight: 400; color: var(--text-hint); font-variant-numeric: tabular-nums; }
+.paneIndexChip:is(:hover, [aria-current="true"]) > .paneIndexCount:not([data-tone]) { color: var(--text-secondary); } /* on a fill, a step brighter */
+.paneIndexCount[data-tone="warn"] { color: var(--warn-text); }
+.paneIndexCount[data-tone="danger"] { color: var(--danger); }

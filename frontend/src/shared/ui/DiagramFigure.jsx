@@ -3,7 +3,6 @@ import { copyText } from "../lib/utils";
 import { shownBackground, shownSvg } from "../lib/copyImage.js";
 import { renderMermaid } from "../lib/mermaidRenderer.js";
 import { saveBlob } from "../lib/saveFile.js";
-import { sanitizeSvg } from "../lib/svgSanitize.js";
 import { CheckIcon, CodeIcon, CopyIcon, DownloadIcon, ZoomInIcon } from "./Icons";
 import { Lightbox, lightboxFit } from "./Lightbox";
 import { IconSwap } from "./MotionWidgets";
@@ -63,20 +62,46 @@ function useMermaid(enabled, source) {
   return { theme, result: current ? result : null };
 }
 
-// An SVG fence is checked at once (lib/svgSanitize.js) and shown as an
-// image, a document of its own, so nothing in it reaches the page:
-// {svg, src, width, height} or {error}. It has no theme: diagram.css paints
-// its page white.
+// The SVG sanitizer (lib/svgSanitize.js, with DOMPurify) comes in a chunk of
+// its own, fetched with the first SVG drawing and kept, as Mermaid is
+// (lib/mermaidRenderer.js); App fetches it ahead once the library is idle
+// (preloadSvgSanitizer). A failed fetch is not kept: the next drawing retries.
+let sanitizer = null;
+let loading = null;
+function loadSanitizer() {
+  loading ||= import("../lib/svgSanitize.js").then((module) => { sanitizer = module; }, (error) => {
+    loading = null;
+    throw error;
+  });
+  return loading;
+}
+export const preloadSvgSanitizer = () => { loadSanitizer().catch(() => {}); };
+
+// An SVG fence is checked (lib/svgSanitize.js) and shown as an image, a
+// document of its own, so nothing in it reaches the page: {svg, src, width,
+// height} or {error}, or null while the sanitizer loads (the figure's
+// "Rendering diagram…"). Once the sanitizer is in, a drawing is checked as
+// it renders. It has no theme: diagram.css paints its page white.
 function useSvg(enabled, source) {
+  const ready = !!sanitizer;
+  const [, setArrived] = useState(false);
+  const [failed, setFailed] = useState(null); // why the sanitizer could not be fetched
+  useEffect(() => {
+    if (!enabled || ready) return undefined;
+    let cancelled = false;
+    loadSanitizer().then(() => { if (!cancelled) setArrived(true); }, (error) => { if (!cancelled) setFailed(errorText(error)); });
+    return () => { cancelled = true; };
+  }, [enabled, ready]);
   return useMemo(() => {
     if (!enabled) return null;
+    if (!ready) return failed ? { error: failed } : null;
     try {
-      const { svg, width, height } = sanitizeSvg(source);
+      const { svg, width, height } = sanitizer.sanitizeSvg(source);
       return { svg, src: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`, width, height };
     } catch (error) {
       return { error: errorText(error) };
     }
-  }, [enabled, source]);
+  }, [enabled, source, ready, failed]);
 }
 
 // The drawing as one picture for the lightbox: an SVG document of its own

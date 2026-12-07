@@ -1,0 +1,293 @@
+<svg viewBox="0 0 320 200" xmlns="http://www.w3.org/2000/svg" focusable="false" data-len="11.1" data-beats="1.35 2.65 5.4 6.45 7.8" aria-label="A workspace cloned onto your laptop works offline; what you write reaches the server later">
+  <!-- An offline copy (docs/dev/mirror.md; desktop/ui/bar.html's .wsBtn,
+       renderMenu and its .rowAct chip, desktop/main.js keepOffline;
+       collaboration/MirrorPopover.jsx mirrorState and the topbar's
+       .mirrorPill). Two places: on the left the lab's Gamma server,
+       named as the app names a remote (the globe kind icon, then its name),
+       with the workspace's page; on the right the Gamma desktop app on your
+       laptop. Its bar's workspace button names
+       the server it is open on (the kind icon, the globe of a remote, the
+       server's name, the chevron), then Gamma's own top bar, then the page.
+       The button is pressed and the workspace menu opens (Workspaces · the
+       server, then a row per workspace: its letter badge and its name);
+       the hovered row shows its trailing chip, clone (the
+       download glyph), drawn hovered as the pointer is on it (accent rim on
+       the accent-light fill, bar.html .rowAct:hover). The chip is pressed: the menu closes and the window
+       moves to the clone on this computer's own server: the button's kind
+       icon turns to the local one (the database glyph) and its name to
+       Local (registry.js's default), the remote's page goes, and the sync
+       pill (an icon button at the right of Gamma's top bar) pops in,
+       Cloning (its arrows lit, no dot). The link draws across with its
+       sync badge (the sync-badge part) and the direction arrows beside it,
+       the page comes over and lands, then the badge and the pill read up to
+       date (the badge's arrows in the ok tone, the pill's ok dot at its
+       corner). The laptop goes offline: the link and its badge go, a cross
+       and Offline stand in the gap, and once a round has failed (mirrorState
+       reads unreachable from last_error) the pill turns to its error state, AlertCircleIcon in the danger tone with the red dot (Remote
+       unreachable: your edits stay here and are pushed once the remote is
+       reachable again). The hand clicks into a new line on the laptop's
+       page and writes a note there; it stays lit. Back online: the cross
+       goes, the link and its badge draw again, the pill's arrows light
+       (Syncing your edits), a packet runs to the server (the arrow toward it
+       lighting), where the same note lands lit at the same height, and the
+       badge and the pill are up to date again, with a swell. The hand stays
+       on the laptop until the server's note has lit, then steps aside into
+       the gap under the link; the still shows the same new note on both. Crops: the button's "· Thesis", the rows' sub (personal, the
+       role) and the check on the open row are left out for width; the menu's badges are drawn neutral
+       (accent-tinted in the bar) so the accent stays the sync.
+       Beats: 1.35 the workspace button, 2.65 clone, 5.4 offline, 6.45 the
+       note written offline, 7.8 back online. The accent is the sync: the
+       pill's and the badge's lit arrows, the link, its packets and the lit
+       notes. -->
+
+  <!-- the lab's server: named as a remote (globe, name), Gamma's top bar,
+       the page -->
+  <rect class="m-card" x="12" y="12" width="112" height="176" rx="6" />
+  <circle class="m-glyph" cx="22" cy="22" r="5" />
+  <path class="m-glyph" d="M17 22h10M22 17a7 7 0 0 1 0 10a7 7 0 0 1 0-10" />
+  <text class="m-label" x="32" y="26">Lab server</text>
+  <path class="m-rule" d="M12 32H124" />
+  <rect class="m-line-dim" x="20" y="39" width="32" height="4" rx="2" />
+  <path class="m-rule" d="M12 50H124" />
+  <rect class="m-well" x="16" y="54" width="104" height="130" rx="4" />
+  <rect class="m-card" x="24" y="58" width="88" height="110" rx="2" />
+  <rect class="m-line" x="32" y="66" width="40" height="6" rx="3" />
+  <rect class="m-line-dim" x="32" y="80" width="72" height="4" rx="2" />
+  <rect class="m-line-dim" x="32" y="88" width="64" height="4" rx="2" />
+  <rect class="m-line-dim" x="32" y="96" width="40" height="4" rx="2" />
+  <rect class="m-line-dim" x="32" y="108" width="72" height="4" rx="2" />
+  <rect class="m-line-dim" x="32" y="116" width="52" height="4" rx="2" />
+  <rect class="m-line-dim" x="32" y="128" width="68" height="4" rx="2" />
+  <rect class="m-line-dim" x="32" y="136" width="72" height="4" rx="2" />
+  <rect class="m-line-dim" x="32" y="144" width="32" height="4" rx="2" />
+  <!-- the note written offline, landing here lit once the laptop is back -->
+  <rect class="m-chip-on m-light" style="--m-at: 8.75" x="28" y="148" width="64" height="12" rx="3" />
+  <rect class="m-line-dim m-appear" style="--m-at: 8.75" x="32" y="152" width="56" height="4" rx="2" />
+
+  <!-- the desktop app on your laptop: its bar with the workspace button -->
+  <rect class="m-card" x="164" y="12" width="144" height="176" rx="6" />
+  <g class="m-leave" style="--m-at: 2.8">
+    <rect class="m-well m-light" style="--m-at: 1.4" x="170" y="15" width="98" height="14" rx="4" />
+  </g>
+  <g class="m-leave" style="--m-at: 2.85">
+    <circle class="m-glyph" cx="178" cy="22" r="5" />
+    <path class="m-glyph" d="M173 22h10M178 17a7 7 0 0 1 0 10a7 7 0 0 1 0-10" />
+  </g>
+  <g transform="translate(178 22)">
+    <g class="m-pop" style="--m-at: 2.85">
+      <ellipse class="m-glyph" cx="0" cy="-3.5" rx="4.5" ry="1.7" />
+      <path class="m-glyph" d="M-4.5-3.5v7c0 1 2 1.7 4.5 1.7s4.5-0.7 4.5-1.7v-7M-4.5 0c0 1 2 1.7 4.5 1.7s4.5-0.7 4.5-1.7" />
+    </g>
+  </g>
+  <text class="m-label m-leave" style="--m-at: 2.85" x="188" y="26">Lab server</text>
+  <text class="m-label m-light" style="--m-at: 2.85" x="188" y="26">Local</text>
+  <g class="m-move" style="--m-at: 2.85; --m-dx: 30; --m-dy: 0">
+    <path class="m-glyph" d="M222 20.5l3 3 3-3" />
+  </g>
+  <path class="m-rule" d="M164 32H308" />
+  <!-- Gamma's top bar, where the sync pill sits -->
+  <rect class="m-line-dim" x="172" y="39" width="40" height="4" rx="2" />
+  <path class="m-rule" d="M164 50H308" />
+  <rect class="m-well" x="168" y="54" width="136" height="130" rx="4" />
+
+  <!-- the remote's page, until the window moves to the clone -->
+  <g class="m-leave" style="--m-at: 2.85">
+    <rect class="m-card" x="176" y="58" width="120" height="110" rx="2" />
+    <rect class="m-line" x="184" y="66" width="56" height="6" rx="3" />
+    <rect class="m-line-dim" x="184" y="80" width="98" height="4" rx="2" />
+    <rect class="m-line-dim" x="184" y="88" width="88" height="4" rx="2" />
+    <rect class="m-line-dim" x="184" y="96" width="54" height="4" rx="2" />
+    <rect class="m-line-dim" x="184" y="108" width="98" height="4" rx="2" />
+    <rect class="m-line-dim" x="184" y="116" width="70" height="4" rx="2" />
+    <rect class="m-line-dim" x="184" y="128" width="92" height="4" rx="2" />
+    <rect class="m-line-dim" x="184" y="136" width="98" height="4" rx="2" />
+    <rect class="m-line-dim" x="184" y="144" width="44" height="4" rx="2" />
+  </g>
+  <!-- the clone's page, coming over as the packets land -->
+  <g class="m-grow-y" style="--m-at: 3.85">
+    <rect class="m-card" x="176" y="58" width="120" height="110" rx="2" />
+    <rect class="m-line" x="184" y="66" width="56" height="6" rx="3" />
+    <rect class="m-line-dim" x="184" y="80" width="98" height="4" rx="2" />
+    <rect class="m-line-dim" x="184" y="88" width="88" height="4" rx="2" />
+    <rect class="m-line-dim" x="184" y="96" width="54" height="4" rx="2" />
+    <rect class="m-line-dim" x="184" y="108" width="98" height="4" rx="2" />
+    <rect class="m-line-dim" x="184" y="116" width="70" height="4" rx="2" />
+    <rect class="m-line-dim" x="184" y="128" width="92" height="4" rx="2" />
+    <rect class="m-line-dim" x="184" y="136" width="98" height="4" rx="2" />
+    <rect class="m-line-dim" x="184" y="144" width="44" height="4" rx="2" />
+  </g>
+  <!-- the note written offline: lit, as the server's copy is once it lands -->
+  <rect class="m-chip-on m-light" style="--m-at: 6.45" x="180" y="148" width="88" height="12" rx="3" />
+  <rect class="m-line-dim m-type" style="--m-at: 6.5; --m-dur: 0.8" x="184" y="152" width="80" height="4" rx="2" />
+
+  <!-- the sync pill, 12 units and more: Cloning (arrows lit), Up to date
+       (arrows, ok dot), Remote unreachable once a round has failed (the
+       alert circle, red dot), Syncing your edits (arrows lit), Up to date
+       again -->
+  <g class="m-leave" style="--m-at: 4.5">
+    <g transform="translate(292 41)">
+      <g class="m-pop" style="--m-at: 3">
+        <g transform="scale(1.5) translate(-12.5 -12)">
+          <path class="m-glyph-on" d="M8.5 11a4 4 0 0 1 7-2.5M16.5 13a4 4 0 0 1-7 2.5M15.5 7v2.4h-2.4M9.5 17v-2.4h2.4" />
+        </g>
+      </g>
+    </g>
+  </g>
+  <g class="m-leave" style="--m-at: 5.85">
+    <g class="m-light" style="--m-at: 4.5">
+      <g transform="translate(292 41) scale(1.5) translate(-12.5 -12)">
+        <path class="m-glyph" d="M8.5 11a4 4 0 0 1 7-2.5M16.5 13a4 4 0 0 1-7 2.5M15.5 7v2.4h-2.4M9.5 17v-2.4h2.4" />
+      </g>
+      <g transform="translate(292 41)">
+        <circle class="m-card" cx="6" cy="5" r="4.4" />
+        <circle class="m-ok" cx="6" cy="5" r="1.2" />
+        <circle class="m-ok" cx="6" cy="5" r="2.6" />
+      </g>
+    </g>
+  </g>
+  <g class="m-leave" style="--m-at: 7.8">
+    <g transform="translate(292 41)">
+      <g class="m-pop" style="--m-at: 5.85">
+        <circle class="m-err" cx="0" cy="0" r="6" />
+        <path class="m-err" d="M0-3v3.2M0 3.2h.01" />
+        <circle class="m-card" cx="6" cy="5" r="4.4" />
+        <circle class="m-err" cx="6" cy="5" r="1.2" />
+        <circle class="m-err" cx="6" cy="5" r="2.6" />
+      </g>
+    </g>
+  </g>
+  <g class="m-leave" style="--m-at: 9">
+    <g class="m-light" style="--m-at: 7.8">
+      <g transform="translate(292 41) scale(1.5) translate(-12.5 -12)">
+        <path class="m-glyph-on" d="M8.5 11a4 4 0 0 1 7-2.5M16.5 13a4 4 0 0 1-7 2.5M15.5 7v2.4h-2.4M9.5 17v-2.4h2.4" />
+      </g>
+    </g>
+  </g>
+  <g transform="translate(292 41)">
+    <g class="m-pulse" style="--m-at: 9.5">
+      <g class="m-pop" style="--m-at: 9">
+        <g transform="scale(1.5) translate(-12.5 -12)">
+          <path class="m-glyph" d="M8.5 11a4 4 0 0 1 7-2.5M16.5 13a4 4 0 0 1-7 2.5M15.5 7v2.4h-2.4M9.5 17v-2.4h2.4" />
+        </g>
+        <circle class="m-card" cx="6" cy="5" r="4.4" />
+        <circle class="m-ok" cx="6" cy="5" r="1.2" />
+        <circle class="m-ok" cx="6" cy="5" r="2.6" />
+      </g>
+    </g>
+  </g>
+
+  <!-- the link between the two, its sync badge and which way each change
+       goes: the clone's page coming over, all gone while offline, then the
+       note going back -->
+  <g class="m-leave" style="--m-at: 5.4">
+    <path class="m-link m-draw m-quick" pathLength="1" style="--m-at: 3.05" d="M126 100H162" />
+    <path class="m-glyph m-light" style="--m-at: 3.2" d="M140 88h8M145 85l3 3-3 3M148 112h-8M143 109l-3 3 3 3" />
+    <path class="m-glyph-on m-blink" style="--m-at: 3.4" d="M140 88h8M145 85l3 3-3 3" />
+    <g transform="translate(144 100)">
+      <g class="m-pop" style="--m-at: 3.2">
+        <circle class="m-card" cx="0" cy="0" r="8" />
+        <g transform="scale(0.8)">
+          <g class="m-leave" style="--m-at: 4.5">
+            <path class="m-glyph-on" d="M-5.5 -1a5.5 5.5 0 0 1 9.8 -3M5.5 1a5.5 5.5 0 0 1 -9.8 3M4.5 -7v3.2h-3.2M-4.5 7v-3.2h3.2" />
+          </g>
+        </g>
+      </g>
+    </g>
+    <g transform="translate(144 100)">
+      <g class="m-pulse" style="--m-at: 4.5">
+        <g transform="scale(0.8)">
+          <path class="m-ok m-light" style="--m-at: 4.5" d="M-5.5 -1a5.5 5.5 0 0 1 9.8 -3M5.5 1a5.5 5.5 0 0 1 -9.8 3M4.5 -7v3.2h-3.2M-4.5 7v-3.2h3.2" />
+        </g>
+      </g>
+    </g>
+  </g>
+  <g class="m-blink" style="--m-at: 3.4">
+    <g class="m-move" style="--m-at: 3.45; --m-dx: -28; --m-dy: 0">
+      <circle class="m-chip-on" cx="156" cy="100" r="4.5" />
+    </g>
+  </g>
+  <g class="m-blink" style="--m-at: 3.75">
+    <g class="m-move" style="--m-at: 3.8; --m-dx: -28; --m-dy: 0">
+      <circle class="m-chip-on" cx="156" cy="100" r="4.5" />
+    </g>
+  </g>
+  <g>
+    <path class="m-link m-draw m-quick" pathLength="1" style="--m-at: 7.85" d="M162 100H126" />
+    <path class="m-glyph m-light" style="--m-at: 8" d="M140 88h8M145 85l3 3-3 3M148 112h-8M143 109l-3 3 3 3" />
+    <path class="m-glyph-on m-blink" style="--m-at: 8.3" d="M148 112h-8M143 109l-3 3 3 3" />
+    <g transform="translate(144 100)">
+      <g class="m-pop" style="--m-at: 8">
+        <circle class="m-card" cx="0" cy="0" r="8" />
+        <g transform="scale(0.8)">
+          <g class="m-leave" style="--m-at: 9">
+            <path class="m-glyph-on" d="M-5.5 -1a5.5 5.5 0 0 1 9.8 -3M5.5 1a5.5 5.5 0 0 1 -9.8 3M4.5 -7v3.2h-3.2M-4.5 7v-3.2h3.2" />
+          </g>
+        </g>
+      </g>
+    </g>
+    <g transform="translate(144 100)">
+      <g class="m-pulse" style="--m-at: 9">
+        <g transform="scale(0.8)">
+          <path class="m-ok m-light" style="--m-at: 9" d="M-5.5 -1a5.5 5.5 0 0 1 9.8 -3M5.5 1a5.5 5.5 0 0 1 -9.8 3M4.5 -7v3.2h-3.2M-4.5 7v-3.2h3.2" />
+        </g>
+      </g>
+    </g>
+  </g>
+  <g class="m-blink" style="--m-at: 8.3">
+    <g class="m-move" style="--m-at: 8.35; --m-dx: 28; --m-dy: 0">
+      <circle class="m-chip-on" cx="132" cy="100" r="4.5" />
+    </g>
+  </g>
+  <!-- offline: a cross and the word in the gap -->
+  <g class="m-leave" style="--m-at: 7.8">
+    <g transform="translate(144 100)">
+      <g class="m-pop" style="--m-at: 5.45">
+        <path class="m-err" d="M-4-4l8 8M4-4l-8 8" />
+      </g>
+    </g>
+    <text class="m-label-dim m-appear" style="--m-at: 5.5" x="125" y="132">Offline</text>
+  </g>
+
+  <!-- the workspace menu under the bar's button: Workspaces · the server,
+       then Thesis (hovered: its sub and its clone chip) and another
+       workspace -->
+  <g class="m-leave" style="--m-at: 2.8">
+    <g transform="translate(166 33)">
+      <g class="m-pop" style="--m-at: 1.45">
+        <rect class="m-shadow" x="0" y="3" width="140" height="58" rx="6" />
+        <rect class="m-card" x="0" y="0" width="140" height="58" rx="6" />
+        <rect class="m-line-dim" x="10" y="6" width="72" height="4" rx="2" />
+        <rect class="m-well m-light" style="--m-at: 2.4" x="4" y="16" width="132" height="18" rx="4" />
+        <rect class="m-chip" x="8" y="19" width="12" height="12" rx="3" />
+        <path class="m-glyph" d="M11.5 22h5M14 22v6" />
+        <text class="m-label" x="26" y="29">Thesis</text>
+        <g class="m-light" style="--m-at: 2.4">
+          <rect class="m-chip-on" x="78" y="18" width="58" height="14" rx="7" />
+          <path class="m-glyph-on" d="M85 23.5v5M83 26.5l2 2 2-2M81.5 27a2.6 2.6 0 0 1 1.2-5a3.6 3.6 0 0 1 6.6 1a2.3 2.3 0 0 1 0 4" />
+          <text class="m-label-on" x="93" y="29">clone</text>
+        </g>
+        <rect class="m-chip" x="8" y="39" width="12" height="12" rx="3" />
+        <path class="m-glyph" d="M12.5 42v6h4" />
+        <rect class="m-line-dim" x="26" y="43" width="36" height="4" rx="2" />
+      </g>
+    </g>
+  </g>
+
+  <!-- the hand: the workspace button, clone, then, offline, into a new
+       line on the laptop's page, where it writes the note; it stays there
+       until the server's copy has lit, then steps aside into the gap -->
+  <circle class="m-ripple m-press" style="--m-at: 1.35" cx="256" cy="24" r="7" />
+  <circle class="m-ripple m-press" style="--m-at: 2.65" cx="298" cy="58" r="7" />
+  <circle class="m-ripple m-press" style="--m-at: 6.45" cx="188" cy="157" r="7" />
+  <g class="m-move" style="--m-at: 9.25; --m-dx: 50; --m-dy: 7">
+    <g class="m-move" style="--m-at: 5.5; --m-dx: 110; --m-dy: -99">
+      <g class="m-move" style="--m-at: 1.95; --m-dx: -42; --m-dy: -34">
+        <g class="m-move" style="--m-at: 0.3; --m-dx: -26; --m-dy: 188">
+          <g transform="translate(136.4 148.4) scale(0.8)">
+            <path class="m-pointer" d="M2 2 L2 20 L7 15.5 L10.5 23 L14 21.5 L10.5 14 L17 14 Z" />
+          </g>
+        </g>
+      </g>
+    </g>
+  </g>
+</svg>

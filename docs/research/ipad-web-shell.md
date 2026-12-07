@@ -103,7 +103,7 @@ installed web app") carries over, with these differences:
   *recommended*: the desktop-class user agent on full-size iPads and the
   mobile one on an iPad mini ([WKWebpagePreferences](https://opensource.apple.com/source/WebKit2/WebKit2-7610.4.3.1.4/UIProcess/API/Cocoa/WKWebpagePreferences.h.auto.html)).
   The shell sets `.desktop` so every iPad looks like Safari; the layout
-  follows the screen anyway (`PHONE_MQ` in `app/App.jsx`).
+  follows the screen anyway (`PHONE_MQ` in `app/useIsPhone.js`).
 - **Not "standalone".** `display-mode: standalone` and
   `navigator.standalone` are false in a web view, so the web app would
   offer "Add to Home Screen" (`HOME_SCREEN_INSTALLABLE`) and skip its

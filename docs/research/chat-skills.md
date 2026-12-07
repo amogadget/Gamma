@@ -3,8 +3,9 @@
 How Claude Code, Codex and the Agent Skills standard describe a skill,
 where they keep it, how the user and the model invoke one and what enters
 the conversation when they do; and why Gamma's skills took the shape they
-have. Sources read on 2026-11-19 (listed under each section). The
-mechanics as built are [dev/skills.md](../dev/skills.md).
+have. Sources read on 2026-11-19 (listed under each section); Codex's
+source re-read on 2026-11-30 at 0.169.0 ("Codex 0.169.0, from its
+source"). The mechanics as built are [dev/skills.md](../dev/skills.md).
 
 ## Claude Code and Agent Skills (Anthropic)
 
@@ -134,6 +135,43 @@ sources are named where they are used.
   asks for explicit-only skills
   (<https://github.com/openai/codex/issues/16172>).
 
+## Codex 0.169.0, from its source
+
+Read on 2026-11-30 from openai/codex at the tag `rust-v0.169.0` (the CLI
+installed here), paths under `codex-rs/`. It corrects the section above
+where the docs were vague.
+
+- **Where a mention goes.** `$` opens the skill popup at the start of any
+  whitespace-delimited word anywhere in the message
+  (`tui/src/bottom_pane/chat_composer/completion_target.rs`: the token
+  under the caret must start with the sigil; `请用 $ru` works, `foo$ru`
+  does not). `@` opens the unified mentions popup (MentionsV2, on by
+  default), which lists skills too. The `/` popup holds only built-in
+  commands; `/skills` → *List skills* just types `$`
+  (`tui/src/chatwidget/skills.rs`).
+- **What a pick inserts.** `$name` as one atomic element, then a space
+  unless punctuation follows; the mention stays in the submitted text, its
+  range sent as a text element. The transcript draws it in the accent
+  colour (`tui/src/history_cell/messages.rs`).
+- **What runs.** The TUI sends the text unchanged plus one
+  `UserInput::Skill {name, path}` per pick, and per skill its re-parse of
+  the text finds. Core scans the text again for `$name`
+  (`skills/src/mentions.rs`: name characters `[A-Za-z0-9_:-]`, ending at the
+  first other character, so `$rustdoc,` is `rustdoc`; no word boundary in
+  core; exact, case-sensitive names; environment variables such as `$PATH`
+  and `$HOME` skipped) and the linked form `[$name](path)`. An unknown name
+  is ignored. Every skill mentioned runs, each once, in catalog order, with
+  no limit on the count ("Multiple mentions mean use them all").
+- **What enters the conversation.** Each skill is a separate user-role
+  message recorded after the user's own (`core/src/session/turn.rs`):
+  `<skill>\n<name>…</name>\n<path>…/SKILL.md</path>\n` + the raw file,
+  front matter included, + `\n</skill>` (`ext/skills/src/fragments.rs`).
+  The user's text is not changed. The item is contextual, not shown as a
+  bubble; it stays in the history for later turns and is dropped at
+  compaction; the prompt says "Do not carry skills across turns unless
+  re-mentioned."
+- **Arguments.** None: the whole message is the request.
+
 ## The open standard (agentskills.io)
 
 Source: <https://agentskills.io/specification>.
@@ -173,14 +211,29 @@ Codex turn Gamma runs has its plugins, and with them their skills, off
   reading (`blocks`) that adds the block scalars and comments hand-written
   SKILL.md files have; a parser of its own was built first and dropped in
   review, as a second reader of the same YAML subset.
-- **"/" at the message's start, as both tools do,** with Claude Code's
-  `$ARGUMENTS`, because a chat request usually has a subject ("for a
-  journal club", "equation 3"). The message follows the instructions
-  whole, so where the body has no placeholder the arguments read after
-  it, Claude Code's rule, and where it has one they are in both places;
-  taking them out of the message was built and dropped in review, as a
-  rule over the text that a replay had to repeat exactly. Codex's plain-words
-  arguments are what `load_skill` gets: the conversation is its input.
+- **"/" at the start of any word, several in a message, the text kept
+  whole: Codex's rules with Claude Code's key.** The first version took
+  "/" at the message's start only, after Claude Code, and cut the name off
+  the text. Read against Codex 0.169.0 (above), it now takes a mention
+  anywhere a word starts, runs every skill mentioned (each once, at most
+  six, Claude Code's chain), and keeps the mentions in the text, since
+  cutting one out of the middle ("Can you /explain eq. 3") would leave the
+  model "Can you eq. 3". "/" stays the key: Gamma's composer, placeholder
+  and Settings already said "/", and one key is easier than two. Claude
+  Code's `$ARGUMENTS` stays, since a chat request usually has a subject
+  ("for a journal club", "equation 3"): a skill's arguments are the text
+  after its mention, the other mentions taken out. The message follows
+  the instructions whole, so where the body has no placeholder the
+  arguments read after it, Claude Code's rule, and where it has one they
+  are in both places. Codex's plain-words arguments are what `load_skill`
+  gets: the conversation is its input.
+- **The injection stays Gamma's.** Codex appends each skill as a user
+  message after the user's, with its path and the raw file. Gamma keeps one
+  turn, a lead line and a `<skill name>` block per skill ahead of the text,
+  no path (its skills live in prefs, maybe on another server) and the
+  front matter left out, rendered again on every request (below). The
+  essentials are the same: on an explicit run the whole body goes in as
+  user-role text, and the model never has to fetch it.
 - **The menu after Claude Code's.** Keys taken only while a row can be
   picked, so an unmatched "/usr" and Enter sends the text as typed; "No
   skill matches"; the ranking the notes editor already had, extended to
@@ -255,4 +308,6 @@ as a catalog source, which means revisiting what a turn Gamma runs may
 load; a computer's agent loading a skill itself; skills shared by an admin
 or a workspace; skills as MCP prompts; supporting files, `` !`cmd` ``,
 positional arguments and `context: fork`; client commands (`/new`) in the
-same menu; chaining; syncing skills through Gamma Cloud.
+same menu; syncing skills through Gamma Cloud; Codex's `$` as a second
+key; passing a skill to a Codex turn as its own `UserInput::Skill`, which
+needs a `SKILL.md` on that computer's disk.

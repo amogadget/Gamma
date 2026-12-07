@@ -13,9 +13,10 @@ import { AuthShell, LoginError, LoginNotice } from "./LoginPage";
 
 // The page a server shows while it cannot open its data directory (backend
 // gamma/standby.py; docs/dev/migrations.md "When the server cannot open the
-// library"): its config answers a 503 carrying this error and the guidance,
-// which App's PageHostGate hands here instead of mounting the app.
-export const STANDBY_ERROR = "data_directory_not_upgradable";
+// library"): its config answers a 503 carrying app/boot.js STANDBY_ERROR
+// and the guidance, which App's PageHostGate hands here instead of
+// mounting the app. A chunk of its own (App's lazySurface), behind the
+// splash.
 
 // Guidance text with its `code` spans marked up (the server's wording).
 function Text({ children }) {
@@ -140,7 +141,7 @@ function SaveCopy({ primary }) {
         {personal.length ? personal.map(row) : <p className="standbyText">{t("There is no workspace to save yet.")}</p>}
       </Section>
       {shared.length ? <Section title={t("Shared")}>{shared.map(row)}</Section> : null}
-      <p className="standbyHint">{t("To open one there: Settings → Workspaces → Data → Restore from a backup.")}</p>
+      <p className="standbyHint">{t("To open one there: Settings → Workspaces, a workspace's ⋯ menu → Restore from a backup.")}</p>
     </>;
   }
   return <>

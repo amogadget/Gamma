@@ -7,6 +7,7 @@ import { InkLayer, Strokes, useHasWet } from "../ink/InkLayer";
 import { penToolOn } from "../ink/pencilActions.js";
 import { usePageTools } from "./PageTools";
 import { PictureLayer, StillPictures } from "./PictureLayer";
+import { ReviewLayer } from "./ReviewLayer";
 import { TextBoxLayer } from "./TextBoxLayer";
 
 const EMPTY = [];
@@ -134,6 +135,11 @@ export function MarkupLayers({ surface, wrapRef, width, height, marks, active = 
           chrome={chrome} onZoomStroke={onZoomStroke} zoom={chrome && ink.zoom?.page === surface ? ink.zoom : null}
           onZoom={chrome && ink.zoom && !readOnly ? actions.onZoom : undefined} view={!!preview} />
       )}
+      {/* over them all, the page's suggestions here, framed from the blocks the surface
+          holds now where they are, and the change the chat shows; the viewer's own without
+          their buttons while a stylus writes here with nothing armed */}
+      {chrome ? <ReviewLayer surface={surface} width={width} height={height} marks={marks}
+        penWrites={!!penToolOn(!!onPenDrag, ink)} /> : null}
     </>
   );
 }

@@ -15,7 +15,7 @@
 // in Zotero mean. Pure, so node tests it (tests/syncLinks.test.mjs);
 // MirrorPopover.jsx puts the icons on.
 import { fmtBytes } from "../shared/lib/format.js";
-import { T, t, tn } from "../shared/i18n/i18n.js";
+import { T, fmtDate, t, tn } from "../shared/i18n/i18n.js";
 
 export const LINK_BASES = { mirror: "/mirrors", zotero: "/zotero/links" };
 
@@ -301,7 +301,7 @@ export function zoteroCadence(pollS, { onChange = true } = {}) {
 // A link's failed round, read from `status.error_kind` (never from the
 // sentence): {tone, icon, text, title, action?} for mirrorState's error
 // branch, null when the last round had no error. `action` "reconnect" asks
-// for the button that opens Settings › Account & sync › Zotero; `when` is
+// for the button that opens Settings › Workspaces › Zotero; `when` is
 // the time of the attempt, for an error without a kind of its own.
 export function zoteroError(info, when = "") {
   const s = info?.status || {};
@@ -313,10 +313,10 @@ export function zoteroError(info, when = "") {
         title: `${error}${t(" — your edits stay here and go to Zotero once it answers again.")}` };
     case "auth":
       return { tone: "error", icon: "key", action: "reconnect", text: t("Reconnect Zotero"),
-        title: `${error}${t(" — connect your Zotero account again in Settings › Account & sync; the link resumes by itself.")}` };
+        title: `${error}${t(" — connect your Zotero account again in Settings › Workspaces › Zotero; the link resumes by itself.")}` };
     case "not_connected":
       return { tone: "error", icon: "key", action: "reconnect", text: t("Reconnect Zotero"),
-        title: t("No Zotero account is connected: connect it in Settings › Account & sync, and the link resumes by itself.") };
+        title: t("No Zotero account is connected: connect it in Settings › Workspaces › Zotero, and the link resumes by itself.") };
     case "library_gone":
       return { tone: "error", icon: "alert", text: t("This key no longer reaches {library}", { library: zoteroLibraryLabel(info) }),
         title: `${error}${t(" — connect again with a key that reaches the library, or remove the link.")}` };
@@ -467,7 +467,7 @@ function waitingParts(w) {
   if (w.quota) {
     parts.push({ warn: true, text: tn("Zotero storage is full · {n} PDF waits", "Zotero storage is full · {n} PDFs wait", w.quota, { n: count(w.quota) }),
       sentence: w.quotaUntil
-        ? t("Zotero's storage is full, so the PDFs it lacks are not sent. Gamma tries again after {time}, on Sync now, or when the link's settings change; more room is at zotero.org/storage.", { time: new Date(w.quotaUntil).toLocaleString() })
+        ? t("Zotero's storage is full, so the PDFs it lacks are not sent. Gamma tries again after {time}, on Sync now, or when the link's settings change; more room is at zotero.org/storage.", { time: fmtDate(w.quotaUntil, { dateStyle: "medium", timeStyle: "short" }) })
         : t("Zotero's storage is full, so the PDFs it lacks are not sent; Gamma tries again at the next round. More room is at zotero.org/storage.") });
   }
   if (w.storage) {

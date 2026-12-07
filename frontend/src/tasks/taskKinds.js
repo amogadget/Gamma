@@ -3,41 +3,17 @@
 // opens. The server's kinds are gamma/jobs.py's, each started by its own
 // POST /api/jobs/<route> — `retry` names the route and body that start the
 // same work again; `stop` the route that stops it when that is not the
-// job's cancel. The local kinds are this tab's own work. Pure but for the
-// window's hidden time a recognition read here leaves out of its pace
-// (`noteHidden`): tests/tasks.test.mjs.
+// job's cancel. The local kinds are this tab's own work. Pure but for what
+// it reads of this window's own recognitions (pdf/ocrRuns.js):
+// tests/tasks.test.mjs.
 import { fmtDate, t, tn } from "../shared/i18n/i18n.js";
 import { fmtBytes } from "../shared/lib/format.js";
 import { exportFormatOf } from "../transfers/transferFormats.js";
-import { STORE, storeText } from "../settings/backupStores.js";
+import { isStore, the } from "../settings/storeNames.js";
 import * as ocrRuns from "../pdf/ocrRuns.js";
 import { elapsed, fmtElapsed, isActive, remainingMs } from "./taskModel.js";
 
 const named = (value) => value || t("Untitled");
-
-// The spans this window was hidden, [from, to] (ms; `to` null while it
-// is), the last HIDDEN_KEPT of them: a recognition read in this window (kind
-// `ocr-tab`) stops while a phone or a tablet locks or shows another app, so
-// its pace leaves that time out. In a browser the document's visibility
-// tells them from the module's first load; `noteHidden` is what it calls.
-const HIDDEN_KEPT = 64;
-const hiddenSpans = [];
-export function noteHidden(hidden, at = Date.now()) {
-  const last = hiddenSpans.at(-1);
-  if (hidden && (!last || last[1] !== null)) hiddenSpans.push([at, null]);
-  else if (!hidden && last && last[1] === null) last[1] = at;
-  if (hiddenSpans.length > HIDDEN_KEPT) hiddenSpans.shift();
-}
-if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
-  if (document.visibilityState === "hidden") noteHidden(true);
-  document.addEventListener("visibilitychange", () => noteHidden(document.visibilityState === "hidden"));
-}
-// How long this window was hidden between `since` and `now` (ms).
-export function hiddenSince(since, now = Date.now()) {
-  let ms = 0;
-  for (const [from, to] of hiddenSpans) ms += Math.max(0, Math.min(to ?? now, now) - Math.max(from, since));
-  return ms;
-}
 
 // A recognition's time left while it recognizes, at the pace of this run's
 // pages (`since`, ms, when the phase began, at `from` pages done: a run goes
@@ -89,16 +65,17 @@ export const TASK_KINDS = {
       if (params.source === "snapshot") {
         return params.mode === "merge" ? t("Merge a snapshot into “{name}”", args) : t("Restore “{name}” from a snapshot", args);
       }
-      if (STORE[params.source]) { // a copy in a backup destination
-        const how = params.into === "new" ? "restoreNew" : params.mode === "merge" ? "restoreMerge" : "restoreReplace";
-        return storeText[how](params.source, args.name);
+      if (isStore(params.source)) { // a copy in a backup destination
+        const words = { name: args.name, store: the(params.source) };
+        if (params.into === "new") return t("Restore “{name}” from {store} as a new workspace", words);
+        return params.mode === "merge" ? t("Merge a copy from {store} into “{name}”", words) : t("Restore “{name}” from {store}", words);
       }
       return params.mode === "merge" ? t("Merge {file} into “{name}”", args) : t("Restore “{name}” from {file}", args);
     },
     // An uploaded zip is gone once its job ended; a stored snapshot, and a copy in a backup destination, are still there.
     retry: ({ params }) => (params.source === "snapshot"
       ? ["restore-snapshot", { ws: params.ws, name: params.snapshot, mode: params.mode }]
-      : STORE[params.source]
+      : isStore(params.source)
         ? ["bucket-restore", { ws: params.ws, name: params.snapshot, store: params.source, mode: params.mode, into: params.into || "" }]
         : null),
   },
@@ -115,7 +92,7 @@ export const TASK_KINDS = {
       ? ["workspace-copy", { ws: params.ws, ...(params.new ? { name: params.to_name } : { to: params.to }) }] : null),
   },
   // Several copies in backup destinations, each restored as a new
-  // workspace (Settings → Backups › Cloud copies' Restore all…, admins).
+  // workspace (Settings → Backups › Saved snapshots' Restore all…, admins).
   "copies-restore": {
     icon: "import", open: "settings:backups",
     title: ({ params }) => tn("Restore {n} workspace from the cloud", "Restore {n} workspaces from the cloud", params.count || 0),
@@ -125,7 +102,7 @@ export const TASK_KINDS = {
   // (Settings → Backups, admins).
   "bucket-download": {
     icon: "download", open: "settings:backups",
-    title: ({ params }) => storeText.download(params.store || "bucket", named(params.name)),
+    title: ({ params }) => t("Download of “{name}” from {store}", { name: named(params.name), store: the(params.store || "bucket") }),
     retry: ({ params }) => ["bucket-download", { ws: params.ws, name: params.snapshot, store: params.store || "bucket" }],
   },
   import: {
@@ -158,15 +135,15 @@ export const TASK_KINDS = {
     retry: ({ params }) => ["relocate-highlights", { page_id: params.page_id }],
   },
   // A stored PDF's scanned pages read from their pictures (the Document
-  // menu's "Recognize text in this PDF", gamma/pdf_ocr.py), one run at a
+  // menu's "Run OCR on this PDF", gamma/ocr_run.py), one run at a
   // time on the server: one waiting its turn reads so. While it recognizes,
   // the line says how long it still takes (`ocrLeft`). The server's own run
   // of a scan uploaded with no text (`params.auto`, gamma/ocr_auto.py) is the
   // workspace's, and says so; started again, it is a run someone asked for.
   ocr: {
     icon: "scanText",
-    title: ({ params }) => (params.auto ? t("Recognizing the text of “{title}” automatically", { title: named(params.title) })
-      : t("Recognizing the text of “{title}”", { title: named(params.title) })),
+    title: ({ params }) => (params.auto ? t("Running OCR on “{title}” automatically", { title: named(params.title) })
+      : t("Running OCR on “{title}”", { title: named(params.title) })),
     retry: ({ params }) => ["ocr", { page_id: params.page_id }],
     left: ({ progress }, now) => ocrLeft(progress, now),
   },
@@ -182,18 +159,18 @@ export const TASK_KINDS = {
   // this tab's own of this kind (pdf/ocrRuns.js), until its job's.
   "ocr-tab": {
     icon: "scanText",
-    title: ({ params }) => t("Reading the text of “{title}” in a window", { title: named(params.title) }),
+    title: ({ params }) => t("Running OCR on “{title}” in a window", { title: named(params.title) }),
     retry: ({ params }) => ["ocr", { page_id: params.page_id, window: params.window }],
     left: ({ progress, params }, now, here = ocrRuns.running(params?.doc_id)) => (
-      ocrLeft(progress, now, here && Number.isFinite(progress?.since) ? hiddenSince(progress.since, now) : 0)),
+      ocrLeft(progress, now, here && Number.isFinite(progress?.since) ? ocrRuns.hiddenSince(progress.since, now) : 0)),
     halt: ({ id }) => ocrRuns.jobStopped(id),
   },
   // The recognized text of a stored PDF forgotten (the Document menu's
-  // "Forget the recognized text…", gamma/pdf_ocr.py forget_recognized): no
+  // "Forget the OCR text…", gamma/ocr_run.py forget_recognized): no
   // stop (it updates from its start), no retry (its confirm starts it).
   "ocr-drop": {
     icon: "scanText",
-    title: ({ params }) => t("Forgetting the recognized text of “{title}”", { title: named(params.title) }),
+    title: ({ params }) => t("Forgetting the OCR text of “{title}”", { title: named(params.title) }),
   },
   // Settings → Maintenance's batch lookup and the one after an upload of
   // several PDFs. A start while it runs adds papers to it, so the count is
@@ -330,7 +307,7 @@ const PHASES = {
   connector: t("Gamma Connector is on it"),
   transcribing: t("Transcribing"),
   reading: t("Reading the PDF"),
-  recognizing: t("Recognizing text"),
+  recognizing: t("Running OCR"),
   updating: t("Updating search and highlights — can no longer be stopped"),
   matching: t("Finding each highlight's text"),
   keeping: t("Keeping a final copy"),
@@ -491,7 +468,7 @@ export function relocationSummary(r) {
 
 // What the tab that started a recognition (kind `ocr`, or `ocr-tab` read in
 // a window) says when it ends, from the job and, once done, its result
-// (gamma/pdf_ocr.py run, window_run): the pages
+// (gamma/ocr_run.py run, window_run): the pages
 // whose text it recognized and the highlights there that took the new text
 // as their quote; or that the PDF's own text already reads well (its first
 // scanned pages' words match a fresh recognition, `shared` of them), so it
@@ -504,26 +481,26 @@ export function ocrSummary(job, result) {
   if (job.state === "cancelled") {
     const { phase, done, total } = job.progress || {};
     return phase === "recognizing" && total > 0
-      ? t("Text recognition of “{title}” stopped after {done} of {total} pages; recognizing again goes on from there.", { title, done: done || 0, total })
-      : t("Text recognition of “{title}” was stopped.", { title });
+      ? t("OCR of “{title}” stopped after {done} of {total} pages; running it again goes on from there.", { title, done: done || 0, total })
+      : t("OCR of “{title}” was stopped.", { title });
   }
   const r = result || {};
   const after = [
     r.highlights_respelled ? tn("{n} highlight took the new text.", "{n} highlights took the new text.", r.highlights_respelled) : "",
-    r.failed ? tn("{n} page could not be read; recognizing again tries it once more.", "{n} pages could not be read; recognizing again tries them once more.", r.failed) : "",
+    r.failed ? tn("{n} page could not be read; running OCR again tries it once more.", "{n} pages could not be read; running OCR again tries them once more.", r.failed) : "",
   ];
   if (r.good_layer) {
     const share = Number(r.shared) || 0;
     return [
-      t("“{title}”'s own text already reads well ({p}% of its words match a fresh recognition), so it was kept.",
+      t("“{title}”'s own text already reads well ({p}% of its words match a fresh OCR), so it was kept.",
         { title, p: Math.round(share <= 1 ? share * 100 : share) }),
-      r.recognized ? tn("Text recognized on its {n} picture page.", "Text recognized on its {n} picture pages.", r.recognized) : "",
+      r.recognized ? tn("OCR read its {n} picture page.", "OCR read its {n} picture pages.", r.recognized) : "",
       ...after,
     ].filter(Boolean).join(" ");
   }
   if (!r.scanned) return t("“{title}” has no scanned pages, so its text was left as it is.", { title });
   return [
-    tn("Text recognized on {n} page of “{title}”.", "Text recognized on {n} pages of “{title}”.", r.recognized || 0, { title }),
+    tn("OCR read {n} page of “{title}”.", "OCR read {n} pages of “{title}”.", r.recognized || 0, { title }),
     ...after,
   ].filter(Boolean).join(" ");
 }
@@ -558,12 +535,12 @@ export function ocrEnding(job, { started = false, here = false, pageId = "", run
 // whose text it recognized; "" when it recognized none.
 export function ocrAutoSummary(job, result) {
   const n = Number(result?.recognized) || 0;
-  return n ? tn("Text recognized automatically on {n} page of “{title}”.", "Text recognized automatically on {n} pages of “{title}”.", n,
+  return n ? tn("Automatic OCR read {n} page of “{title}”.", "Automatic OCR read {n} pages of “{title}”.", n,
     { title: named(job.params?.title) }) : "";
 }
 
 // What the tab that started a forget of a PDF's recognized text (kind
-// `ocr-drop`) says when it is done, from its result (gamma/pdf_ocr.py
+// `ocr-drop`) says when it is done, from its result (gamma/ocr_run.py
 // forget_recognized): the pages that read the PDF's own text again, and
 // their highlights: those that took that text as their quote, those that
 // kept theirs because it does not read like the text under them (a quote
@@ -579,8 +556,8 @@ export function ocrDropSummary(job, result) {
       "{n} highlights took the PDF's own text as their quote.", r.highlights_respelled) : "",
     r.highlights_kept ? tn("{n} highlight kept its quote, which does not read like the PDF's own text under it.",
       "{n} highlights kept their quotes, which do not read like the PDF's own text under them.", r.highlights_kept) : "",
-    r.highlights_unread ? tn("{n} highlight on a page with no text of its own keeps the recognized words as its quote.",
-      "{n} highlights on pages with no text of their own keep the recognized words as their quotes.", r.highlights_unread) : "",
+    r.highlights_unread ? tn("{n} highlight on a page with no text of its own keeps the OCR text as its quote.",
+      "{n} highlights on pages with no text of their own keep the OCR text as their quotes.", r.highlights_unread) : "",
   ].filter(Boolean).join(" ");
 }
 

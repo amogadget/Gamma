@@ -245,9 +245,15 @@ returns `{ svg, width, height }` or throws a sentence the figure translates:
 
 "Download SVG" saves the same sanitized string the image shows.
 
-DOMPurify is a direct dependency, one copy shared with Mermaid. It is
-imported statically, so a drawing appears without waiting for a chunk, and
-it is part of the main chunk (about 29 KB minified, 11 KB gzipped). Its
+DOMPurify is a direct dependency, one copy shared with Mermaid and the
+citation engine. The sanitizer and DOMPurify come in a chunk of their own
+(about 31 KB minified, 11 KB Brotli), fetched through the one literal
+`import("../lib/svgSanitize.js")` in `shared/ui/DiagramFigure.jsx` with the
+first SVG drawing, the way Mermaid is, and kept; App fetches it ahead once
+the library is idle (`preloadSvgSanitizer`). Until it is in, the figure
+shows its "Rendering diagram…" status; a fetch that fails shows as the
+figure's error and the next drawing retries. Once it is in, a drawing is
+checked as it renders, with no wait. Its
 unit tests (`tests/svgSanitize.test.mjs`) run under plain node, with
 `jsdom`, a dev dependency, supplying the browser DOM DOMPurify needs.
 

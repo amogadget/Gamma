@@ -69,17 +69,17 @@ MAX_RUNNING = 4                  # account jobs running at once on the server
 MAX_RUNNING_PER_ACCOUNT = 2      # one account's; the others wait queued
 MAX_ACTIVE_PER_ACCOUNT = 20      # queued + running: past it, starting another is refused
 # The kinds that run in a lane of their own, each to the limit its function
-# reads when asked: a text recognition (gamma/pdf_ocr.py) keeps a core busy
+# reads when asked: a text recognition (gamma/ocr_run.py) keeps a core busy
 # for seconds a page, hours for a book, so the server runs as many at once
-# as the ``ocr_workers`` option says (Settings → Server → Text
-# recognition, gamma/server_options.py), whoever starts them. A lane's jobs count toward
+# as the ``ocr_workers`` option says (Settings → Maintenance › OCR,
+# gamma/server_options.py), whoever starts them. A lane's jobs count toward
 # neither MAX_RUNNING nor an account's running jobs (a long one would hold
 # up its owner's exports, or every account's), but toward its
 # MAX_ACTIVE_PER_ACCOUNT like any.
 KIND_LIMITS = {"ocr": lambda: server_options.get("ocr_workers")}
 # The kinds whose work is done elsewhere, their job only waiting for it and
 # keeping it (``ocr-tab``: a window recognizes a PDF's pages and sends their
-# words, gamma/pdf_ocr.py ``window_run``): they start at once, held by
+# words, gamma/ocr_run.py ``window_run``): they start at once, held by
 # neither MAX_RUNNING, an account's running jobs nor a lane, and count toward
 # MAX_ACTIVE_PER_ACCOUNT like any.
 AT_ONCE = frozenset({"ocr-tab"})
@@ -827,10 +827,8 @@ def _forget_stopped_shares() -> None:
 def sweep(now: float | None = None) -> int:
     """Remove the jobs that finished more than ``RETENTION_S`` ago with
     their files, the jobs of shares that are gone, job directories no row
-    names, and uploads no job took; then start the automatic text
-    recognitions left waiting (gamma/ocr_auto.py ``resume``: at startup, the
-    ones a restart cut short, which ``recover`` failed). Returns how many
-    finished jobs went for their age."""
+    names, and uploads no job took. Returns how many finished jobs went
+    for their age."""
     now = time.time() if now is None else now
     _forget_stopped_shares()
     cutoff = format_stamp(datetime.fromtimestamp(now - RETENTION_S, timezone.utc))
@@ -850,9 +848,6 @@ def sweep(now: float | None = None) -> int:
                     shutil.rmtree(entry, ignore_errors=True)
             except OSError:
                 continue
-    from . import ocr_auto  # local: it starts its jobs through this module
-
-    ocr_auto.resume()
     return len(ids)
 
 

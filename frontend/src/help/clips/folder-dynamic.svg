@@ -1,0 +1,281 @@
+<svg viewBox="0 0 320 200" xmlns="http://www.w3.org/2000/svg" focusable="false" data-len="11.4" data-beats="1.4 4.15 7.55 8.6" aria-label="A shared folder's link reaches its subfolders' papers, and a paper filed in one later too">
+  <!-- A folder is a dynamic label (docs/dev/home_library.md "Folders and
+       labels", the folder menu's Share…; blocks_store.folder_subtree_ids,
+       pages_in_folder; App.jsx folderMeta, openFolderShare). On the left the
+       Files window (explorer/FileTree.jsx): Thesis with Intro, empty,
+       and Methods, which holds one paper, Protocol.pdf; a folder row's count
+       (fileTreeCount, folderMeta) is every page filed in it or below it.
+       Page titles are their file names (documents/model.py document_title).
+       On the right the library at its root (scopePages: every page): the
+       folder Thesis, then Survey.pdf and Protocol.pdf as cards. A
+       right-click on Thesis opens the folder menu at the click (Open; New
+       page here, New subfolder; Move to; Rename, Pin, Share…, Export…,
+       Properties, running on below the frame). Share… opens the folder (the
+       library shows Thesis: its crumb, its subfolders Intro and
+       Methods) and the share popover under the top bar's link button
+       (SharePopover, a folder target): its title, the Link section, Share
+       link with Not shared yet, and the primary Share button. Nothing is
+       shared until Share is pressed: then the button gives way to Copy link
+       and Stop sharing, Who has access opens below, and the link's reach is
+       drawn: a link from the popover's Share link row to the reach's head,
+       an accent ring holding ShareIcon in the margin left of Thesis, and
+       from it a bracket down the subtree's margin with a tick to each paper
+       it holds, here Protocol.pdf in Methods (the head, the bracket and the
+       ticks are the clip's marks, an annotation: the app's tree draws no
+       share state, so nothing sits in the row's count or badge slot, and no
+       row fill is used, which would read as the tree's selected or dragOver
+       row). Home goes back to the library's root, closing the popover; the
+       head and the bracket stay. Survey.pdf is dragged onto Intro
+       (dropOnFolder; Intro lit as tree.css .fileTreeRow.dragOver draws
+       a drop target, accent-bg with a dashed accent border): it lands under
+       Intro, the bracket already beside it and its tick drawing, the
+       head swells, Intro counts 1 (its row swells), and Thesis, which
+       nobody touched, counts 2 (its row swells): the folder and its link
+       hold what is filed below them, worked out as it is filed. The card
+       stays in the root listing (filing adds a folder, addPagesToFolder).
+       The pointer rests in the Files window's empty foot.
+       Beats: 1.4 the right-click on Thesis, 4.15 Share in the popover, 7.55 the
+       paper picked up, 8.6 dropped on Intro. The accent is what
+       Thesis' share holds: the head, the link, the bracket and its ticks
+       (and the popover's primary buttons and the drop target, the app's
+       own). -->
+
+  <!-- the library: its top bar (Home), then the root's listing -->
+  <rect class="m-card" x="176" y="12" width="132" height="176" rx="6" />
+  <path class="m-glyph" d="M184 22.5l5.5-5 5.5 5V28h-11Z" />
+  <path class="m-rule" d="M176 32H308" />
+  <g class="m-leave" style="--m-at: 3">
+    <rect class="m-card" x="188" y="40" width="108" height="20" rx="3" />
+    <path class="m-glyph" d="M195 46.5a1 1 0 0 1 1-1h3.5l1.5 1.5h5a1 1 0 0 1 1 1V53.5a1 1 0 0 1-1 1H196a1 1 0 0 1-1-1Z" />
+    <rect class="m-line" x="212" y="48" width="36" height="4" rx="2" />
+    <rect class="m-card" x="188" y="68" width="108" height="56" rx="4" />
+    <rect class="m-well" x="196" y="74" width="92" height="24" rx="2" />
+    <rect class="m-card" x="226" y="78" width="32" height="20" rx="1" />
+    <rect class="m-line" x="230" y="82" width="24" height="4" rx="2" />
+    <rect class="m-line-dim" x="230" y="90" width="18" height="4" rx="2" />
+    <path class="m-glyph" d="M196 102h5l3 3v8h-8Z" />
+    <text class="m-code" x="210" y="111">Survey.pdf</text>
+    <rect class="m-line-dim" x="196" y="114" width="40" height="4" rx="2" />
+    <rect class="m-card" x="188" y="128" width="108" height="56" rx="4" />
+    <rect class="m-well" x="196" y="134" width="92" height="24" rx="2" />
+    <rect class="m-card" x="226" y="138" width="32" height="20" rx="1" />
+    <rect class="m-line" x="230" y="142" width="24" height="4" rx="2" />
+    <rect class="m-line-dim" x="230" y="150" width="18" height="4" rx="2" />
+    <path class="m-glyph" d="M196 162h5l3 3v8h-8Z" />
+    <text class="m-code" x="210" y="171">Protocol.pdf</text>
+    <rect class="m-line-dim" x="196" y="174" width="40" height="4" rx="2" />
+  </g>
+  <g class="m-appear" style="--m-at: 6.7">
+    <rect class="m-card" x="188" y="40" width="108" height="20" rx="3" />
+    <path class="m-glyph" d="M195 46.5a1 1 0 0 1 1-1h3.5l1.5 1.5h5a1 1 0 0 1 1 1V53.5a1 1 0 0 1-1 1H196a1 1 0 0 1-1-1Z" />
+    <rect class="m-line" x="212" y="48" width="36" height="4" rx="2" />
+    <rect class="m-card" x="188" y="68" width="108" height="56" rx="4" />
+    <rect class="m-well" x="196" y="74" width="92" height="24" rx="2" />
+    <rect class="m-card" x="226" y="78" width="32" height="20" rx="1" />
+    <rect class="m-line" x="230" y="82" width="24" height="4" rx="2" />
+    <rect class="m-line-dim" x="230" y="90" width="18" height="4" rx="2" />
+    <path class="m-glyph" d="M196 102h5l3 3v8h-8Z" />
+    <text class="m-code" x="210" y="111">Survey.pdf</text>
+    <rect class="m-line-dim" x="196" y="114" width="40" height="4" rx="2" />
+    <rect class="m-card" x="188" y="128" width="108" height="56" rx="4" />
+    <rect class="m-well" x="196" y="134" width="92" height="24" rx="2" />
+    <rect class="m-card" x="226" y="138" width="32" height="20" rx="1" />
+    <rect class="m-line" x="230" y="142" width="24" height="4" rx="2" />
+    <rect class="m-line-dim" x="230" y="150" width="18" height="4" rx="2" />
+    <path class="m-glyph" d="M196 162h5l3 3v8h-8Z" />
+    <text class="m-code" x="210" y="171">Protocol.pdf</text>
+    <rect class="m-line-dim" x="196" y="174" width="40" height="4" rx="2" />
+  </g>
+  <!-- Thesis opened by Share…: its crumb, the link button, its subfolders -->
+  <g class="m-leave" style="--m-at: 6.6">
+    <g class="m-appear" style="--m-at: 3.1">
+      <path class="m-glyph" d="M201 18.5a1 1 0 0 1 1-1h3.5l1.5 1.5h5a1 1 0 0 1 1 1V25.5a1 1 0 0 1-1 1H202a1 1 0 0 1-1-1Z" />
+      <rect class="m-line" x="218" y="20" width="32" height="4" rx="2" />
+      <rect class="m-well" x="281" y="14" width="18" height="16" rx="4" />
+      <g transform="translate(290 22)"><path class="m-glyph" d="M-1.5 1.5l3-3M-0.5-3l1-1a2.5 2.5 0 0 1 3.5 3.5l-1 1M0.5 3l-1 1a2.5 2.5 0 0 1-3.5-3.5l1-1" /></g>
+      <rect class="m-card" x="188" y="144" width="52" height="32" rx="4" />
+      <path class="m-glyph" d="M196 151.5a1 1 0 0 1 1-1h3.5l1.5 1.5h5a1 1 0 0 1 1 1V158.5a1 1 0 0 1-1 1H197a1 1 0 0 1-1-1Z" />
+      <rect class="m-line" x="196" y="164" width="28" height="4" rx="2" />
+      <rect class="m-card" x="244" y="144" width="52" height="32" rx="4" />
+      <path class="m-glyph" d="M252 151.5a1 1 0 0 1 1-1h3.5l1.5 1.5h5a1 1 0 0 1 1 1V158.5a1 1 0 0 1-1 1H253a1 1 0 0 1-1-1Z" />
+      <rect class="m-line" x="252" y="164" width="24" height="4" rx="2" />
+    </g>
+  </g>
+
+  <!-- the Files window: Thesis, Intro, Methods -->
+  <rect class="m-card" x="12" y="12" width="152" height="176" rx="6" />
+  <path class="m-glyph" d="M19 19h.01M22 19h.01M19 22h.01M22 22h.01M19 25h.01M22 25h.01" />
+  <text class="m-label" x="28" y="26">Files</text>
+  <path class="m-glyph" d="M145 19l5 5M150 19l-5 5" />
+  <path class="m-rule" d="M12 32H164" />
+  <g class="m-leave" style="--m-at: 8.7">
+    <rect class="m-ghost m-light" style="--m-at: 8.25" x="16" y="56" width="144" height="18" rx="3" />
+  </g>
+  <!-- Thesis: the whole row swells as its count goes from 1 to 2 -->
+  <g class="m-pulse" style="--m-at: 9.6">
+    <path class="m-glyph" d="M28 45.5l3 3 3-3" />
+    <path class="m-glyph" d="M38 43.5a1 1 0 0 1 1-1h3.5l1.5 1.5h5a1 1 0 0 1 1 1V50.5a1 1 0 0 1-1 1H39a1 1 0 0 1-1-1Z" />
+    <text class="m-label" x="56" y="51">Thesis</text>
+    <text class="m-code m-leave" style="--m-at: 9.5" x="150" y="51">1</text>
+    <text class="m-code m-pop" style="--m-at: 9.55" x="150" y="51">2</text>
+  </g>
+  <!-- Intro: the row swells as its count appears -->
+  <g class="m-pulse" style="--m-at: 9.3">
+    <path class="m-glyph" d="M40 63.5l3 3 3-3" />
+    <path class="m-glyph" d="M50 61.5a1 1 0 0 1 1-1h3.5l1.5 1.5h5a1 1 0 0 1 1 1V68.5a1 1 0 0 1-1 1H51a1 1 0 0 1-1-1Z" />
+    <text class="m-label" x="68" y="69">Intro</text>
+    <text class="m-code m-pop" style="--m-at: 9.25" x="150" y="69">1</text>
+  </g>
+  <g class="m-appear" style="--m-at: 9.1">
+    <path class="m-glyph" d="M64 77.5h5l3 3v8h-8Z" />
+    <text class="m-code" x="78" y="86">Survey.pdf</text>
+  </g>
+  <g class="m-move" style="--m-at: 8.65; --m-dx: 0; --m-dy: -18">
+    <path class="m-glyph" d="M40 99.5l3 3 3-3" />
+    <path class="m-glyph" d="M50 97.5a1 1 0 0 1 1-1h3.5l1.5 1.5h5a1 1 0 0 1 1 1V104.5a1 1 0 0 1-1 1H51a1 1 0 0 1-1-1Z" />
+    <text class="m-label" x="68" y="105">Methods</text>
+    <text class="m-code" x="150" y="105">1</text>
+    <path class="m-glyph" d="M64 113.5h5l3 3v8h-8Z" />
+    <text class="m-code" x="78" y="122">Protocol.pdf</text>
+    <!-- the reach, down to the paper filed in Methods; it moves with Methods -->
+    <path class="m-link m-draw m-quick" pathLength="1" style="--m-at: 5.7" d="M20 66V119H60" />
+  </g>
+  <!-- the reach: its head (an accent ring holding ShareIcon, in the margin
+       left of Thesis: the clip's mark, not a tree indicator), then down the
+       subtree's margin with a tick to each paper it holds; the new paper's
+       tick draws as it lands, and the head swells -->
+  <path class="m-link m-draw m-quick" pathLength="1" style="--m-at: 5.4" d="M20 53.5V70" />
+  <path class="m-link m-draw m-quick" pathLength="1" style="--m-at: 9.15" d="M20 83H60" />
+  <g transform="translate(20 47)">
+    <g class="m-pulse" style="--m-at: 9.2">
+      <g class="m-pop" style="--m-at: 4.8">
+        <circle class="m-link" cx="0" cy="0" r="6.5" />
+        <circle class="m-glyph-on" cx="1.9" cy="-2.5" r="1.1" />
+        <circle class="m-glyph-on" cx="-2.1" cy="0" r="1.1" />
+        <circle class="m-glyph-on" cx="1.9" cy="2.5" r="1.1" />
+        <path class="m-glyph-on" d="M-1.1-0.6l2-1.2M-1.1 0.6l2 1.2" />
+      </g>
+    </g>
+  </g>
+
+  <!-- the share popover: its title, Link: Share link, Not shared yet, Share;
+       once shared, Copy link and Stop sharing, then Who has access -->
+  <g class="m-leave" style="--m-at: 6.55">
+    <g class="m-pop" style="--m-at: 3.3">
+      <rect class="m-shadow" x="184" y="39" width="120" height="60" rx="6" />
+      <rect class="m-card" x="184" y="36" width="120" height="62" rx="6" />
+      <rect class="m-line" x="194" y="44" width="56" height="4" rx="2" />
+      <path class="m-glyph" d="M291.5 44l5 5M296.5 44l-5 5" />
+      <rect class="m-line-dim" x="194" y="58" width="18" height="4" rx="2" />
+      <g transform="translate(198 78)">
+        <path class="m-glyph" d="M-1.5 1.5l3-3M-0.5-3l1-1a2.5 2.5 0 0 1 3.5 3.5l-1 1M0.5 3l-1 1a2.5 2.5 0 0 1-3.5-3.5l1-1" />
+        <path class="m-glyph-on m-light" style="--m-at: 4.25" d="M-1.5 1.5l3-3M-0.5-3l1-1a2.5 2.5 0 0 1 3.5 3.5l-1 1M0.5 3l-1 1a2.5 2.5 0 0 1-3.5-3.5l1-1" />
+      </g>
+      <g class="m-leave" style="--m-at: 4.2">
+        <rect class="m-line" x="208" y="72" width="24" height="4" rx="2" />
+        <rect class="m-line-dim" x="208" y="80" width="20" height="4" rx="2" />
+        <rect class="m-chip-on" x="232" y="66" width="68" height="24" rx="6" />
+        <g transform="translate(242 78)">
+          <circle class="m-glyph-on" cx="2.75" cy="-3.5" r="1.6" />
+          <circle class="m-glyph-on" cx="-2.75" cy="0" r="1.6" />
+          <circle class="m-glyph-on" cx="2.75" cy="3.5" r="1.6" />
+          <path class="m-glyph-on" d="M-1.2-0.9l2.6-1.6M-1.2 0.9l2.6 1.6" />
+        </g>
+        <text class="m-label-on" x="252" y="82">Share</text>
+      </g>
+      <g class="m-appear" style="--m-at: 4.25">
+        <rect class="m-chip-on" x="208" y="66" width="70" height="24" rx="6" />
+        <g transform="translate(219 78)"><path class="m-glyph-on" d="M-1.5 1.5l3-3M-0.5-3l1-1a2.5 2.5 0 0 1 3.5 3.5l-1 1M0.5 3l-1 1a2.5 2.5 0 0 1-3.5-3.5l1-1" /></g>
+        <rect class="m-line" x="228" y="76" width="40" height="4" rx="2" />
+        <rect class="m-chip" x="282" y="66" width="18" height="24" rx="6" />
+        <path class="m-glyph" d="M287 80l2-2M293 76l2-2M288 73v2M294 81v2" />
+      </g>
+    </g>
+    <g transform="translate(184 92)">
+      <g class="m-grow-y" style="--m-at: 4.35">
+        <path class="m-shadow" d="M0 0V37A6 6 0 0 0 6 43H114A6 6 0 0 0 120 37V0Z" />
+        <path class="m-card" d="M0 0V34A6 6 0 0 0 6 40H114A6 6 0 0 0 120 34V0" />
+      </g>
+    </g>
+    <g class="m-appear" style="--m-at: 4.6">
+      <path class="m-rule" d="M184 98H304" />
+      <rect class="m-line-dim" x="194" y="104" width="40" height="4" rx="2" />
+      <rect class="m-well" x="194" y="112" width="74" height="14" rx="4" />
+      <rect class="m-chip" x="272" y="112" width="28" height="14" rx="4" />
+    </g>
+    <!-- the link from the popover's Share link row to the reach's head:
+         along the gap between the windows, then above Thesis' row -->
+    <path class="m-link m-draw m-quick" pathLength="1" style="--m-at: 4.95" d="M184 78H174a4 4 0 0 1-4-4V40a4 4 0 0 0-4-4H24a4 4 0 0 0-4 4v0.5" />
+  </g>
+
+  <g class="m-leave" style="--m-at: 8.65">
+    <g class="m-light" style="--m-at: 7.6">
+      <g class="m-move" style="--m-at: 7.6; --m-dx: 168; --m-dy: 21">
+        <rect class="m-shadow" x="112" y="73" width="96" height="20" rx="3" />
+        <rect class="m-card" x="112" y="71" width="96" height="20" rx="3" />
+        <path class="m-glyph" d="M118 75.5h5l3 3v8h-8Z" />
+        <text class="m-code" x="132" y="85">Survey.pdf</text>
+      </g>
+    </g>
+  </g>
+
+  <g class="m-leave" style="--m-at: 2.95">
+    <g transform="translate(110 47)">
+      <g class="m-pop" style="--m-at: 1.45">
+        <rect class="m-shadow" x="0" y="3" width="120" height="170" rx="6" />
+        <rect class="m-card" x="0" y="0" width="120" height="170" rx="6" />
+        <path class="m-rule" d="M6 21H114" />
+        <path class="m-rule" d="M6 59H114" />
+        <path class="m-rule" d="M6 81H114" />
+        <path class="m-glyph" d="M8 7a1 1 0 0 1 1-1h3l1.5 1.5H18a1 1 0 0 1 1 1v1M8 7v7h10l2.5-5H10.5L8 14" />
+        <rect class="m-line-dim" x="26" y="8" width="28" height="4" rx="2" />
+        <path class="m-glyph" d="M9 27h5l3 3v8h-8ZM20 30v4M18 32h4" />
+        <rect class="m-line-dim" x="26" y="30" width="52" height="4" rx="2" />
+        <path class="m-glyph" d="M8 45a1 1 0 0 1 1-1h3.5l1.5 1.5h5a1 1 0 0 1 1 1V52a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1ZM14 46.5v4M12 48.5h4" />
+        <rect class="m-line-dim" x="26" y="46" width="56" height="4" rx="2" />
+        <path class="m-glyph" d="M8 67a1 1 0 0 1 1-1h3.5l1.5 1.5h5a1 1 0 0 1 1 1V74a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1Z" />
+        <rect class="m-line-dim" x="26" y="68" width="40" height="4" rx="2" />
+        <path class="m-glyph" d="M106 67l3 3-3 3" />
+        <path class="m-glyph" d="M9 97l6-6 2 2-6 6h-2z" />
+        <rect class="m-line-dim" x="26" y="90" width="36" height="4" rx="2" />
+        <path class="m-glyph" d="M11 103h4M12 103v4l-2 2h6l-2-2v-4M13 109v5" />
+        <rect class="m-line-dim" x="26" y="106" width="24" height="4" rx="2" />
+        <path class="m-glyph" d="M13 135v7M10.5 139.5l2.5 2.5 2.5-2.5M10 145h6" />
+        <rect class="m-line-dim" x="26" y="138" width="36" height="4" rx="2" />
+        <path class="m-glyph" d="M11 151c-2 0-2 1-2 2.5s-1 2-1 2 1 0 1 2 0 2.5 2 2.5M15 151c2 0 2 1 2 2.5s1 2 1 2-1 0-1 2 0 2.5-2 2.5" />
+        <rect class="m-line-dim" x="26" y="154" width="48" height="4" rx="2" />
+        <rect class="m-well m-light" style="--m-at: 2.6" x="4" y="116" width="112" height="16" rx="4" />
+        <circle class="m-glyph" cx="18" cy="120.5" r="1.6" />
+        <circle class="m-glyph" cx="12.5" cy="124" r="1.6" />
+        <circle class="m-glyph" cx="18" cy="127.5" r="1.6" />
+        <path class="m-glyph" d="M14 123l2.6-1.6M14 125l2.6 1.6" />
+        <text class="m-label" x="26" y="128">Share…</text>
+      </g>
+    </g>
+  </g>
+
+  <!-- the hand: Thesis, Share…, Share, Home, the paper onto Intro, aside -->
+  <circle class="m-ripple m-press" style="--m-at: 1.4" cx="110" cy="47" r="7" />
+  <circle class="m-ripple m-press" style="--m-at: 2.85" cx="202" cy="171" r="7" />
+  <circle class="m-ripple m-press" style="--m-at: 4.15" cx="294" cy="80" r="7" />
+  <circle class="m-ripple m-press" style="--m-at: 6.45" cx="190" cy="24" r="7" />
+  <circle class="m-ripple m-press" style="--m-at: 7.55" cx="274" cy="86" r="7" />
+  <circle class="m-ripple m-press" style="--m-at: 8.6" cx="106" cy="65" r="7" />
+  <g class="m-move" style="--m-at: 9.55; --m-dx: 62; --m-dy: -101">
+    <g class="m-move" style="--m-at: 7.6; --m-dx: 168; --m-dy: 21">
+      <g class="m-move" style="--m-at: 6.75; --m-dx: -84; --m-dy: -62">
+        <g class="m-move" style="--m-at: 5.6; --m-dx: 104; --m-dy: 56">
+          <g class="m-move" style="--m-at: 3.2; --m-dx: -92; --m-dy: 91">
+            <g class="m-move" style="--m-at: 1.85; --m-dx: -92; --m-dy: -124">
+              <g class="m-move" style="--m-at: 0.25; --m-dx: 190; --m-dy: 149">
+                <g transform="translate(42.4 164.4) scale(0.8)">
+                  <path class="m-pointer" d="M2 2 L2 20 L7 15.5 L10.5 23 L14 21.5 L10.5 14 L17 14 Z" />
+                </g>
+              </g>
+            </g>
+          </g>
+        </g>
+      </g>
+    </g>
+  </g>
+</svg>

@@ -1,0 +1,448 @@
+/* The Help panel (help/HelpPanel.jsx, docs/dev/help.md "The Help panel"), lazy
+   with it. Its three places: floating on the window's right edge under the
+   top bar, docked in the Settings dialog's column, a full panel on a phone.
+   Inside: a head (Back, the title, ×), then the body: the home (search,
+   Start here, New, the groups' rows, the foot) or a topic (its head, what
+   it needs, its actions, its parts: a clip on the tinted stage over the
+   steps it lights). */
+.helpPanel {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  /* The body's inline padding: what a row's hover fill and a stage reach
+     out to. A clip stays at least 300 px wide in the narrowest place,
+     Settings' column. */
+  --help-x: var(--space-6);
+  /* The quiet fill of a disc and a note: there in every theme (--bg-block
+     is the panel's own white in the light ones). */
+  --help-fill: color-mix(in srgb, var(--bg-hover) 60%, var(--bg-elevated));
+}
+.helpPanel:focus { outline: none; }
+.helpPanel.floating {
+  position: fixed;
+  top: calc(var(--help-top, var(--layout-media)) + var(--space-4));
+  right: var(--space-5);
+  bottom: var(--space-5);
+  /* Under the top bar's popovers (the account menu, notifications), which
+     drop over its corner; over an editor dialog it opened from (data-over:
+     the Import dialog, Choose files), at Help's own layer. */
+  z-index: calc(var(--z-popover) - 1);
+  width: min(calc(380px * var(--ui-scale, 1)), calc(100vw - 2 * var(--space-5)));
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-2);
+  overflow: hidden;
+  animation: help-in var(--dur-long) var(--ease-out);
+}
+.helpPanel.floating[data-over] { z-index: var(--z-help); }
+.helpPanel.phone {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-help);
+  background: var(--bg-surface);
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  animation: sharpen-in var(--dur-slow);
+}
+.helpPanel.docked { flex: 1; background: var(--bg-surface); --help-x: var(--space-5); }
+@keyframes help-in { from { opacity: 0; translate: var(--move-lg) 0; } }
+@keyframes help-out { to { opacity: 0; translate: var(--move-lg) 0; } }
+/* Its way out (useLeave "help"): each place's leave names the place, so it
+   outranks that place's way in, which a leave copy carries with its
+   classes and would otherwise play again. Docked, Help goes at once with
+   Settings' column. */
+.helpPanel.floating[data-leaving="help"] { animation: help-out var(--dur-base) var(--ease-out) forwards; }
+.helpPanel.phone[data-leaving="help"] { animation: fade-out var(--dur-base) forwards; }
+
+/* Settings' column for Help (SettingsDialog's .settingsHelp, hidden while
+   Help is elsewhere or closed): the pane beside it takes its narrow
+   layout from its own width (the settings-pane container rules). */
+.settingsHelp:not([hidden]) {
+  display: flex;
+  flex: 0 0 calc(360px * var(--ui-scale, 1));
+  min-width: 0;
+  min-height: 0;
+  border-left: 1px solid var(--border);
+}
+
+/* The head: Back (on a topic or a search), the title, ×. On a topic the
+   title is the topic's once its own h2 has scrolled under the head. */
+.helpHead {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: calc(var(--layout-row-compact) + var(--space-3));
+  padding: var(--space-3) var(--space-4) var(--space-3) var(--help-x);
+  border-bottom: 1px solid transparent;
+  transition: border-color var(--dur-base);
+}
+.helpHead[data-under] { border-bottom-color: var(--border-subtle); }
+.helpBack { margin-inline-start: calc(var(--space-3) - var(--help-x)); }
+.helpHeadTitle {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--fs-body);
+  line-height: var(--lh-label);
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.helpHeadText { display: block; overflow: hidden; text-overflow: ellipsis; }
+.helpBody {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--space-2) var(--help-x) var(--space-7);
+  scrollbar-gutter: stable;
+}
+
+/* --- Home --- */
+.helpSearch.setFilter { display: flex; max-width: none; }
+.helpGroup { margin-top: var(--space-6); }
+.helpGroupLabel {
+  margin: 0 0 var(--space-2);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-caption);
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+/* A topic's row: its disc, its title over its one-line summary; 48 tall,
+   its fill reaching a little past the column so the disc stays on it. */
+.helpRow {
+  display: flex;
+  align-items: center;
+  gap: var(--layout-gutter);
+  box-sizing: border-box;
+  width: calc(100% + 2 * var(--space-3));
+  min-height: calc(var(--lh-label) + var(--lh-caption) + 2 * var(--space-3));
+  padding: var(--space-3);
+  margin-inline: calc(-1 * var(--space-3));
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--text-primary);
+  font-family: inherit;
+  text-align: start;
+  cursor: pointer;
+  transition: background-color var(--dur-fast);
+}
+@media (hover: hover) {
+  .helpRow:hover { background: var(--bg-hover); }
+  .helpRow:hover > .helpDisc { background: var(--bg-elevated); color: var(--text-primary); }
+}
+.helpRow:active { background: var(--bg-active); }
+.helpRow:focus-visible { outline-offset: -2px; }
+.helpDisc {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--layout-media);
+  height: var(--layout-media);
+  border-radius: 50%;
+  background: var(--help-fill);
+  color: var(--text-secondary);
+  transition: background-color var(--dur-fast), color var(--dur-fast);
+}
+.helpDisc[data-tone="accent"] { background: var(--accent-bg); color: var(--accent-text); }
+.helpRowText { display: flex; flex: 1; flex-direction: column; min-width: 0; }
+.helpRowTitle {
+  overflow: hidden;
+  font-size: var(--fs-md);
+  line-height: var(--lh-label);
+  font-weight: 500;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.helpRowSummary {
+  overflow: hidden;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-caption);
+  color: var(--text-hint);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+@media (hover: hover) {
+  .helpRow:hover .helpRowSummary { color: var(--text-secondary); }
+}
+
+/* Start here: the first tour's row on a quiet card, the two practice
+   pages under it. */
+.helpStartCard {
+  padding: var(--space-2) var(--space-4) var(--space-4);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--accent) 5%, var(--bg-elevated));
+}
+.helpStartCard > .helpRow { width: calc(100% + 2 * var(--space-3)); }
+.helpStartCard > .helpRow > .helpDisc { background: var(--accent-bg); color: var(--accent-text); }
+.helpStartLinks {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-3);
+  margin: var(--space-1) 0 0;
+  padding-inline-start: calc(var(--layout-media) + var(--layout-gutter));
+  font-size: var(--fs-xs);
+  line-height: var(--lh-caption);
+  color: var(--text-hint);
+}
+.helpStartLinks .helpLink { font-size: var(--fs-xs); }
+
+/* New in {version}: a card per new topic, its lead clip on the stage. */
+.helpNewCards { display: flex; flex-direction: column; gap: var(--space-4); }
+.helpNewCard {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  font-family: inherit;
+  text-align: start;
+  overflow: hidden;
+  cursor: pointer;
+  transition: background-color var(--dur-fast), border-color var(--dur-fast);
+}
+@media (hover: hover) {
+  .helpNewCard:hover { border-color: var(--border-hover); background: var(--bg-hover); }
+  .helpNewCard:hover .helpDisc { background: var(--bg-elevated); color: var(--text-primary); }
+}
+.helpNewCard:focus-visible { outline-offset: -2px; }
+.helpNewCard > .helpStage.clipStage { margin: 0; border-radius: 0; }
+.helpNewLine { display: flex; align-items: center; gap: var(--layout-gutter); padding: var(--space-4) var(--space-5); }
+.helpNewText { display: flex; flex: 1; flex-direction: column; gap: var(--space-1); min-width: 0; }
+.helpNewSummary { font-size: var(--fs-xs); line-height: var(--lh-caption); color: var(--text-secondary); }
+.helpNewGo { flex: none; color: var(--text-muted); }
+.helpNewAll { display: block; margin-top: var(--space-3); font-family: inherit; font-size: var(--fs-xs); line-height: var(--lh-caption); }
+/* What's new: the cards under its title, Done at the foot's end. */
+.helpWhatsNew > .helpNewCards { margin-top: var(--space-6); }
+.helpFoot.helpNewsFoot { flex-direction: row; justify-content: flex-end; gap: var(--space-4); }
+
+/* Search results: grouped, each a row; a tip's Show me at its end. */
+.helpResults { margin-top: var(--space-1); }
+.helpResultGroup { margin-top: var(--space-5); }
+.helpResultLine { display: flex; align-items: center; gap: var(--space-2); }
+.helpResultLine > .helpRow { flex: 1; width: auto; margin-inline-end: 0; }
+.helpTipWords {
+  font-size: var(--fs-sm);
+  line-height: var(--lh-label);
+  color: var(--text-primary);
+}
+.helpTipShow { flex: none; }
+.helpTip > .helpRow { align-items: flex-start; }
+.helpKeys { flex: none; margin-inline-start: auto; }
+.helpEmpty { margin-top: var(--space-7); text-align: center; }
+.helpEmptyTitle { margin: 0; font-size: var(--fs-md); line-height: var(--lh-label); color: var(--text-secondary); }
+.helpEmptyHint { margin: var(--space-2) 0 0; font-size: var(--fs-xs); line-height: var(--lh-caption); }
+.helpEmptyHint a { color: var(--accent-text); text-decoration: none; }
+@media (hover: hover) {
+  .helpEmptyHint a:hover { text-decoration: underline; }
+}
+
+/* --- A topic --- */
+.helpTopicHead { display: flex; align-items: center; gap: var(--layout-gutter); margin-top: var(--space-3); }
+.helpTopicTitle {
+  margin: 0;
+  min-width: 0;
+  font-size: var(--fs-lg);
+  line-height: var(--lh-value);
+  font-weight: 600;
+}
+.helpTopicTitle:focus { outline: none; }
+.helpSummary {
+  margin: var(--space-4) 0 0;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-label);
+  color: var(--text-secondary);
+}
+/* What it needs: a line each, ✓ when it holds, — with its fix when not, a
+   plain dot when this client cannot tell (data-met="unknown"). */
+.helpNeeds { display: flex; flex-direction: column; gap: var(--space-2); margin: var(--space-4) 0 0; padding: 0; list-style: none; }
+.helpNeed { display: flex; gap: var(--space-3); font-size: var(--fs-xs); line-height: var(--lh-caption); color: var(--text-secondary); }
+.helpNeedMark { display: inline-flex; flex: none; align-items: center; height: var(--lh-caption); color: var(--text-muted); }
+.helpNeed[data-met="yes"] .helpNeedMark { color: var(--ok-text); }
+.helpNeed[data-met="no"] { color: var(--text-primary); }
+.helpNeedDot { width: var(--space-2); height: var(--space-2); margin-inline: var(--space-2); border-radius: 50%; background: var(--text-muted); }
+.helpNeed .helpLink { font-size: var(--fs-xs); }
+.helpActions { display: flex; flex-wrap: wrap; gap: var(--space-4); margin-top: var(--space-5); }
+.helpNote {
+  margin: var(--space-4) 0 0;
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-md);
+  background: var(--help-fill);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-caption);
+  color: var(--text-secondary);
+}
+.helpHome > .helpNote { margin-top: var(--space-4); }
+
+/* A part: the clip on the tinted stage (clipPlayer.css .clipStage), its
+   control in the corner, its title, its steps. The steps read the part's
+   clock (.clipClock: Clip sets --m-len there, and m-loop runs --m-t): a
+   step whose beat has come is primary, the one whose beat is the latest
+   is lit, the rest secondary. At rest (--m-t at 1: the finished picture,
+   a still, reduced motion) every step is plain primary. */
+.helpParts { display: flex; flex-direction: column; gap: var(--space-7); margin-top: var(--space-7); }
+.helpTopic > .helpShortcutGroups,
+.helpTopic > .helpParts:first-child { margin-top: var(--space-6); }
+.helpPart { min-width: 0; }
+.helpStage.clipStage { margin-inline: calc(var(--space-2) - var(--space-4)); }
+.helpPartTitle {
+  margin: var(--space-5) 0 var(--space-3);
+  font-size: var(--fs-md);
+  line-height: var(--lh-label);
+  font-weight: 600;
+}
+.helpPart > .helpPartTitle:first-child { margin-top: 0; }
+.helpSteps { display: flex; flex-direction: column; gap: var(--space-1); margin: 0; padding: 0; list-style: none; }
+.helpStep {
+  /* 0 → 1 as the step's beat comes, and 1 → 0 as the next one's does,
+     each over a sixth of a second of the clip's own time, so a step lights
+     and goes out softly and a still lands on plain. */
+  --m-now: calc(var(--m-t, 1) * var(--m-len, 0));
+  --step-reached: clamp(0, (var(--m-now) - var(--m-at, 0)) / 0.16, 1);
+  --step-lit: min(var(--step-reached), clamp(0, (var(--m-next, 0) - var(--m-now)) / 0.16, 1));
+}
+.helpStepBtn {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-4);
+  box-sizing: border-box;
+  width: calc(100% + 2 * var(--space-3));
+  margin-inline: calc(-1 * var(--space-3));
+  padding: var(--space-2) var(--space-3);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-label);
+  text-align: start;
+  cursor: pointer;
+  transition: background-color var(--dur-fast);
+}
+.helpStepBtn:disabled { cursor: default; color: var(--text-primary); }
+.helpStepBtn:focus-visible { outline-offset: -2px; }
+@media (hover: hover) {
+  .helpStepBtn:not(:disabled):hover { background: var(--bg-hover); }
+}
+.helpStepNum {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--lh-label);
+  height: var(--lh-label);
+  border-radius: 50%;
+  background: var(--help-fill);
+  color: var(--text-secondary);
+  font-size: var(--fs-2xs);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.helpStepText { min-width: 0; padding-block: 0; }
+.helpStepText code { font-size: 0.92em; }
+/* Lit by the clock: emphasis only, the words never hidden. */
+.helpStep[data-beat] > .helpStepBtn {
+  background-color: color-mix(in srgb, var(--accent-bg) calc(var(--step-lit) * 100%), transparent);
+  color: color-mix(in srgb, var(--text-primary) calc(var(--step-reached) * 100%), var(--text-secondary));
+}
+.helpStep[data-beat] .helpStepNum {
+  background-color: color-mix(in srgb, var(--accent) calc(var(--step-lit) * 100%), var(--help-fill));
+  color: color-mix(in srgb, var(--on-accent) calc(var(--step-lit) * 100%), var(--text-secondary));
+}
+@media (hover: hover) {
+  .helpStep[data-beat] > .helpStepBtn:hover {
+    background-color: color-mix(in srgb, var(--accent-bg) calc(var(--step-lit) * 100%), var(--bg-hover));
+  }
+}
+
+/* The keyboard topic: the catalog's groups, a row each with its caps. */
+.helpShortcuts { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.helpShortcut {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  min-height: var(--layout-row-data);
+  padding: var(--space-1) var(--space-3);
+  margin-inline: calc(-1 * var(--space-3));
+  border-radius: var(--radius-md);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-label);
+  transition: background-color var(--dur-landed);
+}
+.helpShortcut[data-landed="on"] { transition: none; background-color: var(--accent-bg); }
+.helpShortcutLabel { min-width: 0; }
+.helpShortcutKeys { display: inline-flex; flex: none; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); }
+.helpShortcutChord { display: inline-flex; align-items: center; gap: var(--space-2); }
+.helpShortcutOr { font-size: var(--fs-2xs); line-height: var(--lh-caption); color: var(--text-hint); }
+
+/* The foot: the user guide and the related topics (a topic's); Keyboard
+   shortcuts, the user guide, Report a problem and Show tips (the home's). */
+.helpFoot {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  margin-top: var(--space-7);
+  padding-top: var(--space-5);
+  border-top: 1px solid var(--border-subtle);
+}
+.helpFootLinks { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-1); }
+.helpFootLink {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--layout-row-data);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent-text);
+  font-family: inherit;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-label);
+  text-decoration: none;
+  cursor: pointer;
+}
+.helpFootLink > svg { flex: none; color: var(--text-muted); }
+@media (hover: hover) {
+  .helpFootLink:hover { text-decoration: underline; }
+}
+.helpRelated { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
+.helpRelatedLabel { font-size: var(--fs-xs); line-height: var(--lh-caption); font-weight: 600; color: var(--text-secondary); margin-inline-end: var(--space-1); }
+.helpChip {
+  display: inline-flex;
+  align-items: center;
+  height: calc(var(--ctl-btn-sm) - var(--space-3));
+  padding: 0 var(--space-4);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-full);
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color var(--dur-fast), border-color var(--dur-fast);
+}
+@media (hover: hover) {
+  .helpChip:hover { background: var(--bg-hover); border-color: var(--border-hover); }
+}
+.helpTipsSwitch {
+  display: flex;
+  align-items: center;
+  gap: var(--layout-gutter);
+  cursor: pointer;
+}
+.helpTipsText { display: flex; flex: 1; flex-direction: column; min-width: 0; }
+.helpTipsLabel { font-size: var(--fs-sm); line-height: var(--lh-label); font-weight: 500; }
+.helpTipsHint { font-size: var(--fs-xs); line-height: var(--lh-caption); color: var(--text-hint); }

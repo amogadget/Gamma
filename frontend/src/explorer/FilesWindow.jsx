@@ -14,7 +14,7 @@ import "./filesWindow.css";
 export default function FilesWindow({ onClose, files, tree, libTree, workTree, folderMeta, libraryPages, lib, onOpen, pageMenu,
   folderMenu, menuPress, onDragStart, onDrop, dragOver, setDragOver, keeperOf, ...common }) {
   return (
-    <DockWindow title={t("Files")} guide="files.grip" {...common} onClose={onClose}
+    <DockWindow title={t("Files")} guide="files.grip" help="synced-folders" {...common} onClose={onClose}
       actions={[{ id: "collapse", icon: CollapseIcon, label: t("Collapse all"), onClick: files.collapseAll }]}>
       <div className="filesPanel">
         <FileTree files={files} tree={tree} libTree={libTree} workTree={workTree} folderMeta={folderMeta} libraryPages={libraryPages}

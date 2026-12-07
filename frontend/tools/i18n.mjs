@@ -4,12 +4,14 @@
 //   node tools/i18n.mjs --sync   # add missing keys as "" and drop orphans, keys sorted
 //
 // A key is the first string literal of a t("…"), tn("…", "…", n) or T("…")
-// call anywhere under src/. tests/i18n.test.mjs runs the same scan and
+// call anywhere under src/, and a clip's alt and labels (help/clips/*.svg,
+// scanClips below). tests/i18n.test.mjs runs the same scan and
 // fails while a catalog is incomplete, so a new string is translated in
 // the same change that adds it.
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { parseClip } from "../src/help/clipFormat.js";
 
 const FRONTEND = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 export const SRC = path.join(FRONTEND, "src");
@@ -33,9 +35,27 @@ function* sourceFiles(dir) {
   }
 }
 
+// The words of the clips (help/clips/*.svg, docs/dev/help.md "Clips"): the
+// alt and the labels (clipFormat.js parseClip), which Clip.jsx translates.
+// m-code text (a file name, a command) is never translated.
+function scanClips(root, keys) {
+  const dir = path.join(root, "help", "clips");
+  if (!fs.existsSync(dir)) return;
+  for (const name of fs.readdirSync(dir).filter((n) => n.endsWith(".svg")).sort()) {
+    const rel = `help/clips/${name}`;
+    const clip = parseClip(name.slice(0, -4), fs.readFileSync(path.join(dir, name), "utf8"));
+    for (const text of [clip.alt, ...clip.labels].filter((s) => s.trim())) {
+      const entry = keys.get(text) || { files: [] };
+      if (!entry.files.includes(rel)) entry.files.push(rel);
+      keys.set(text, entry);
+    }
+  }
+}
+
 // key → { plural?: the "other" form of a tn(), files: [relative path, …] }
 export function scanSources(root = SRC) {
   const keys = new Map();
+  scanClips(root, keys);
   for (const file of sourceFiles(root)) {
     // Comment lines are not scanned (the module's own examples).
     const source = fs.readFileSync(file, "utf8").split("\n").map((line) => (/^\s*(\/\/|\*|\/\*)/.test(line) ? "" : line)).join("\n");

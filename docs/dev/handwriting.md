@@ -798,14 +798,21 @@ Download SVG are [handwriting_ai.md](handwriting_ai.md).
 - **Settings** for handwriting sit in the Handwriting pane
   ([settings.md](settings.md) "Handwriting"). More → *Handwriting
   settings…* opens the pane.
-  - **Pens & eraser**, the account's: *Reset presets* on the section's
-    rule (off at the defaults, with Undo in the pill),
-    *Eraser returns to the last tool*, *Erases*, *Draw and hold*,
-    *Scribble to erase*. The presets themselves (`inkTools`) are the
-    account's too, though they are edited on the strip.
-  - **This device**, this browser's: *Draws with*, *Stylus draws on PDFs
-    right away*, *Pressure-sensitive strokes*, *Undo with fingers*, *Hover
-    preview*.
+  - **Your pens**, the account's: the pen editor (`settings/PenEditor.jsx`),
+    which edits the presets (`inkTools`) as the strip does, with its own
+    pieces (`ink/PresetOptions.jsx`, the edits `ink/presetList.js`'s): the
+    presets as the strip's buttons, the hidden ones faded after a rule; a
+    press picks one, a drag or ← / → moves a shown one; under them the
+    picked one's options row (Style, Color, Width) and a Tool row
+    (Duplicate, Hide or Show, Remove with Undo in the pill, Reset); and
+    *Reset pens* on the section's rule (off at the defaults, with Undo in
+    the pill). The eraser's *Erases* and
+    *Back to last tool* have no row: the eraser's options row is their
+    one place.
+  - **Gestures**, the account's: *Draw and hold*, *Scribble to erase*.
+  - **This device**, this browser's: *Draws with* (on a touch screen),
+    *Stylus draws on PDFs right away*, *Pressure-sensitive strokes*,
+    *Undo with fingers* (on a touch screen), *Hover preview*.
   - **Apple Pencil** in the iPad app, **Stylus** in the Android app (the
     pen section, shown only under a host that forwards the pen's gestures),
     this browser's too: what the gestures do, *Double tap* and *Squeeze*
@@ -1338,8 +1345,10 @@ file its strokes were drawn onto (`base_props: {ink_url}` on the op,
 `base_properties` on `PUT /blocks/{id}`) and may carry `base_ids`, the
 stroke ids of that file as the client loaded it. When the stored `ink_url`
 is another one, meaning someone else saved meanwhile, the server merges
-instead of replacing (`ops._Batch.merge_ink`, `ink.merge_ink`; the client's
-`mergeInk` is the same function, `tests/shared/inkmerge.json` pins both):
+instead of replacing. A tab sends one save of a group at a time, so its own
+unanswered save is never taken for someone else's ("Fences"). The merge is
+`ops._Batch.merge_ink` and `ink.merge_ink`, and the client's `mergeInk` is
+the same function (`tests/shared/inkmerge.json` pins both):
 
 - A stroke is compared as two halves.
   - Its **geometry** is `pts`, `ch`, `size`, `shape`, `brush` and `nib`.
@@ -1425,12 +1434,25 @@ someone changed it since", "1 stroke someone erased came back" and "…
 
 The merged file is stored (`ink.dumps`) only when it is new. One stored
 already stays: the purge deletes only under the write lock the batch
-holds. The applied op names the merged file, with its stroke count and
+holds. `ops.merged_ink(ws, new, base, now, base_ids)` is the merge as a
+function of its own, which a revert calls too. It takes `new` `""`, an
+erased drawing, whose merge may leave `""`. The applied op names the merged file, with its stroke count and
 box. Merging a change that already landed adds nothing, so a mirror
 resends a lost ink push as it is, its `base_ids` with it (sync_engine
 `_unlanded`). A merge that
 changes nothing returns the side it equals (the space compared on its
 known keys), so a resend mints no copy.
+
+**Suggestions** ([ai.md](ai.md#reviewing-changes)). In Reviewing, a
+person's strokes added, changed or erased in a group are one suggestion of
+theirs (kind `props`, the three `ops.INK_KEYS` together), however many
+saves they take. A new group is a `create`, and strokes drawn into one's
+own new group fold into it. A Reject merges: it sends the `before` file
+with `base_props {ink_url: after}`, so the strokes someone drew since stay
+and it never stops (`ai_revert._plan_props`). A rejected new drawing that
+someone drew into since is merged to empty, their strokes kept, and its
+block goes only when nothing of anyone else's is left; a Redo merges the
+recorded strokes back in.
 
 The same function runs where a client applies another side's drawing
 itself:
@@ -1454,6 +1476,62 @@ reach.
   once, with `fetch` `keepalive`, when the tab goes to the background
   (`visibilitychange` to hidden: a phone may freeze or end a hidden tab
   without a `pagehide`).
+- **One save of a group is on its way at a time** (`inkSaver.js`, the
+  group's lane). A save sent before the previous one is answered would
+  name the base from before it, and the server would merge the tab's own
+  unanswered save as someone else's.
+  - A stroke erased between the two would then come back, an undone
+    erasure would be lost again, and the second save could overtake the
+    first.
+  - A dense page against a NAS or an app's own server is slow enough for
+    that: the whole group is uploaded, and a merge costs about a second.
+  - A newer drawing waits (`again`) and goes at once when the save on its
+    way is answered, on the base that answer stored. A save that settles
+    with the group still dirty and nothing waiting puts it on the timer.
+  - A save's requests are all under its batch. Each `PUT` or `DELETE` it
+    sends, its own or one sent again as the page may go, is a transmission
+    of the same write.
+    - Whichever lands first, the others are answered from the op log. The
+      save settles once every transmission has, and its first answer moves
+      the draft's base.
+    - With no answer, the journal forgets the `PUT` if every failure came
+      with a status. If one may have landed, the `PUT` is owed.
+  - As the page may go (hidden or `pagehide`), the save on its way is made
+    to outlive it.
+    - One still uploading an older drawing is superseded: its PUT is
+      never sent, and the newest drawing goes now with keepalive.
+    - Otherwise the save's own requests go again with keepalive: its
+      `PUT` or `DELETE`, and its upload while that is not answered. The
+      newest drawing waits for the answer, and the journal keeps it.
+      - On `pagehide` such a save, still uploading a drawing named by its
+        hash, sends its `PUT` beside that upload.
+    - From then on what the save sends goes with keepalive.
+    - When the save's own upload is cut off after a `PUT` went beside it,
+      that `PUT` is owed with its upload, whatever it answered.
+  - Every request of a save is given up after `SAVE_TIMEOUT_MS` (60 s), so
+    a half-open connection never holds the group.
+  - `pending()` counts a drawing waiting behind a save on its way and an
+    owed PUT, so going hidden and leaving the page flush them.
+  - A flush that runs after the page changed (a follow-up, a retry)
+    decides whether an empty group goes by the block as its page showed it
+    to the last flush that saw it. It never reads the next page's tree and
+    threads.
+- **A PUT names its write** (`batch`, `ink-<tab>-<n>`, one per save).
+  - A PUT that may have landed with its answer lost (no answer, a 5xx, a
+    408 or 429, the timeout) is owed. The group's next save sends it again
+    first, the same body under the same batch.
+  - While it is out it is that save's PUT. A flush as the page goes sends
+    it again too, never a newer drawing on the base from before it, and
+    never supersedes it.
+  - A landed one is answered from the op log (`routers/blocks.py`,
+    `ops._replayed`: what it stored then and its seq) instead of being
+    applied twice. The newer drawing then goes on the base that answer
+    moved to.
+  - A 404 on it ends it (the block is not there). Any other failure leaves
+    it owed.
+  - A batch whose row the log has pruned since ([collab.md](collab.md)
+    "The op log": 300 rows, 24 hours or 2 MB a page) is applied again from
+    its old base, and so is one sent to a server that ignores `batch`.
 - **Every group's requests start at once**, none waiting for another
   group's. Nothing is sure to run once a closing page is gone, so a flush
   waiting for each group in turn would send the first alone.
@@ -1489,7 +1567,8 @@ reach.
     upload has landed finds no file.
   - A flush the page will live past keeps the upload-then-`PUT` order. So
     does a draft the server will have to merge (its block names another
-    file than the draft's base), even on `pagehide`.
+    file than the draft's base, and the tree is not merely behind this
+    tab's own last save: `inkStore.treeBehind`), even on `pagehide`.
   - So does a draft not named yet. Its `PUT` waits for the upload's
     answer, which a closed page never reads, and the journal brings the
     drawing back on the next visit.
@@ -1525,7 +1604,11 @@ reach.
     still be queued) and the ones `collabSession.retryableStatus` retries
     (408, 429). The draft is kept behind the sticky pill "Handwriting not
     saved: <detail>".
-  - 5xx and network errors retry after 2 s.
+  - 5xx and network errors retry after 2 s (with keepalive while the page
+    is hidden).
+  - An empty group's `DELETE` answered 404 for a block the page no longer
+    shows has gone through: its answer was lost, or another took the block.
+    It counts as landed, with no retry.
 - The page socket's hello and `/api/session` carry the server's `build`,
   and so does the op-log read a tab without its socket polls
   (`GET /pages/{id}/ops`, [collab.md](collab.md) "The client"). The client
@@ -2486,10 +2569,57 @@ reach.
   - A draft wins over the block's file until the upload replaces `ink_url`
     with the draft's. A remote `ink_url` change on a block with nothing
     unsaved drops the draft.
+    - Not before the page's tree has applied this tab's own last save of
+      it. A save's answer can come before its echo, and until then the tree
+      names the file the save replaced.
+      - Dropped then, the group would show that older file, and a stroke
+        drawn in the gap would build on it.
+      - `markSaved(id, ink, url, stored, at)` keeps `at`, the batch the
+        answer names as `{page, seq}` (its `page_id` and `seq`), as the
+        draft's `savedAt`.
+      - `setTreeApplied(fn)` hands the store the open page session's
+        `{pageId, seq}` (`collabSession.js` `applied`, -1 while a reload is
+        on its way). `inkFor` keeps the draft while that page's seq is
+        below `savedAt`.
+      - A draft without `savedAt` (a server that does not say), or of
+        another page, is dropped at the remote change.
+      - `treeBehind(id)` is the same test for a save the server stored as
+        sent (the draft's url is its base). The server then holds the
+        draft's base while the tree lags (the `pagehide` PUT beside its
+        upload, "Fences").
+    - Nor for a tree naming no file. A group that named one never names
+      none again, and a refetch's overlay of the group's insert puts `""`
+      back for a moment.
+    - `markSaved`'s merged-file follow-up carries the draft's save
+      generation (`gen`), so the follow-up of a save that a later one has
+      answered since changes nothing.
   - `loadInk` makes what it fetches a drawing through `ink.js` `loadedInk`
     (`upgradeV1`, then `withDefaults`). So a version 1 file (a copy that
     has not run the upgrade step) renders and, once edited, uploads as
     version 2.
+  - A fetch that fails is cached as missing (`null`) only until its retry.
+    What `retryableStatus` retries is tried again after 2 s, doubling to
+    30 s, and a 404 three times. A 401 or 403 is not tried again.
+    - A 404 is tried again because a peer's `pagehide` PUT goes beside its
+      upload, so the file can come a moment after the block names it.
+    - One timer serves every failed url. It forgets the due ones, so the
+      next `inkFor` fetches again, then bumps once.
+    - A merged file a save is waiting for (`markSaved`) is fetched by the
+      timer itself, and the draft takes it when it comes.
+    - Each fetch is given up after 60 s, so a half-open connection never
+      holds a group.
+    - `fileState(url)` is `'loaded'`, `'loading'`, `'failed'` (another try
+      is due), `'gone'` (no more tries) or `'unknown'`, and `fileOf(url)`
+      the loaded drawing or null.
+  - `markDeleting(id)` marks a group whose `DELETE` the saver has started,
+    and `isDeleting(id)` reads the mark.
+    - While the block is still on the page, a stroke starts a new group
+      rather than join one the deletion takes, and an undo that would fill
+      it waits.
+    - The mark is cleared when the `DELETE` is known not to have landed
+      (`unmarkDeleting`, an answer with a 4xx status) and by `dropDraft`.
+  - `onDropDraft(fn)` tells the saver of a dropped draft, so it forgets a
+    PUT it owed the old block.
   - A draft keeps its base's stroke ids (`baseIds`), which the save sends
     as `base_ids`.
   - A file loaded again for a block (the one a peer's save names, the
@@ -2500,9 +2630,9 @@ reach.
       survive the reload (`inkFor` hands `loadInk(url, known)` the drawing
       it last showed for the block).
   - `inkShown(block)` is what a layer and a card draw: `inkFor`'s drawing,
-    or the one shown last while the block's new file is on its way, so a
-    peer's save never blinks a group out. Edits read `inkFor`, which waits
-    for the file they change.
+    or the one shown last while the block's new file is on its way or
+    failed to load, so a peer's save never blinks a group out. Edits read
+    `inkFor`, which waits for the file they change.
   - **The journal** (`ink/inkJournal.js`) is the IndexedDB database
     `gamma-ink-journal`, store `drafts`, key `<workspace>/<block
     id>/<tab>`.
@@ -2556,6 +2686,12 @@ reach.
     - A block that names no file took none of those `PUT`s: one that
       lands names a file, and nothing names none again. The entry then
       counts from its own base.
+    - Nor did a block that still names the entry's own base. A `PUT` that
+      lands names its upload, and only a byte-identical revert names the
+      base again.
+      - The entry then comes back as it is. Otherwise it would count from
+        an upload that landed before a close cut its `PUT` off, and its
+        strokes would read as strokes the server deleted.
     - The upload alone would not tell: a flush the tab did not live
       through may have stored the upload and never sent the `PUT`.
     - Within the journal's 7 days a stored upload is never purged, the
@@ -2563,7 +2699,8 @@ reach.
       files").
     - The side this errs on is the server's. A `PUT` that left after its
       upload landed and never landed itself, its connection gone under it,
-      counts as landed too, so what only it carried is not brought back.
+      counts as landed too when someone has saved since (the block names a
+      third file). What only it carried is then not brought back.
   - `restoredInk(entry, {url, current, base, baseUrl, lost})` decides,
     pure.
     - When the file it counts from is the block's current `ink_url`, the
@@ -2642,7 +2779,7 @@ reach.
     `{keepalive: 'low'}`), asking again when it starts. A `PUT` waiting
     for its upload's answer may find the room gone and go plain.
   - It holds by drawing, until each settles, the upload, the `PUT` and the
-    `DELETE` it has on their way with keepalive (`inkFlightRef`).
+    `DELETE` it has on their way with keepalive (`flight`).
   - A group that does not fit goes as plain fetches, and a smaller one
     after it may still fit.
   - The bytes are the ledger's `bodyBytes` ([collab.md](collab.md)
@@ -2914,18 +3051,19 @@ reach.
       and the popup, since a cancelled `pointerdown` sends no `mousedown`.
       In rectangle mode the drag is `beginAreaDrag`, where a second contact
       under a pen is a palm, and the wrapper's own `onPointerDown` leaves
-      pens to this path. Otherwise it is `pdf/penSelect.js`.
-    - `beginPenSelect`: a stylus selects no text by itself, the browser
+      pens to this path. Otherwise it is `pdf/textDrag.js`, which a
+      mouse's press on the text or a mark over it shares ([ui-design.md](ui-design.md#the-pdf-viewer)).
+    - `beginTextDrag`: a stylus selects no text by itself, the browser
       pans with it, so the drag is read from its pointer events and the
       selection set from the caret under it (`shared/lib/caret.js`) with
       `setBaseAndExtent`, one path for the iPad, Android and a desktop's
       pen. A caret counts only in a text node of the text layer: over a gap
       the browsers answer the top of the layer, and the focus stays where
-      it was. Past 8 css px a press is a drag, and `data-pen-select` on the
+      it was. Past 8 css px a press is a drag, and `data-text-drag` on the
       viewer lets only the text answer the caret's hit test (app.css), so a
       highlight, a link box or ink over the text never stops it. Before
       that nothing is transparent, so a tap still lands on them.
-    - `PdfViewer`'s `selectionchange` waits while `data-pen-select` is set.
+    - `PdfViewer`'s `selectionchange` waits while `data-text-drag` is set.
       The lift calls `syncSelPopup(null, true)` as a mouse's release does,
       and the popup or the highlighter takes the selection. The bar of a
       highlight the highlighter made outlives the empty selection it leaves.
@@ -2938,7 +3076,9 @@ reach.
       `.inkTransformHandle`), the ruler's knob and ends, the zoom window's
       band and corner, a text box's width handle, band and open editor, a
       selected picture and its crop (`.pagePicture.selected`,
-      `.pictureCrop`), and the comment cards beside a PDF page. So a
+      `.pictureCrop`), and the page's own controls (`PAGE_CONTROLS`): the
+      comment cards beside a PDF page (`.commentMargin`) and the buttons of
+      an agent's change on it (`.reviewTag`, `markup/ReviewLayer.jsx`). So a
       picture placed while a pen is armed moves before the pen writes over
       it. With an ink tool armed, an unselected picture takes no pointer
       (`markup.css`), and ink draws over it.
@@ -3643,8 +3783,7 @@ reach.
     - `toggleInkOptions(which)` and `closeInkOptions` (the strip's buttons
       and keys);
     - `applyPencilUi(ui)` (a Pencil gesture's `{ui}`);
-    - `disarmInk` (a recording's Play) and `restorePen` (the guide's
-      `restore("pen")`).
+    - `disarmInk` (a recording's Play).
   - Leaving a page disarms the tool, and the strip stays open.
   - `inkUi` holds:
     - `open`;
@@ -3658,8 +3797,7 @@ reach.
       (`pencilActions.js` `stylusPen`, `inkPenPreset`).
   - `"shape"` is one of the reserved tool ids (`pencilActions.js`
     `RESERVED_TOOLS`), which the strip's effect that drops a removed or
-    hidden preset, its `restorePen` (the guide's `restore`) and `backTool`
-    read. `inkTool` for it is `{tool: "shape", kind: inkShapeKind, fill:
+    hidden preset and `backTool` read. `inkTool` for it is `{tool: "shape", kind: inkShapeKind, fill:
     inkShapeFill, style}`.
   - `toggleInkShape()` arms `"shape"` with its row open, or gives back
     `inkBack()`.
@@ -3689,10 +3827,10 @@ reach.
     encoded with. It carries the smoothing it draws with
     (`presetSmoothing`) and straightening onto the armed tool for the
     layer, never onto a stroke.
-  - `inkToolName(preset)` (`markup/MarkupToolbar.jsx`) reads "{color} pen",
-    "{color} ballpoint pen", "{color} brush pen", "{color} pencil",
-    "{color} calligraphy pen" and "{color} highlighter" (the line is not
-    named).
+  - `inkToolName(preset)` (`ink/InkLayer.jsx`, beside `inkColorName`)
+    reads "{color} pen", "{color} ballpoint pen", "{color} brush pen",
+    "{color} pencil", "{color} calligraphy pen" and "{color} highlighter"
+    (the line is not named).
   - `visibleTools(list)` is the list without the hidden ones, what the
     strip, the key table and the stylus's `backTool` read.
   - `inkBack()` is the previous distinct tool, the hand among them, else
@@ -3713,8 +3851,8 @@ reach.
   - They are `picked` (`pickInkTool`), `revealed`, `rulerRowOpened`,
     `rulerRowClosed`, `stripClosed`, `optionsToggled`, `optionsClosed`,
     `pencilUiApplied`, `disarmedForReplay` (`disarmInk`),
-    `disarmedForPage` (leaving a page), `penRestored` (`restorePen`) and
-    `hiddenDropped` (a removed or hidden preset armed).
+    `disarmedForPage` (leaving a page) and `hiddenDropped` (a removed or
+    hidden preset armed).
   - `armedTool({tool, readOnly, inkStale, inkTools, inkShapeKind,
     inkShapeFill, inkShapeStyle})` is `inkTool`, and `shapeStyleOf(inkPen)`
     the Shapes tool's style.
@@ -3746,18 +3884,31 @@ reach.
     - leaving the page forgets the rest.
 - `ink/useInkSave.js` over `ink/inkSaver.js`: the save.
   - The saver, `createInkSaver({blocksRef, setStatus, liveSaved, inkStore,
-    apiJson, API, keepaliveRoom, keeps}) → {flushInk, scheduleInk, pending}`, is
-    handed the draft store, the API and the keepalive room rather than
-    importing them. So `frontend/tests/inkSaver.test.mjs` drives it with
-    fakes and mock timers. A real close is the scratch scenario
-    `tests/e2e/tabClose.mjs`, apart from the browser suite.
+    apiJson, API, keepaliveRoom, keeps, hidden, timeoutMs}) → {flushInk,
+    scheduleInk, pending}`, is handed the draft store, the API and the
+    keepalive room rather than importing them.
+    - So `frontend/tests/inkSaver.test.mjs` drives it with fakes and mock
+      timers. `frontend/tests/inkSync.test.mjs` drives it with the real
+      draft store against a fake server that stores and merges as
+      `ops.merge_ink` does.
+    - A real close is the scratch scenario `tests/e2e/tabClose.mjs`, apart
+      from the browser suite.
+    - A group's save runs on its lane (`{ink, phase, batch, put,
+      superseded, again, done, …}`), one at a time per group ("Fences").
+      Only the save that made a lane clears it.
+    - A PUT that may have landed with its answer lost is the group's owed
+      PUT, sent again first under its batch.
+    - `hidden()` is whether the page is in the background, so a save that
+      follows one goes with keepalive. `timeoutMs` is `SAVE_TIMEOUT_MS`.
     - A group erased empty is `DELETE`d unless its block holds a caption
       or notes, or `keeps(id)`: a group with a comment thread
       (`comments/useInkThreads.js`), which is saved as an empty drawing.
-  - `useInkSave({focusedBlockId, blocksRef, setStatus, liveSaved, keeps}) →
-    {flushInk, scheduleInk}` keeps one for the page's life over the real
-    ones, asking the latest `keeps` it was given. App calls it after the
-    page's collab session, so its listeners register after collab's.
+  - `useInkSave({focusedBlockId, blocksRef, setStatus, liveSaved, keeps,
+    treeApplied}) → {flushInk, scheduleInk, pending}` keeps one for the
+    page's life over the real ones, asking the latest `keeps` it was given.
+    It registers `treeApplied` (the page session's `applied`) with
+    `inkStore.setTreeApplied`. App calls it after the page's collab
+    session, so its listeners register after collab's.
   - It flushes on `visibilitychange` when a save is pending (with
     keepalive when hidden), on `pagehide` when one is pending or any draft
     is dirty (keepalive, `leaving`), and when the open page changes. A
@@ -3765,15 +3916,21 @@ reach.
     alone ("Fences").
   - `scheduleInk()` puts the flush 700 ms after the last edit and at most
     5 s after the first unsaved one ("Fences"). `pending()` is whether one
-    waits on its timer.
+    waits on its timer, behind a group's save on its way, or as an owed
+    PUT.
+  - `flushInk()` resolves once the saves it started, and those it left a
+    newer drawing to, have settled with what follows them. Transcribe
+    awaits it before it reads the group's block.
   - The flush starts every dirty group's requests at once
     (`ink/inkFlush.js` `planFlush` says what each sends and which go with
     `keepalive`).
     - It uploads each draft (`POST /api/upload-ink`, the `serializeInk`
-      bytes) and PATCHes its block through `PUT /api/blocks/{id}`. The
-      `PUT` carries `inkProps` (the url, count and position),
-      `base_properties: {ink_url}`, the file the draft was edited from,
-      and `base_ids`, that file's stroke ids.
+      bytes) and PATCHes its block through `PUT /api/blocks/{id}`.
+    - The `PUT` carries `inkProps` (the url, count and position),
+      `base_properties: {ink_url}` (the file the draft was edited from),
+      `base_ids` (that file's stroke ids) and `batch` (the save's name for
+      the write). Its answer's `page_id` and `seq` go to `markSaved` as
+      `at`.
     - That is a server-side writer, so the change fans out over the page
       socket and reaches this tree like a remote op. Only the group's block
       itself (first stroke) is inserted through the tree.
@@ -3856,6 +4013,19 @@ reach.
       names a linked step by that entry's label.
     - `inkHistoryState` mirrors its lengths for the strip's buttons, and
       leaving the page empties it.
+    - An entry waits, with a pill, while it cannot step onto its groups as
+      they are (`inkHistory.js` `stepWaits`).
+      - If one group's `DELETE` has gone and its block is still on the
+        page, the pill is "Handwriting is still saving. Try again in a
+        moment.". The deletion would take what the step brings back.
+      - If one names a file still on its way, or one that failed with
+        another try due, the pill is "Handwriting is still loading. Try
+        again in a moment.", and the fetch starts. Stepped without the
+        file, the step would replace what it holds.
+      - A file gone for good does not hold an entry: it steps onto the
+        drawing it had.
+      - The linked call from the block history (`from`) never waits, so its
+        two halves stay one step.
     - A group whose block is gone is re-inserted when an entry brings
       strokes back, its old draft dropped first (`inkStore.dropDraft`).
     - The block coming back is a fresh one with no file, so its upload
@@ -3917,7 +4087,17 @@ reach.
   - **The journal pill**: `inkStore.onInkRestored` raises "Unsaved
     handwriting from a previous visit was restored." with `{label:
     t("Discard"), run}`, once per block (a block is restored at most once
-    a visit). It schedules the flush that saves the restored draft.
+    a visit). It schedules the flush that saves the restored draft. On a
+    page made read-only since, *Discard* does nothing and says "This page
+    can't be changed now, so the handwriting stays as it is."
+  - **A page set to Reading** ([ai.md](ai.md#reading-a-page)) restores
+    nothing while it is open (`useInkDocument`'s `reading`,
+    `inkStore.holdRestores(fn)`): `restoreFor` leaves the journal's entries
+    where they are, and a restore under way stops before it makes the
+    draft. A draft that only waited would still be dirty, and the next
+    flush elsewhere would send it to a page that refuses it. Lifting
+    Reading (`releaseRestores()`) restores the page's groups, with their
+    pill.
 - `ink/inkHistory.js` (pure; `frontend/tests/inkHistory.test.mjs`): the
   stroke history's rules, which `useInkDocument` runs on `inkHistRef`.
   - `recordEntry(h, changes, {label, pass, link})` adds an edit's entry,
@@ -3927,6 +4107,9 @@ reach.
     since.
   - `passFold(h, changes, pass)` and `foldInto(last, changes, held)` fold
     an eraser pass's flushes into one entry.
+  - `stepWaits(entry, {blockOf, hasDraft, deleting, fileState})` is why an
+    entry cannot step yet: `{saving}` or `{loading: url}` (`inkUndo`'s
+    pills), else null.
   - `takeEntry(h, redo, from)` takes the entry a step undoes or redoes.
     With `from`, it takes the newest only when that carries the link
     `from`.
@@ -3949,6 +4132,15 @@ reach.
   - `splitsGroup(before, bytes, count)` says when strokes start the
     surface's next group, and `pasteTooBig(page, strokes, size)` when no
     group can hold a paste.
+  - `pickGroup(active, page, size, bytes, count, {blocks, closed, draftOf,
+    fileOf, makeId}) → {id, before}` is the group strokes land in and its
+    strokes so far, read as they apply.
+    - That is the current group with its draft, else its loaded file, else
+      a fresh file when it names none.
+    - A full group is passed over for a new one. So is a group naming a
+      file that is not here (it failed to load, or the tree moved on to one
+      not loaded yet), so strokes never replace strokes that have not
+      arrived.
   - `eraseManyChanges` and `eraseAlongChanges` are the erasers' changes
     through the eraser filter.
 - `ink/useInkStrokes.js`: the strokes, `useInkStrokes({focusedBlockId,
@@ -3960,7 +4152,10 @@ reach.
     id}`, through `inkEdits.js currentGroup`). Leaving the page forgets
     it, so the next stroke starts a fresh group, and so does a group that
     `closedGroup(id)` says has a comment thread
-    (`comments/useInkThreads.js`).
+    (`comments/useInkThreads.js`). So does a group whose empty-group
+    `DELETE` has gone while its block is still on the page
+    (`inkStore.isDeleting`), since the deletion would take the stroke with
+    it.
   - A new group is found through `blocksRef`, once a render has put its
     block in the tree.
   - `handleInkStroke(page, stroke, size, {label})` (the layers'
@@ -3971,6 +4166,17 @@ reach.
     - A group no draft holds has its saved file loaded first, so a stroke
       never replaces strokes that have not arrived yet. Otherwise the
       stroke applies within the layer's call.
+      - `readyFor` waits only for a file on its way or never asked for, for
+        3 s at most. A file that failed is not waited for.
+    - The group and its strokes are read when the stroke applies
+      (`groupFor`, `inkEdits.js pickGroup`), with no wait between that and
+      the `applyInk`.
+      - So pen-ups that waited for one file each land on the draft the one
+        before made.
+      - The base the edit names (`useInkDocument.js`, the tree's url) is the
+        file its strokes came from.
+    - A stroke whose wait spans a page change is dropped: it has no page
+      to land on.
     - It starts a new group on the same surface when the current one would
       pass `GROUP_SPLIT_BYTES` (3 MB) or `MAX_STROKES` with the stroke.
     - On a sheet (`page` its id) the group's file is a canvas. A stroke in
@@ -4101,10 +4307,10 @@ reach.
       edit")`).
     - `transcribe` ("Transcribe a selection", below).
     - `redraw` and `to-text` (Redraw as shapes, Convert to text,
-      `askAboutSelection`): one request to `/api/ai/ink/shapes` or `/text`
-      with no model (the server asks the handwriting model), a task row (`ai.addTask`,
-      `ai.updateTask`, the tasks store's local rows) and a pill while it
-      is out. `ai` is null in a shared page's view, which has none, and a
+      `askAboutSelection`) send one request to `/api/ai/ink/shapes` or
+      `/text` with no model, since the server asks the handwriting model. A
+      task row (`ai.addTask`, `ai.updateTask`, the tasks store's local rows)
+      and a pill show while it is out. `ai` is null in a shared page's view, which has none, and a
       page view has one request at a time (`aiRef`); leaving the page
       aborts it ([handwriting_ai.md](handwriting_ai.md#asking)).
       - A redraw is applied as one entry, `T("ink redraw as shapes")`,
@@ -4359,7 +4565,11 @@ reach.
   context carries for the handwriting commands (under `app/App.jsx`
   below).
 - `markup/` ([text_boxes.md](text_boxes.md) "Client"):
-  - `MarkupToolbar.jsx` `MarkupToolbar` is the strip. Its first row
+  - `MarkupToolbar.jsx` `MarkupToolbar` is the strip, a lazy surface of
+    App's (`lazySurface`, [frontend-refactor.md](frontend-refactor.md#lazy-boundaries)):
+    its chunk is fetched when the pointer or focus reaches the pen button,
+    its row in the viewer's ⋯ menu or a sheet's pen, and once the library
+    is idle, so a Pencil gesture, a key or a tour finds it in. Its first row
     (`.pdfInkRow`) is five groups split by `.pdfInkSep`: the presets; the
     eraser, the lasso, the Text tool and the Picture button; the hand;
     **More** and close; and the history buttons last, whose labels follow
@@ -4404,9 +4614,10 @@ reach.
       past the ninth place), and *Hide* says "Blue pen hidden." with
       *Show*. `[` / `]` say "Blue pen · 2.8 pt." (`useStripKeys`).
     - The name is the preset's colour and kind in words, as the button's
-      label spells them (`inkToolName(preset)`, which `MarkupToolbar.jsx`
-      exports beside `moveTool(tools, id, to)`, the reorder a drop and Move
-      left / right share).
+      label spells them (`inkToolName(preset)`, `ink/InkLayer.jsx`'s, so
+      the strip's keys and Settings read it without the strip's chunk);
+      `MarkupToolbar.jsx` exports `moveTool(tools, id, to)`, the reorder a
+      drop and Move left / right share.
     - The options rows (`.pdfInkSub`):
       - A preset's holds the three captioned sub-rows (`.inkOptRow` with an
         `.inkOptCaption`).
@@ -4470,7 +4681,7 @@ reach.
       shared `useDragOrder` (`shared/ui/useDragOrder.js`) in its "hold"
       start, its button the `data-order-id` slot and `.pdfInkBar` its
       bounds (the hook is in [ui-design.md](ui-design.md#reorder-by-dragging-shareduiusedragorderjs);
-      Settings' bar lists drag by a grip with it). The strip takes no
+      Settings' tile editors drag their tiles across zones with it). The strip takes no
       `keyProps`: Move left / right in a preset's menu is its keyboard way.
       - A mouse past 6 px, or a touch or pen past `HOLD_MS` 500 ms from
         `shared/ui/press.js`, takes `setPointerCapture`, draws the
@@ -4746,6 +4957,27 @@ reach.
     straight line, a shape, a shape edit, a style, a line and a fill
     change, a redraw as shapes ("ink redraw as shapes") and a conversion
     to text ("ink conversion to text").
+- **A suggestion drawn on the group** ([ai.md](ai.md#reviewing-changes)).
+  `InkLayer.inkChangeOf(change, ink)` reads an ink `props` change: its
+  `before` file (loaded through `inkStore.loadInk`) against the group as
+  drawn. It answers `{added, erased, box}`, cached per drawing and URL, and
+  null while the file loads, for a create, or when nothing changed.
+  - `ink/inkReview.js` `strokeDiff(before, now)` (pure;
+    `frontend/tests/inkReview.test.mjs`) diffs by stroke id. A drawn stroke
+    not in the before file whose `from` is an erased stroke's lineage
+    (`from ?? id`) is the kept remainder of a partial erasure, not an added
+    stroke. The compare is memoised per drawn stroke object, so a draft
+    compares only the strokes it changed.
+  - `useInkReview` and `<InkReview>` draw it in the ink plane's SVG: the
+    erased strokes faded red under the plane's strokes, the added and
+    changed ones tinted green over them (`feFlood` / `feComposite` filters,
+    `markup.css .inkReviewFlood.added` / `.erased`). A remainder drawn
+    plainly covers its faded original, so only the cut part shows red.
+  - The overlay leaves out culled groups and the groups a replay draws as
+    they stood, and hides the selection while it is dragged or reshaped, as
+    the plane does.
+  - The frame is the union box of those strokes. A new drawing is framed
+    whole, as an agent's is.
 
 ## Server
 

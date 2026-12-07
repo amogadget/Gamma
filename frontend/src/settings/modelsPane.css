@@ -1,0 +1,146 @@
+/* Settings → AI → Models (SettingsAi.jsx): the connection cards
+   (ConnectionCard.jsx), the first run's service tiles and the connect
+   dialog's one-line summaries of an edit (ProviderForm.jsx). Lazy, with
+   the Settings chunk. */
+
+/* A card: the logo, the body (head line with name, billing tag, status
+   and fix; the credential; the model chips; the plan's line), the actions
+   at the end. In a section's card each connection is one of its rows, a
+   media row on the grid (docs/dev/ui-design.md "Grid and alignment"):
+   the logo in a 32 px mark on S1 (the kit's .aiProvAvatar tile, as a
+   PersonRow's), the body on S2m, the actions ending on E1, a hairline
+   between two from S2m (a row after them draws its own from its text). */
+.aiConnCard {
+  --set-rule-at: calc(var(--layout-text-media) - 1px);
+  display: grid;
+  grid-template-columns: var(--layout-media) minmax(0, 1fr) auto;
+  column-gap: var(--layout-gutter);
+  align-items: start;
+  min-width: 0;
+}
+.settingsPane .setGroup > .aiConnCard:not(.setRow) { position: relative; margin: 0; padding: var(--space-4) var(--set-pad-x); min-height: var(--layout-row); }
+.setGroup > .aiConnCard + :is(.aiConnCard, .setRow)::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  inset-inline: var(--set-rule-at) 0;
+  height: 1px;
+  background: var(--border-subtle);
+  pointer-events: none;
+}
+/* The mark stands at the card's top, beside the head line. */
+.aiConnCard > .aiConnLogo { align-self: start; }
+.aiConnBody { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
+/* The head line is the mark's height, its name centred on the mark. */
+.aiConnHead { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); min-height: var(--layout-media); }
+.aiConnName { font-size: var(--fs-md); line-height: var(--lh-label); font-weight: 500; color: var(--text-primary); overflow-wrap: anywhere; }
+.aiConnHead .uiTag { margin-inline-start: 0; }
+.aiConnStatus { flex: 0 1 auto; }
+/* Nothing checked yet: muted words beside their glyph, no pill, so the
+   billing tag before it is the only tag at rest. */
+.aiConnStatus[data-kind="unchecked"] { padding-inline: 0; border-color: transparent; background: none; }
+.aiConnLine { font-size: var(--fs-xs); line-height: var(--lh-caption); color: var(--text-hint); overflow-wrap: anywhere; }
+.aiConnLine.warn { color: var(--warn-text); }
+/* The chips are buttons (a click checks the model again): 8 apart. */
+.aiConnModels { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); margin-top: var(--space-1); }
+.aiConnModel { gap: var(--space-1); padding-inline-end: var(--space-4); }
+button.aiConnModel { border: none; font-family: inherit; cursor: pointer; }
+button.aiConnModel:hover:not(:disabled) { background: var(--bg-hover); }
+button.aiConnModel:disabled { cursor: default; }
+.aiConnMore { color: var(--text-secondary); }
+.aiConnEmpty { font-size: var(--fs-xs); line-height: var(--lh-caption); color: var(--danger); }
+.aiConnPlan {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 0;
+  border: 0;
+  background: none;
+  font-family: inherit;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-caption);
+  color: var(--accent-text);
+  cursor: pointer;
+  font-variant-numeric: tabular-nums;
+}
+.aiConnPlan:hover { text-decoration: underline; }
+.aiConnActions { display: flex; align-items: center; gap: var(--space-4); min-height: var(--layout-media); }
+/* A narrow pane: the actions under the body, from S2m. */
+@container settings-pane (max-width: 36rem) {
+  .aiConnCard { grid-template-columns: var(--layout-media) minmax(0, 1fr); }
+  .aiConnActions { grid-column: 2; margin-top: var(--space-4); }
+}
+
+/* The first run, a plain section in the pane's flow: a lead line on S0
+   over every way to connect, each group's caption on S0 too (the column's
+   edge, as the section titles), the tiles and the filter spanning the
+   pane's column. */
+.aiConnLead { margin: 0; font-size: var(--fs-sm); line-height: var(--lh-label); color: var(--text-secondary); }
+.settingsPane > .aiConnServices { margin-top: var(--layout-block-pad); }
+.aiConnServices { display: flex; flex-direction: column; gap: var(--layout-inset); min-width: 0; }
+.aiConnServiceSearch { flex: none; max-width: none; }
+.aiConnModelSearch { max-width: none; }
+
+/* An edit's service and credential, a line each, with the button that
+   opens the step. */
+.aiConnSummary { display: flex; align-items: center; gap: var(--space-4); min-width: 0; }
+.aiConnSummaryGlyph { display: inline-flex; flex-shrink: 0; color: var(--text-muted); }
+.aiConnSummaryText { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; font-size: var(--fs-sm); line-height: var(--lh-label); color: var(--text-primary); overflow-wrap: anywhere; }
+.aiConnSummaryName { font-weight: 500; }
+
+/* The connect dialog's service tiles, a group per way to connect under a
+   caption with its icon; its picked models as chips (.categoryTag, the look
+   of page labels); and the Models step's checklist with what the catalogs
+   know of each model (the model menu's ModelFacts). A group's caption is
+   an in-card sub-group caption (12/16/600 in the hint voice), 4 above its
+   tiles, the groups 16 apart. */
+.aiServiceGroup { display: flex; flex-direction: column; gap: var(--layout-label-gap); }
+.aiServiceCaption {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-caption);
+  font-weight: 600;
+  color: var(--text-hint);
+}
+.aiServiceCaption svg { flex-shrink: 0; }
+/* A chip's × is a button: the chips 8 apart. */
+.aiModelChips { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); }
+/* The search and its refresh, the name and its Add: two buttons' room apart. */
+.aiConnForm .aiProvPwForm { gap: var(--space-4); }
+/* The checklist is a grid whose rows share its columns (subgrid): the
+   checkbox, the name, a "not listed" tag, then each fact in a column of
+   its own (pictures, context, price), so they line up down the list. */
+.aiModelList {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) repeat(4, auto); align-content: start;
+  column-gap: var(--space-4); max-height: min(260px, 40vh); margin: var(--space-2) 0 var(--space-5);
+}
+.aiModelList > * { grid-column: 1 / -1; }
+.aiModelList .docPickerItem { display: grid; grid-template-columns: subgrid; column-gap: inherit; }
+.aiModelList .uiTag { grid-column: 3; justify-self: start; margin-inline-start: 0; }
+.aiModelList .modelMenuFacts { display: contents; }
+.aiModelList [data-fact="vision"] { grid-column: 4; }
+.aiModelList [data-fact="context"] { grid-column: 5; justify-self: end; }
+.aiModelList [data-fact="price"] { grid-column: 6; justify-self: end; }
+/* A phone: the name takes the row's width, its tag and facts a line under
+   it, still in their columns. */
+@media (max-width: 480px) {
+  .aiModelList .docPickerItem { row-gap: var(--space-1); }
+  .aiModelList .attachName { grid-column: 2 / -1; }
+  .aiModelList :is(.uiTag, [data-fact]) { grid-row: 2; }
+}
+
+/* What each task uses › Translation: its pick said in the hint, the
+   control a ghost button naming the pane it leads to (a link, not a
+   menu's outline), amber while the pick is no longer offered. */
+.aiTaskLink { gap: var(--space-2); }
+.aiTaskMissing .aiTaskLink { color: var(--warn-text); }
+/* A narrow pane: the link goes under its words, its own words on S2 (its
+   padding and edge given back, as at the row's end), as the other tasks'
+   menus do, rather than squeeze them into a column beside it. */
+@container settings-pane (max-width: 36rem) {
+  .setRow.btnRow.aiTaskLinkRow { grid-template-columns: var(--set-icon-col) minmax(0, 1fr); row-gap: var(--space-4); }
+  .setRow.btnRow.aiTaskLinkRow > .aiTaskLink { grid-column: 2 / -1; justify-self: start; inset-inline: calc(-1 * (var(--space-5) + 1px)) auto; }
+}

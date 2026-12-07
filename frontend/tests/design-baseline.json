@@ -1,11 +1,55 @@
 {
+  "collaboration/zoteroLink.css": {
+    "space": 6
+  },
+  "documents/viewers/viewers.css": {
+    "space": 4
+  },
+  "explorer/explorer.css": {
+    "space": 13
+  },
+  "explorer/tree.css": {
+    "space": 12
+  },
   "guide/guide.css": {
     "color": 5,
-    "shadow": 4
+    "shadow": 4,
+    "space": 58
+  },
+  "inbox/inbox.css": {
+    "space": 8
+  },
+  "library/library.css": {
+    "space": 87
+  },
+  "markup/markup.css": {
+    "space": 7
+  },
+  "notebook/notebook.css": {
+    "space": 16
+  },
+  "recording/recording.css": {
+    "space": 15
   },
   "shared/styles/app.css": {
-    "color": 80,
+    "color": 78,
     "shadow": 3,
-    "family": 2
+    "family": 2,
+    "space": 796
+  },
+  "shared/ui/diagram.css": {
+    "space": 9
+  },
+  "tasks/tasks.css": {
+    "space": 7
+  },
+  "transfers/importReview.css": {
+    "space": 35
+  },
+  "vault/vault.css": {
+    "space": 2
+  },
+  "workspace/workspace.css": {
+    "space": 6
   }
 }

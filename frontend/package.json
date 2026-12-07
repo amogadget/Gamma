@@ -15,7 +15,9 @@
     "e2e:latex": "node tests/e2e/latexEditor.mjs",
     "i18n": "node tools/i18n.mjs",
     "i18n:audit": "node tools/i18n-audit.mjs",
-    "copy-tokens": "node tools/copy-tokens.mjs"
+    "copy-tokens": "node tools/copy-tokens.mjs",
+    "help-clips": "node tools/helpClips.mjs",
+    "clip-frames": "node tools/clipFrames.mjs"
   },
   "dependencies": {
     "@codemirror/commands": "^6.11.0",
@@ -26,12 +28,17 @@
     "@codemirror/view": "^6.43.9",
     "@fontsource-variable/inter": "^5.3.0",
     "@lezer/highlight": "^1.2.3",
+    "citeproc": "2.4.63",
     "diff-match-patch": "^1.0.5",
     "dompurify": "^3.4.16",
     "fractional-indexing": "^3.4.0",
     "highlight.js": "^11.12.0",
     "katex": "^0.16.45",
+    "mdast-util-gfm": "^3.1.0",
+    "mdast-util-math": "^3.0.0",
     "mermaid": "^12.0.0",
+    "micromark-extension-gfm": "^3.0.0",
+    "micromark-extension-math": "^3.1.0",
     "pdfjs-dist": "4.4.168",
     "perfect-freehand": "^1.2.2",
     "react": "~19.2.9",
@@ -42,8 +49,6 @@
     "rehype-raw": "^7.0.0",
     "rehype-sanitize": "^6.0.0",
     "remark-breaks": "^4.0.0",
-    "remark-gfm": "^4.0.1",
-    "remark-math": "^6.0.0",
     "tesseract.js": "7.0.0",
     "tesseract.js-core": "7.0.0"
   },

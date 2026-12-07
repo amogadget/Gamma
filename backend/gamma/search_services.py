@@ -1,5 +1,5 @@
-"""The services behind the agent's online search (Settings → AI → Tool usage →
-Online search): the stored settings, the engines and their adapters in one
+"""The services behind the agent's online search (Settings → AI → Tools & permissions →
+Web): the stored settings, the engines and their adapters in one
 module, the way translate_engines.py keeps the translators.
 
 General web search (the ``search_web`` tool) goes through one of ``ENGINES``:

@@ -1,19 +1,21 @@
 """Skills on the chat's computer side (gamma/skills.py; routers/local_agents.py
-``/chat/turns``, gamma/local_agents/chats.py ``begin`` and ``skill_of``,
+``/chat/turns``, gamma/local_agents/chats.py ``begin`` and ``skills_of``,
 home.py's claims, prompt.py ``build_chat``, runner.py ``_ChatTurn``;
 docs/dev/skills.md, docs/dev/local_agents.md "The prompts"): a message
-that runs a skill of the account's keeps ``{id, name, args}`` on the
-person's message, its text the arguments, and titles the conversation
-``/name args``; its turn's prompt carries the instructions in a section of
-their own before the message, ``$ARGUMENTS`` replaced and their fences
-broken; a skill run with no arguments is a message; a skill the account no
-longer has is refused (400, kind "skill"), and one deleted before the turn
-starts fails it rather than run without it; a fresh session's earlier
-messages show it as ``/name args``; a message with a skill never steers.
-Against the stand-in Codex (tests/fake_agents/) on the sample paper as a
-work folder of this computer (test_local_agents_runner's fixtures). The far
-side (the claim's instructions, a computer that does not announce skills)
-is test_computer_chats.py's and test_remote_chat.py's."""
+that runs skills of the account's keeps ``[{id, name, args}]`` on the
+person's message, each name as typed, its text whole with their mentions,
+and titles the conversation by its text; its turn's prompt carries each
+one's instructions in a section of its own before the message, in the order
+of the mentions, ``$ARGUMENTS`` replaced and their fences broken; a skill
+run with no arguments is a message; a skill the account no longer has is
+refused (400, kind "skill"), and one deleted before the turn starts fails it
+rather than run without it; an older tab's one ``skill`` is read with its
+mention put back; a fresh session's earlier messages show the mentions; a
+message with a skill never steers. Against the stand-in Codex
+(tests/fake_agents/) on the sample paper as a work folder of this computer
+(test_local_agents_runner's fixtures). The far side (the claim's
+instructions, a computer that does not announce skills) is
+test_computer_chats.py's and test_remote_chat.py's."""
 
 import json
 from types import SimpleNamespace
@@ -83,11 +85,12 @@ def _message(prompt: str) -> str:
 def test_a_skill_turn_keeps_the_skill_and_its_prompt_carries_the_instructions(lab, disk, skill):
     f = _folder(lab, disk)
     tighten, refs = skill["tighten"], skill["check-refs"]
-    # the name the chat read may be older: the catalog's is kept, found by the id
-    made = _say(lab.owner, f.page, "the methods section", skill=_ran(tighten, "the methods section", "old-name"))
+    # the name the chat read may be older: it is kept as typed, the text's mention, and the id finds the skill
+    ran = _ran(tighten, "the methods section", "old-name")
+    made = _say(lab.owner, f.page, "/old-name the methods section", skills=[ran])
     person = made["conversation"]["messages"][0]
-    assert (person["text"], person["skill"]) == ("the methods section", _ran(tighten, "the methods section"))
-    assert made["conversation"]["title"] == "/tighten the methods section"
+    assert (person["text"], person["skills"]) == ("/old-name the methods section", [ran])
+    assert made["conversation"]["title"] == "/old-name the methods section"
     assert runner.wait_idle(60)
     assert _messages(lab, f.page)[1]["state"] == "done"
     [prompt] = _prompts(disk)
@@ -95,25 +98,32 @@ def test_a_skill_turn_keeps_the_skill_and_its_prompt_carries_the_instructions(la
     assert OWNER in section.split("```markdown\n", 1)[0]                  # whose request the instructions are
     assert "Tighten the methods section, keeping every claim." in section   # $ARGUMENTS is the arguments
     assert "Never touch $ARGUMENTS." in section                              # \$ARGUMENTS is the word
-    assert "``​`latex" in section and section.count("```") == 2        # its own fence cannot close the block
-    assert _message(prompt) == "the methods section"
+    assert "``\u200b`latex" in section and section.count("```") == 2        # its own fence cannot close the block
+    assert _message(prompt) == "/old-name the methods section"
 
     # no arguments is a message too; a body that names none reads them in the message alone
-    _say(lab.owner, f.page, "  ", skill=_ran(refs))
+    _say(lab.owner, f.page, "/check-refs", skills=[_ran(refs)])
     assert runner.wait_idle(60)
-    _say(lab.owner, f.page, "Mind the appendix.", skill=_ran(refs, "Mind the appendix."))
+    _say(lab.owner, f.page, "Mind the appendix. /check-refs", skills=[_ran(refs)])
     assert runner.wait_idle(60)
-    first, second = _prompts(disk)[1:]
-    assert "Check that every reference resolves.\n```" in _section(first, "check-refs") and _message(first) == ""
-    assert "Mind the appendix." not in _section(second, "check-refs") and _message(second) == "Mind the appendix."
-    assert [m["state"] for m in _messages(lab, f.page) if m["role"] == "agent"] == ["done"] * 3
+    # several: a section each, in the order of the mentions
+    _say(lab.owner, f.page, "/check-refs then /tighten the intro",
+         skills=[_ran(refs, "then the intro"), _ran(tighten, "the intro")])
+    assert runner.wait_idle(60)
+    first, second, both = _prompts(disk)[1:]
+    assert "Check that every reference resolves.\n```" in _section(first, "check-refs") and _message(first) == "/check-refs"
+    assert "Mind the appendix." not in _section(second, "check-refs")
+    assert _message(second) == "Mind the appendix. /check-refs"
+    assert both.index("## The skill /check-refs\n") < both.index("## The skill /tighten\n")
+    assert "Tighten the intro, keeping every claim." in _section(both, "tighten")
+    assert [m["state"] for m in _messages(lab, f.page) if m["role"] == "agent"] == ["done"] * 4
 
 
 def test_a_skill_the_account_no_longer_has_is_refused_and_one_deleted_before_the_start_fails(
         lab, disk, skill, monkeypatch):
     f = _folder(lab, disk)
     r = lab.owner.post("/api/local-agents/chat/turns",
-                       json={"bucket": f.page, "text": "x", "skill": {"id": "noSuchSkill", "name": "gone-one"}})
+                       json={"bucket": f.page, "text": "/gone-one x", "skills": [{"id": "noSuchSkill", "name": "gone-one"}]})
     assert (r.status_code, r.json()["kind"]) == (400, "skill") and "/gone-one" in r.json()["detail"]
     assert _say(lab.owner, f.page, " ", status=400)["detail"] == "Write a message first."
 
@@ -124,17 +134,20 @@ def test_a_skill_the_account_no_longer_has_is_refused_and_one_deleted_before_the
         return queue(*args, **kwargs)
 
     monkeypatch.setattr(runner, "queue_chat", deleted_meanwhile)
+    # a tab from before several sends its one skill, the mention cut off its text: kept as a message now is
     _say(lab.owner, f.page, "the abstract", skill=_ran(skill["tighten"], "the abstract"))
     assert runner.wait_idle(60)
-    reply = _messages(lab, f.page)[-1]
+    person, reply = _messages(lab, f.page)[-2:]
+    assert (person["text"], person["skills"]) == ("/tighten the abstract", [_ran(skill["tighten"], "the abstract")])
     assert (reply["state"], reply["error"]) == ("failed", chats.SKILL_GONE.format(name="tighten"))
     assert _prompts(disk) == []                                              # the agent never ran
 
 
 def test_a_message_with_a_skill_never_steers(lab, skill):
-    r = lab.owner.post("/api/local-agents/chat/turns/someTurn1/steer",
-                       json={"id": "steer1", "text": "and the title", "skill": _ran(skill["tighten"], "and the title")})
-    assert (r.status_code, r.json()["detail"]) == (409, routes.SKILL_STEERS)
+    for ran in ({"skills": [_ran(skill["tighten"], "and the title")]}, {"skill": _ran(skill["tighten"], "and the title")}):
+        r = lab.owner.post("/api/local-agents/chat/turns/someTurn1/steer",
+                           json={"id": "steer1", "text": "/tighten and the title", **ran})
+        assert (r.status_code, r.json()["detail"]) == (409, routes.SKILL_STEERS)
 
 
 def test_the_earlier_messages_show_a_skill_message_as_its_command():
@@ -142,17 +155,25 @@ def test_the_earlier_messages_show_a_skill_message_as_its_command():
                 {"role": "agent", "text": "Tightened."},
                 {"role": "user", "text": "", "skill": {"id": "b", "name": "check-refs", "args": ""}},
                 {"role": "agent", "text": "All resolve."},
-                {"role": "user", "text": "Now the title."}]
-    assert chats.earlier_of(messages, 4, messages[4]) == [
+                {"role": "user", "text": "And /tighten the title.", "skills": [{"id": "a", "name": "tighten", "args": "the title."}]},
+                {"role": "agent", "text": "Done."},
+                {"role": "user", "text": "Now the abstract."}]
+    assert chats.earlier_of(messages, 6, messages[6]) == [
         {"role": "owner", "text": "/tighten the methods"}, {"role": "agent", "text": "Tightened."},
-        {"role": "owner", "text": "/check-refs"}, {"role": "agent", "text": "All resolve."}]
+        {"role": "owner", "text": "/check-refs"}, {"role": "agent", "text": "All resolve."},
+        {"role": "owner", "text": "And /tighten the title."}, {"role": "agent", "text": "Done."}]
 
 
-def test_a_far_claims_skill_is_kept_in_shape():
-    assert home._skill(None) is None
-    assert home._skill({"name": "tighten", "instructions": "Do it."}) == {"name": "tighten", "instructions": "Do it."}
+def test_a_far_claims_skills_are_kept_in_shape():
+    assert home._skills({}) == []
+    one = {"name": "tighten", "instructions": "Do it."}
+    assert home._skills({"skills": [one, {"name": "check-refs", "instructions": "Check."}]}) == [
+        one, {"name": "check-refs", "instructions": "Check."}]
+    assert home._skills({"skill": one}) == [one], "a server before several sends its one skill"
+    assert home._skills({"skills": [one], "skill": {"name": "x", "instructions": None}}) == [one]
     # a name no skill has reads as none in the heading; instructions of another shape fail the turn
-    assert home._skill({"name": "../## x", "instructions": "Do it."})["name"] == "skill"
-    assert home._skill({"name": "tighten", "instructions": 3}) == {"name": "tighten", "instructions": None}
-    long = home._skill({"name": "tighten", "instructions": "x" * (skills.MAX_RENDERED + 10)})
-    assert len(long["instructions"]) == skills.MAX_RENDERED
+    assert home._skills({"skills": [{"name": "../## x", "instructions": "Do it."}]})[0]["name"] == "skill"
+    assert home._skills({"skills": [{"name": "tighten", "instructions": 3}]}) == [{"name": "tighten", "instructions": None}]
+    assert home._skills({"skills": "x"}) == [{"name": "skill", "instructions": None}]
+    long = home._skills({"skills": [{"name": "tighten", "instructions": "x" * (skills.MAX_RENDERED + 10)}]})
+    assert len(long[0]["instructions"]) == skills.MAX_RENDERED

@@ -4,7 +4,7 @@
 // and a stand-in account server both trust (../fakeCloud.mjs). The suite's
 // server gets cloud sign-in from its admin; an account links its Gamma Cloud
 // identity through the real round trip (the share popover's link action →
-// Settings → Account → Link, the fake authorizing at once), then publishes a
+// Settings → Account & sync › Gamma Cloud's Link, the fake authorizing at once), then publishes a
 // page from the share popover: its pretty address on the share host's page
 // host (GAMMA_PAGE_HOST={username}-pages.localhost — Chromium resolves every
 // *.localhost name to the loopback itself, no DNS) opening in the share view
@@ -66,7 +66,7 @@ export async function publishScenarios(env) {
       await page.getByRole("button", { name: "Account & settings", exact: true }).click();
       await page.getByRole("menuitem", { name: "Settings…", exact: true }).click();
       await page.getByRole("navigation", { name: "Settings categories" }).getByRole("button", { name: "Account & sync", exact: true }).click();
-      const row = page.locator('.setRow[data-setting="Gamma Cloud"]');
+      const row = page.locator('.setRow[data-setting="Cloud account"]');
       await row.locator(".uiTag", { hasText: "linked" }).waitFor();
       const syncRow = page.locator('.setRow[data-setting="Settings sync"]');
       await until(() => syncRow.locator(".settingDesc").textContent().then((t) => t.startsWith("Synced with Gamma Cloud")),
@@ -186,12 +186,13 @@ export async function publishScenarios(env) {
       await page.getByRole("menuitem", { name: "Settings…", exact: true }).click();
       const nav = page.getByRole("navigation", { name: "Settings categories" });
       await nav.getByRole("button", { name: "Account & sync", exact: true }).click();
-      const row = page.locator(".aiProvRow[data-publication]");
+      const row = page.locator(".syncRow[data-publication]");
       await row.waitFor();
       assert((await row.textContent()).includes("1 published page"), "the count of published pages");
       await nav.getByRole("button", { name: "Workspaces", exact: true }).click();
-      await page.getByText("No clones or Zotero links yet.", { exact: true }).waitFor();
-      assertEq(await page.locator(".aiProvRow", { hasText: "clone of" }).count(), 0, "no publication among the clones");
+      await page.locator(".settingsPane .scrollBox.wsList").waitFor();
+      assertEq(await page.locator(".settingsPane .wsRow", { hasText: "clone of" }).count(), 0, "no publication among the clones");
+      assertEq(await page.locator(".settingsPane .syncRow[data-publication]").count(), 0, "its workspace is an ordinary row there");
       await page.keyboard.press("Escape");
       assertNoProblems(page);
     });
@@ -217,7 +218,7 @@ export async function publishScenarios(env) {
       await page.getByRole("button", { name: "Account & settings", exact: true }).click();
       await page.getByRole("menuitem", { name: "Settings…", exact: true }).click();
       await page.getByRole("navigation", { name: "Settings categories" }).getByRole("button", { name: "Account & sync", exact: true }).click();
-      const row = page.locator(".aiProvRow[data-publication]");
+      const row = page.locator(".syncRow[data-publication]");
       await until(() => row.textContent().then((t) => t.includes("1 published page")), { what: "the row counts the page again" });
       await row.getByRole("button", { name: "More" }).click();
       await page.locator(".ctxMenu button", { hasText: "Stop publishing all" }).click();
@@ -306,7 +307,7 @@ export async function publishScenarios(env) {
 
     // Settings sync with Gamma Cloud (docs/dev/cloud_accounts.md "The preference profile"):
     // an account whose settings here and on the cloud differ links, the app opens
-    // Settings → Account on the choice and a dialog asks Fetch from cloud or Push
+    // Settings → Account & sync on the choice and a dialog asks Fetch from cloud or Push
     // to cloud; cancelled, Sync now asks again. Once synced, Sync now merges. A
     // second account takes Push from the dialog the row opens on its own.
     const linkFromSettings = async (p) => {
@@ -330,7 +331,7 @@ export async function publishScenarios(env) {
         const row = sp.locator('.setRow[data-setting="Settings sync"]');
         const dialog = sp.locator(".confirmModal");
         await dialog.getByText("Settings differ from Gamma Cloud", { exact: true }).waitFor({ timeout: 15000 });
-        await row.getByText("This server and Gamma Cloud hold different settings. Choose which to keep.", { exact: true }).waitFor();
+        await row.getByText("Gamma Cloud holds other settings: choose which to keep", { exact: true }).waitFor();
         assertEq(cloud.prefs.get(cloudCopy).value.theme, "system", "the cloud's copy waits for the choice");
         assertEq(await row.getByRole("button").count(), 1, "the row holds only Sync now");
         // cancelled: nothing changes, and Sync now asks again

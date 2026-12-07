@@ -1,0 +1,210 @@
+<svg viewBox="0 0 320 200" xmlns="http://www.w3.org/2000/svg" focusable="false" data-len="11.9" data-beats="1.1 2.4 3.45 4.7 6.15 8.85" aria-label="A library folder and a folder on this computer, kept in step both ways">
+  <!-- A synced folder (docs/dev/work_folders.md, desktop/docs/architecture.md;
+       the desktop app only). On the left, Gamma: the Files window with the
+       library folder Thesis and its page Paper, over the page's Notes. On the
+       right, the directory on this computer, empty. A right-click on Thesis
+       opens its menu at the click (App.jsx, IS_DESKTOP: Rename, Pin, Share… with ShareIcon,
+       Export…, then Sync with this computer… with HardDriveIcon, and
+       Properties; the directory window's drive is the same "this computer"); Sync with this
+       computer… is pressed (the directory picker is left out). The vault
+       dialog (desktop/ui/bar.html renderVaultAsk) shows the switch Pull, on,
+       Push as off, PDFs, everything, off (a grey tray), then its sentence: a folder that has pages starts with Pull on and
+       Push off. Push is set to everything, so the directory's edits come in
+       too, and Sync is pressed. The link between them draws with its sync
+       badge, the folder takes its sync badge (SyncedFolderIcon) and the first
+       round writes the folder to disk: Paper.md beside Paper.pdf, the note's
+       text in the file. The dialog's two words stay by the link, Pull with an
+       arrow to the disk, Push with an arrow to Gamma. A line typed into
+       Paper.md lights where it is typed and stays lit while it travels left
+       (push: disk to Gamma), the arrow of Push lighting with it, until the
+       same note lights in Gamma; then a note typed in Gamma travels right
+       (pull: Gamma to disk) the same way, the arrow of Pull lit, and lights the
+       same line in the file. The
+       badges settle green with a tick (.syncBadge.ok). The pointer rests in
+       the empty foot of Notes.
+       Beats: 1.1 right-click, 2.4 Sync with this computer…, 3.45 Push set
+       to everything, 4.7 Sync, 6.15 a line typed on disk, 8.85 a note typed in
+       Gamma. The accent is the sync: the switches turned on (an off switch is
+       grey), the link, its packets and what they light. -->
+
+  <!-- Gamma: the Files window, the folder Thesis and its page Paper -->
+  <rect class="m-card" x="12" y="12" width="128" height="64" rx="6" />
+  <path class="m-glyph" d="M19 17h.01M22 17h.01M19 20h.01M22 20h.01M19 23h.01M22 23h.01" />
+  <rect class="m-line-dim" x="28" y="18" width="28" height="4" rx="2" />
+  <path class="m-rule" d="M12 28H140" />
+  <path class="m-glyph" d="M20 37a1 1 0 0 1 1-1h3.5l1.5 1.5h5a1 1 0 0 1 1 1V44a1 1 0 0 1-1 1H21a1 1 0 0 1-1-1Z" />
+  <text class="m-label" x="44" y="45">Thesis</text>
+  <rect class="m-well" x="16" y="52" width="104" height="16" rx="3" />
+  <path class="m-glyph" d="M32 55h6l3 3v8h-9Z" />
+  <text class="m-label" x="46" y="65">Paper</text>
+  <!-- the folder's sync badge, in its corner: syncing, then in step -->
+  <g transform="translate(31 43.5)">
+    <g class="m-pop" style="--m-at: 5.15">
+      <circle class="m-card" cx="0" cy="0" r="7" />
+      <g transform="scale(0.75)">
+        <g class="m-leave" style="--m-at: 10.4">
+          <path class="m-glyph-on" d="M-5.5 -1a5.5 5.5 0 0 1 9.8 -3M5.5 1a5.5 5.5 0 0 1 -9.8 3M4.5 -7v3.2h-3.2M-4.5 7v-3.2h3.2" />
+        </g>
+      </g>
+    </g>
+  </g>
+  <g transform="translate(31 43.5)">
+    <g class="m-pulse" style="--m-at: 10.4">
+      <g transform="scale(0.75)">
+        <path class="m-ok m-light" style="--m-at: 10.4" d="M-5.5 -1a5.5 5.5 0 0 1 9.8 -3M5.5 1a5.5 5.5 0 0 1 -9.8 3M4.5 -7v3.2h-3.2M-4.5 7v-3.2h3.2" />
+      </g>
+    </g>
+  </g>
+
+  <!-- Gamma: the page's Notes, the two rows the clip adds at the end -->
+  <rect class="m-card" x="12" y="84" width="128" height="104" rx="6" />
+  <path class="m-glyph" d="M19 89h.01M22 89h.01M19 92h.01M22 92h.01M19 95h.01M22 95h.01" />
+  <text class="m-label" x="28" y="97">Notes</text>
+  <path class="m-glyph" d="M128 90l5 5M133 90l-5 5" />
+  <path class="m-rule" d="M12 102H140" />
+  <rect class="m-line-dim" x="24" y="110" width="96" height="4" rx="2" />
+  <rect class="m-line-dim" x="24" y="118" width="80" height="4" rx="2" />
+  <rect class="m-line-dim" x="24" y="130" width="100" height="4" rx="2" />
+  <rect class="m-line-dim" x="24" y="138" width="64" height="4" rx="2" />
+  <rect class="m-chip-on m-blink" style="--m-at: 7.35" x="18" y="146" width="112" height="12" rx="3" />
+  <rect class="m-line-dim m-light" style="--m-at: 7.4" x="24" y="150" width="88" height="4" rx="2" />
+  <g class="m-leave" style="--m-at: 10.3">
+    <rect class="m-chip-on m-light" style="--m-at: 8.85" x="18" y="158" width="112" height="12" rx="3" />
+  </g>
+  <rect class="m-line-dim m-type" style="--m-at: 8.95; --m-dur: 0.6" x="24" y="162" width="72" height="4" rx="2" />
+
+  <!-- this computer: the directory window, its files written by the first round -->
+  <rect class="m-card" x="196" y="12" width="112" height="176" rx="6" />
+  <path class="m-glyph" d="M204 21h12M206.6 16h6.8a1 1 0 0 1 .9.55L216 20v4a1 1 0 0 1-1 1H205a1 1 0 0 1-1-1v-4l1.7-3.45a1 1 0 0 1 .9-.55ZM207 23h.01M209.5 23h.01" />
+  <text class="m-code" x="222" y="26">Thesis</text>
+  <path class="m-rule" d="M196 32H308" />
+  <g class="m-appear" style="--m-at: 5.25">
+    <rect class="m-well" x="200" y="36" width="104" height="16" rx="3" />
+    <path class="m-glyph" d="M205 39h5l3 3v7h-8Z" />
+    <text class="m-code" x="218" y="48">Paper.md</text>
+  </g>
+  <g class="m-appear" style="--m-at: 5.35">
+    <path class="m-glyph" d="M205 57h5l3 3v7h-8Z" />
+    <text class="m-code" x="218" y="66">Paper.pdf</text>
+  </g>
+  <path class="m-rule" d="M196 76H308" />
+  <g class="m-light" style="--m-at: 5.45">
+    <text class="m-code" x="206" y="97">#</text>
+    <rect class="m-line" x="216" y="91" width="40" height="5" rx="2.5" />
+    <rect class="m-line-dim" x="206" y="110" width="84" height="4" rx="2" />
+    <rect class="m-line-dim" x="206" y="118" width="70" height="4" rx="2" />
+    <rect class="m-line-dim" x="206" y="130" width="88" height="4" rx="2" />
+    <rect class="m-line-dim" x="206" y="138" width="56" height="4" rx="2" />
+  </g>
+  <g class="m-leave" style="--m-at: 7.6">
+    <rect class="m-chip-on m-light" style="--m-at: 6.15" x="200" y="146" width="104" height="12" rx="3" />
+  </g>
+  <rect class="m-line-dim m-type" style="--m-at: 6.25; --m-dur: 0.6" x="206" y="150" width="78" height="4" rx="2" />
+  <rect class="m-chip-on m-blink" style="--m-at: 10.05" x="200" y="158" width="104" height="12" rx="3" />
+  <rect class="m-line-dim m-light" style="--m-at: 10.1" x="206" y="162" width="64" height="4" rx="2" />
+
+  <!-- the link between them, its badge, and which way each change goes -->
+  <path class="m-link m-draw m-quick" pathLength="1" style="--m-at: 5" d="M141 120H195" />
+  <g transform="translate(168 120)">
+    <g class="m-pop" style="--m-at: 5.15">
+      <circle class="m-card" cx="0" cy="0" r="8" />
+      <g transform="scale(0.8)">
+        <g class="m-leave" style="--m-at: 10.4">
+          <path class="m-glyph-on" d="M-5.5 -1a5.5 5.5 0 0 1 9.8 -3M5.5 1a5.5 5.5 0 0 1 -9.8 3M4.5 -7v3.2h-3.2M-4.5 7v-3.2h3.2" />
+        </g>
+      </g>
+    </g>
+  </g>
+  <g transform="translate(168 120)">
+    <path class="m-ok m-pop" style="--m-at: 10.4" d="M-5 0.5l3.2 3.2 6 -6.4" />
+  </g>
+  <path class="m-glyph m-light" style="--m-at: 5.25" d="M176 104h8M181 101l3 3-3 3M156 140h-8M151 137l-3 3 3 3" />
+  <path class="m-glyph-on m-blink" style="--m-at: 6.95" d="M156 140h-8M151 137l-3 3 3 3" />
+  <path class="m-glyph-on m-blink" style="--m-at: 9.65" d="M176 104h8M181 101l3 3-3 3" />
+  <g class="m-blink" style="--m-at: 6.9">
+    <g class="m-move" style="--m-at: 7; --m-dx: 44; --m-dy: 0">
+      <circle class="m-chip-on" cx="146" cy="120" r="4.5" />
+    </g>
+  </g>
+  <g class="m-blink" style="--m-at: 9.6">
+    <g class="m-move" style="--m-at: 9.7; --m-dx: -44; --m-dy: 0">
+      <circle class="m-chip-on" cx="190" cy="120" r="4.5" />
+    </g>
+  </g>
+
+  <!-- the vault dialog over the gap: Pull on, Push off, then everything; Sync -->
+  <g class="m-leave" style="--m-at: 4.8">
+    <g class="m-pop" style="--m-at: 2.8">
+      <rect class="m-shadow" x="136" y="89" width="96" height="92" rx="6" />
+      <rect class="m-card" x="136" y="86" width="96" height="92" rx="6" />
+      <rect class="m-chip-on" x="204" y="98" width="20" height="12" rx="6" />
+      <circle class="m-card" cx="218" cy="104" r="4" />
+      <rect class="m-well" x="192" y="134" width="36" height="12" rx="3" />
+      <rect class="m-chip-on m-light" style="--m-at: 3.5" x="192" y="134" width="36" height="12" rx="3" />
+      <path class="m-rule" d="M204 134V146M216 134V146" />
+      <g class="m-move" style="--m-at: 3.5; --m-dx: -24; --m-dy: 0">
+        <rect class="m-card" x="216" y="134" width="12" height="12" rx="3" />
+      </g>
+      <rect class="m-line-dim" x="148" y="161" width="36" height="4" rx="2" />
+      <rect class="m-chip-on" x="192" y="154" width="32" height="18" rx="4" />
+      <g transform="translate(208 163) scale(0.7)">
+        <path class="m-glyph-on" d="M-5.5 -1a5.5 5.5 0 0 1 9.8 -3M5.5 1a5.5 5.5 0 0 1 -9.8 3M4.5 -7v3.2h-3.2M-4.5 7v-3.2h3.2" />
+      </g>
+    </g>
+  </g>
+  <!-- the dialog's two words, which stay by the link -->
+  <text class="m-label m-light" style="--m-at: 2.95" x="150" y="108">Pull</text>
+  <text class="m-label m-light" style="--m-at: 2.95" x="160" y="144">Push</text>
+
+  <!-- the folder's menu at the click, Sync with this computer… on it -->
+  <g class="m-leave" style="--m-at: 2.5">
+    <g transform="translate(80 44)">
+      <g class="m-pop" style="--m-at: 1.15">
+        <rect class="m-shadow" x="0" y="3" width="224" height="116" rx="6" />
+        <rect class="m-card" x="0" y="0" width="224" height="116" rx="6" />
+        <path class="m-glyph" d="M10 15l6-6 2 2-6 6h-2z" />
+        <rect class="m-line-dim" x="24" y="11" width="40" height="4" rx="2" />
+        <path class="m-glyph" d="M11 25h4M12 25v4l-2 2h6l-2-2v-4M13 31v5" />
+        <rect class="m-line-dim" x="24" y="29" width="28" height="4" rx="2" />
+        <circle class="m-glyph" cx="16" cy="45.5" r="1.6" />
+        <circle class="m-glyph" cx="10.5" cy="49" r="1.6" />
+        <circle class="m-glyph" cx="16" cy="52.5" r="1.6" />
+        <path class="m-glyph" d="M12 48l2.6-1.6M12 50l2.6 1.6" />
+        <rect class="m-line-dim" x="24" y="47" width="40" height="4" rx="2" />
+        <path class="m-glyph" d="M13 62v7M10.5 66.5l2.5 2.5 2.5-2.5M10 71h6" />
+        <rect class="m-line-dim" x="24" y="65" width="44" height="4" rx="2" />
+        <rect class="m-well m-light" style="--m-at: 1.95" x="4" y="76" width="216" height="18" rx="4" />
+        <path class="m-glyph" d="M8 85h12M10.6 80h6.8a1 1 0 0 1 .9.55L20 84v4a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1v-4l1.7-3.45a1 1 0 0 1 .9-.55ZM11 87h.01M13.5 87h.01" />
+        <text class="m-label" x="24" y="89">Sync with this computer…</text>
+        <path class="m-glyph" d="M11 98c-2 0-2 1-2 3s-1 2-1 2 1 0 1 2 0 3 2 3M15 98c2 0 2 1 2 3s1 2 1 2-1 0-1 2 0 3-2 3" />
+        <rect class="m-line-dim" x="24" y="101" width="44" height="4" rx="2" />
+      </g>
+    </g>
+  </g>
+
+  <!-- the hand: Thesis, the menu's row, Push's everything, Sync, the file on
+       disk, the notes, aside -->
+  <circle class="m-ripple m-press" style="--m-at: 1.1" cx="80" cy="43" r="7" />
+  <circle class="m-ripple m-press" style="--m-at: 2.4" cx="268" cy="128" r="7" />
+  <circle class="m-ripple m-press" style="--m-at: 3.45" cx="222" cy="140" r="7" />
+  <circle class="m-ripple m-press" style="--m-at: 4.7" cx="216" cy="168" r="7" />
+  <circle class="m-ripple m-press" style="--m-at: 6.15" cx="288" cy="146" r="7" />
+  <circle class="m-ripple m-press" style="--m-at: 8.85" cx="100" cy="158" r="7" />
+  <g class="m-move" style="--m-at: 9.65; --m-dx: -4; --m-dy: -12">
+    <g class="m-move" style="--m-at: 7.8; --m-dx: 188; --m-dy: -12">
+      <g class="m-move" style="--m-at: 5; --m-dx: -72; --m-dy: 22">
+        <g class="m-move" style="--m-at: 4.1; --m-dx: 5; --m-dy: -29">
+          <g class="m-move" style="--m-at: 2.75; --m-dx: 47; --m-dy: -11">
+            <g class="m-move" style="--m-at: 1.3; --m-dx: -188; --m-dy: -85">
+              <g class="m-move" style="--m-at: 0.25; --m-dx: -4; --m-dy: 117">
+                <g transform="translate(102.4 168.4) scale(0.8)">
+                  <path class="m-pointer" d="M2 2 L2 20 L7 15.5 L10.5 23 L14 21.5 L10.5 14 L17 14 Z" />
+                </g>
+              </g>
+            </g>
+          </g>
+        </g>
+      </g>
+    </g>
+  </g>
+</svg>

@@ -63,7 +63,7 @@ export function selectionPlace(selection) {
   return `${pages.length > 1 ? "pp." : "p."} ${pages.join(", ")}${short ? ` · ${short}` : ""}`;
 }
 
-const SETTINGS_PATH = () => t("Settings / AI / Chat / Context size");
+const SETTINGS_PATH = () => t("Settings / AI / Chat / What a message reads");
 
 // “A page's title”, cut for a pill's sentence.
 const quoted = (title) => `“${title.slice(0, 48)}${title.length > 48 ? "…" : ""}”`;
@@ -124,7 +124,7 @@ export function coverageNote(c, { actions = [], tools = false } = {}) {
     if (unseen.length) long += " " + t("Pages {pages} were not seen.", { pages: formatSpans(unseen) });
     long += " " + (tools
       ? t("Raise the budget in {path} to give it more up front.", { path: SETTINGS_PATH() })
-      : t("Raise the budget in {path}, or turn on Tools so it can read and search the whole paper.", { path: SETTINGS_PATH() }));
+      : t("Raise the budget in {path}, or turn on Assistant tools so it can read and search the whole paper.", { path: SETTINGS_PATH() }));
   }
   return { short, long, refused };
 }
@@ -151,7 +151,7 @@ function textCoverageNote(c, { actions, tools }) {
   if (unseen.length) long += " " + t("Lines {lines} were not seen.", { lines: formatSpans(unseen, num) });
   long += " " + (tools
     ? t("Raise the budget in {path} to give it more up front.", { path: SETTINGS_PATH() })
-    : t("Raise the budget in {path}, or turn on Tools so it can read and search the whole file.", { path: SETTINGS_PATH() }));
+    : t("Raise the budget in {path}, or turn on Assistant tools so it can read and search the whole file.", { path: SETTINGS_PATH() }));
   return { short: t("Model saw {span}", { span }), long, refused: false };
 }
 
@@ -236,7 +236,7 @@ export function toolsOffNote(toolsOff, model) {
   };
 }
 
-const TOOL_LIMITS_PATH = () => t("Settings / AI / Tool usage / Tool limits");
+const TOOL_LIMITS_PATH = () => t("Settings / AI / Tools & permissions / Tool rounds");
 
 // The pill for a reply a limit stopped ({"limit": {kind, rounds, changes,
 // withheld?}}, saved on the message as `limit`): the round limit, the change

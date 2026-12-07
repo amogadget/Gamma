@@ -1,23 +1,26 @@
-"""Server-wide options an admin sets in Settings, which were environment
-variables before (docs/research/environment-variables.md):
+"""Server-wide options an admin sets in Settings (which environment
+variables stay beside them, and why: docs/research/environment-variables.md):
 
 - ``guest_max`` — how many guest accounts may live at once (Users →
   Guests). ``GAMMA_GUEST_MAX`` overrides it where it is set (the public
   demo; the account server sets 0 on a hosted container), and a hosted
   container takes no guests whatever it says.
 - ``metadata_lookup`` — whether papers are looked up in the registries
-  (arXiv, doi.org, Crossref, OpenAlex, Open Library, Google Books) — and
-  ``model_catalog`` — whether model facts are read from models.dev
-  (Server → Online services). The browser suite turns both off.
+  (arXiv, doi.org, Crossref, OpenAlex, Open Library, Google Books) —,
+  ``model_catalog`` — whether model facts are read from models.dev — and
+  ``citation_styles`` — whether citation styles are searched and fetched
+  in the CSL repository at zotero.org (Settings → Citations → Add style;
+  a style's file can be added either way, gamma/routers/citations.py)
+  (Server → Online services). The browser suite turns all three off.
 - ``vault_keep_mb`` — the largest work-folder file the vault hashes and
-  serves; past it a file is listed with no bytes (Server → Work folders,
+  serves; past it a file is listed with no bytes (Server → Files & scans,
   docs/dev/documents.md "The listed state").
 - ``searxng_url`` and ``openalex_key`` — the search services every account
-  without its own uses (AI → Tool usage → Online search): the admin's
+  without its own uses (Server → Online services): the admin's
   SearXNG instance, which may be private, and an OpenAlex API key, stored
   encrypted and never returned.
-- ``ocr``, ``ocr_auto`` and ``ocr_workers`` — the text recognition of
-  scanned PDFs (Server → Text recognition, docs/dev/documents.md
+- ``ocr``, ``ocr_auto`` and ``ocr_workers`` — the OCR of
+  scanned PDFs (Maintenance → OCR, docs/dev/documents.md
   "Recognized text"): whether this server recognizes text at all
   (``ocr_enabled``: ``GAMMA_OCR`` overrides it, and a hosted container or
   a demo server recognizes none unless that says on), whether a scan
@@ -61,6 +64,7 @@ OPTIONS = {
     "guest_max": Option("int", 500, 1, 100_000),
     "metadata_lookup": Option("bool", True),
     "model_catalog": Option("bool", True),
+    "citation_styles": Option("bool", True),
     "vault_keep_mb": Option("int", 64, 0, 100_000),
     "searxng_url": Option("url", ""),
     "openalex_key": Option("secret", ""),
@@ -140,7 +144,7 @@ def check_admin_change(changes: dict) -> None:
     if "guest_max" in changes and config.guest_max_override() is not None:
         raise ValueError("The most guests at once is set by GAMMA_GUEST_MAX on this server.")
     if "ocr" in changes and config.ocr_override() is not None:
-        raise ValueError("Text recognition is set by GAMMA_OCR on this server.")
+        raise ValueError("OCR is set by GAMMA_OCR on this server.")
 
 
 def get(name: str):
@@ -173,7 +177,7 @@ def view() -> dict:
     read-only); ``work_folders``, whether this server keeps work folders
     at all (the Work folders row); ``ocr`` as in force, with ``ocr_env``
     when ``GAMMA_OCR`` sets it, and ``text_recognition`` (``ocr_rows``),
-    which of the Text recognition rows apply here."""
+    which of the OCR rows apply here."""
     out = {}
     for name, option in OPTIONS.items():
         if option.kind == "secret":
@@ -212,7 +216,7 @@ def ocr_enabled() -> bool:
 
 
 def ocr_rows() -> dict:
-    """Which rows of Settings → Server → Text recognition apply here:
+    """Which OCR rows of Settings → Maintenance › OCR apply here:
     ``switch``, whether recognition is this server's to turn on or off (it
     has the models, the window's engine needs them too; and it is no hosted
     container or demo server, unless ``GAMMA_OCR`` decides there, the row

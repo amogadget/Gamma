@@ -14,16 +14,10 @@
 // page opening, another client's edit arriving) never writes, so two
 // clients whose fonts measure differently cannot write back and forth.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { BLOCK_COMMANDS, GROUP_FORMAT } from "../editor/blockCommands.js";
-import { dispatch } from "../shared/lib/hotkeys.js";
 import { findBlock, insertSibling, makeId, removeBlockTree, setBlockText } from "../shared/model/blockModel.js";
 import { addPlaced, withPlaced } from "./placed.js";
 import { normalizeTextBox, refitBox, textBoxesBySurface, textStyle } from "./textBox.js";
 import { wallNow } from "../shared/model/wallClock.js";
-
-// A box's editor takes the block editor's formatting keys (Ctrl+B, I, E,
-// K …) but not its block commands: Enter is a new line in the box.
-const FORMAT_COMMANDS = BLOCK_COMMANDS.filter((c) => c.group === GROUP_FORMAT);
 
 // `tree` with box `id` replaced by fn(its box), the same tree when that
 // changes nothing (markup/placed.js).
@@ -33,11 +27,11 @@ const withBox = (tree, id, fn) => withPlaced(tree, id, "text_box", fn);
 // setBlocks for a write that belongs to the edit before it. pageId: the
 // open page. rowEditingId / closeRowEditor(): the notes' open row editor,
 // never open beside a box's. style / setStyle: the textBoxStyle
-// preference. keybindings: the account's. inert: an ink tool is armed,
+// preference. inert: an ink tool is armed,
 // which boxes do not answer to. onSelect(): a box was selected or opened
 // (App lets go of the lasso's selection: one selection in the app).
 export function useTextBoxes({ blocks, blocksRef, setBlocks, foldBlocks, readOnly, pageId, rowEditingId, closeRowEditor,
-  style, setStyle, keybindings, inert, onSelect }) {
+  style, setStyle, inert, onSelect }) {
   // {id, editing, at}: the selected box, or the box being edited (`at`:
   // where the tap that opened it landed, for the caret; null: at the end).
   const [sel, setSelState] = useState(null);
@@ -161,7 +155,6 @@ export function useTextBoxes({ blocks, blocksRef, setBlocks, foldBlocks, readOnl
       if (freshRef.current === id) freshRef.current = null;
       setBlocks((prev) => measured(id, setBlockText(prev, id, text), prev));
     },
-    onBoxKey(e, editor) { dispatch(FORMAT_COMMANDS, e, { editor, readOnly }, keybindings); },
     // A move, the width handle, a restyle from the box's menu.
     onBoxChange: change,
     onBoxDelete(id) {

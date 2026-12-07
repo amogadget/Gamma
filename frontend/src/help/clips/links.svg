@@ -1,0 +1,186 @@
+<svg viewBox="0 0 320 200" xmlns="http://www.w3.org/2000/svg" focusable="false" data-len="8" data-beats="1 2.55 3.9 5.85" aria-label="A citation jumps to its reference, a paper you lack is fetched, and Back takes you back">
+  <!-- Follow a link (docs/user_guide/user_guide.md "Follow links and
+       translate"; pdf/PdfViewer.jsx .pdfLinkBox and goToDest, App.jsx
+       handleDocLink, its External link dialog, the top bar's Back,
+       navBackBtn, goBackNav). A paper's page with the citation [12]: hovered
+       its link box lights (.pdfLinkBox:hover, a fixed blue in the app, drawn
+       in the clip's accent); pressed, the viewer jumps to the reference list,
+       at entry [12] (an internal destination, onBeforeLinkJump pushing where
+       you were), and Back appears in the top bar after Home (.navBackBtn: a
+       round, bordered, raised button, its arrow in the accent), the tabs
+       making room. The entry's DOI link is pressed: the paper is not in the
+       library, so the External link dialog asks (Cancel, Fetch into Gamma,
+       Open in browser, the primary, wrapping to a row of its own as
+       .reportModalBtns wraps when they do not fit); Fetch into Gamma opens
+       the cited paper in a tab of its own (Cited). Back returns to the
+       reference list in Paper's tab, and stays, one place still to go back
+       to; the fetched paper's tab stays open beside it. The pointer comes to
+       rest in the viewer's margin, left of the page. Beats: 1 the
+       citation, 2.55 the DOI link, 3.9 Fetch into Gamma, 5.85 Back.
+       The accent is the way through links: the links' hover boxes, the
+       DOI's underline, Back's arrow (and the dialog's primary button, which
+       follows a link out). -->
+
+  <!-- the window: the top bar (Home, Back once there is a jump, the tabs) -->
+  <rect class="m-card" x="12" y="12" width="296" height="176" rx="6" />
+  <path class="m-rule" d="M12 36H308" />
+  <path class="m-glyph" d="M20 25l6-5.5 6 5.5M22 23.5V30h8v-6.5" />
+  <g transform="translate(46 24)">
+    <g class="m-pop" style="--m-at: 1.45">
+      <circle class="m-shadow" cx="0" cy="1.5" r="8" />
+      <circle class="m-card" cx="0" cy="0" r="8" />
+      <path class="m-glyph-on" d="M4 0H-4M-0.5 -3.5L-4 0l3.5 3.5" />
+    </g>
+  </g>
+  <g class="m-move" style="--m-at: 1.2; --m-dx: -20; --m-dy: 0">
+    <g transform="translate(60 15)">
+      <g class="m-leave" style="--m-at: 4.15">
+        <rect class="m-card" x="0" y="0" width="68" height="20" rx="4" />
+      </g>
+      <rect class="m-card m-light" style="--m-at: 5.95" x="0" y="0" width="68" height="20" rx="4" />
+      <text class="m-label" x="8" y="14">Paper</text>
+      <path class="m-glyph" d="M56 8l4 4M60 8l-4 4" />
+      <g class="m-leave" style="--m-at: 5.95">
+        <rect class="m-card m-light" style="--m-at: 4.15" x="70" y="0" width="68" height="20" rx="4" />
+      </g>
+      <g class="m-light" style="--m-at: 4.15">
+        <text class="m-label" x="78" y="14">Cited</text>
+        <path class="m-glyph" d="M126 8l4 4M130 8l-4 4" />
+      </g>
+    </g>
+  </g>
+
+  <!-- the viewer: its well, the strip, the page -->
+  <rect class="m-well" x="16" y="40" width="288" height="144" rx="4" />
+  <rect class="m-card" x="22" y="48" width="16" height="16" rx="4" />
+  <path class="m-glyph" d="M26.5 52.5h7M26.5 56h7M26.5 59.5h7" />
+  <rect class="m-card" x="22" y="128" width="16" height="48" rx="4" />
+  <path class="m-glyph" d="M26.5 136h7M26.5 152h7M30 148.5v7M26.5 168h7M26.5 168l2-2M26.5 168l2 2M33.5 168l-2-2M33.5 168l-2 2" />
+  <rect class="m-card" x="84" y="44" width="160" height="136" rx="2" />
+
+  <!-- paper A's paragraph, the reference list, paper B, the list again -->
+  <g class="m-leave" style="--m-at: 1.15">
+    <rect class="m-line-dim" x="96" y="54" width="136" height="4" rx="2" />
+    <rect class="m-line-dim" x="96" y="62" width="130" height="4" rx="2" />
+    <rect class="m-line-dim" x="96" y="70" width="136" height="4" rx="2" />
+    <rect class="m-line-dim" x="96" y="78" width="90" height="4" rx="2" />
+    <rect class="m-line-dim" x="96" y="90" width="136" height="4" rx="2" />
+    <rect class="m-line-dim" x="96" y="98" width="128" height="4" rx="2" />
+    <rect class="m-line-dim" x="96" y="106" width="70" height="4" rx="2" />
+    <rect class="m-chip-on m-light" style="--m-at: 0.8" x="168" y="100" width="32" height="16" rx="2" />
+    <text class="m-code" x="170" y="112">[12]</text>
+    <rect class="m-line-dim" x="96" y="120" width="136" height="4" rx="2" />
+    <rect class="m-line-dim" x="96" y="128" width="112" height="4" rx="2" />
+    <rect class="m-well" x="96" y="140" width="60" height="32" rx="2" />
+    <path class="m-glyph" d="M101 165L109 156L117 160L126 149L150 154" />
+    <rect class="m-line-dim" x="164" y="144" width="68" height="4" rx="2" />
+    <rect class="m-line-dim" x="164" y="152" width="60" height="4" rx="2" />
+    <rect class="m-line-dim" x="164" y="160" width="68" height="4" rx="2" />
+    <rect class="m-line-dim" x="164" y="168" width="36" height="4" rx="2" />
+  </g>
+  <g class="m-light" style="--m-at: 1.4">
+    <g class="m-leave" style="--m-at: 4.1">
+      <text class="m-code" x="96" y="63">[12]</text>
+      <rect class="m-line-dim" x="126" y="54" width="106" height="4" rx="2" />
+      <rect class="m-line-dim" x="126" y="62" width="92" height="4" rx="2" />
+      <rect class="m-chip-on m-light" style="--m-at: 2.3" x="124" y="68" width="92" height="16" rx="2" />
+      <text class="m-code" x="126" y="80">doi:10.1038/…</text>
+      <path class="m-link" d="M126 83H211" />
+      <text class="m-code" x="96" y="103">[13]</text>
+      <rect class="m-line-dim" x="126" y="94" width="106" height="4" rx="2" />
+      <rect class="m-line-dim" x="126" y="102" width="100" height="4" rx="2" />
+      <rect class="m-line-dim" x="126" y="110" width="60" height="4" rx="2" />
+      <text class="m-code" x="96" y="131">[14]</text>
+      <rect class="m-line-dim" x="126" y="122" width="106" height="4" rx="2" />
+      <rect class="m-line-dim" x="126" y="130" width="84" height="4" rx="2" />
+      <text class="m-code" x="96" y="151">[15]</text>
+      <rect class="m-line-dim" x="126" y="142" width="104" height="4" rx="2" />
+      <rect class="m-line-dim" x="126" y="150" width="96" height="4" rx="2" />
+      <rect class="m-line-dim" x="126" y="158" width="70" height="4" rx="2" />
+    </g>
+  </g>
+  <g class="m-light" style="--m-at: 4.35">
+    <g class="m-leave" style="--m-at: 5.95">
+      <rect class="m-line" x="96" y="54" width="112" height="6" rx="3" />
+      <rect class="m-line" x="96" y="64" width="72" height="6" rx="3" />
+      <rect class="m-line-dim" x="96" y="76" width="64" height="4" rx="2" />
+      <rect class="m-well" x="96" y="88" width="136" height="32" rx="2" />
+      <rect class="m-line-dim" x="104" y="96" width="120" height="4" rx="2" />
+      <rect class="m-line-dim" x="104" y="104" width="116" height="4" rx="2" />
+      <rect class="m-line-dim" x="104" y="112" width="72" height="4" rx="2" />
+      <rect class="m-line-dim" x="96" y="130" width="64" height="4" rx="2" />
+      <rect class="m-line-dim" x="96" y="138" width="60" height="4" rx="2" />
+      <rect class="m-line-dim" x="96" y="146" width="64" height="4" rx="2" />
+      <rect class="m-line-dim" x="96" y="154" width="40" height="4" rx="2" />
+      <rect class="m-line-dim" x="168" y="130" width="64" height="4" rx="2" />
+      <rect class="m-line-dim" x="168" y="138" width="64" height="4" rx="2" />
+      <rect class="m-line-dim" x="168" y="146" width="58" height="4" rx="2" />
+      <rect class="m-line-dim" x="168" y="154" width="64" height="4" rx="2" />
+      <rect class="m-line-dim" x="168" y="162" width="30" height="4" rx="2" />
+    </g>
+  </g>
+  <g class="m-light" style="--m-at: 6.2">
+    <text class="m-code" x="96" y="63">[12]</text>
+    <rect class="m-line-dim" x="126" y="54" width="106" height="4" rx="2" />
+    <rect class="m-line-dim" x="126" y="62" width="92" height="4" rx="2" />
+    
+    <text class="m-code" x="126" y="80">doi:10.1038/…</text>
+    <path class="m-link" d="M126 83H211" />
+    <text class="m-code" x="96" y="103">[13]</text>
+    <rect class="m-line-dim" x="126" y="94" width="106" height="4" rx="2" />
+    <rect class="m-line-dim" x="126" y="102" width="100" height="4" rx="2" />
+    <rect class="m-line-dim" x="126" y="110" width="60" height="4" rx="2" />
+    <text class="m-code" x="96" y="131">[14]</text>
+    <rect class="m-line-dim" x="126" y="122" width="106" height="4" rx="2" />
+    <rect class="m-line-dim" x="126" y="130" width="84" height="4" rx="2" />
+    <text class="m-code" x="96" y="151">[15]</text>
+    <rect class="m-line-dim" x="126" y="142" width="104" height="4" rx="2" />
+    <rect class="m-line-dim" x="126" y="150" width="96" height="4" rx="2" />
+    <rect class="m-line-dim" x="126" y="158" width="70" height="4" rx="2" />
+  </g>
+
+  <!-- the External link dialog: Cancel, Fetch into Gamma, then Open in browser wrapped below -->
+  <g class="m-leave" style="--m-at: 4">
+    <rect class="m-scrim m-light" style="--m-at: 2.7" x="0" y="0" width="320" height="200" />
+    <g transform="translate(16 28)">
+      <g class="m-pop" style="--m-at: 2.7">
+        <rect class="m-shadow" x="0" y="3" width="288" height="148" rx="8" />
+        <rect class="m-card" x="0" y="0" width="288" height="148" rx="8" />
+        <path class="m-glyph" d="M20 16.5l4-4a2.6 2.6 0 0 1 3.7 3.7l-4 4M22.5 21.5l-4 4a2.6 2.6 0 0 1-3.7-3.7l4-4M19.5 20.5l4-4" />
+        <text class="m-title" x="36" y="24">External link</text>
+        <rect class="m-line-dim" x="36" y="32" width="200" height="4" rx="2" />
+        <rect class="m-line-dim" x="36" y="40" width="140" height="4" rx="2" />
+        <rect class="m-well" x="16" y="52" width="256" height="20" rx="4" />
+        <text class="m-code" x="24" y="66">https://doi.org/10.1038/…</text>
+        <rect class="m-chip" x="48" y="80" width="56" height="24" rx="6" />
+        <rect class="m-line-dim" x="62" y="90" width="28" height="4" rx="2" />
+        <rect class="m-chip" x="112" y="80" width="160" height="24" rx="6" />
+        <rect class="m-well m-light" style="--m-at: 3.65" x="112" y="80" width="160" height="24" rx="6" />
+        <path class="m-glyph" d="M126 86v8M122.5 91l3.5 3.5 3.5-3.5M122 97h8" />
+        <text class="m-label" x="136" y="96">Fetch into Gamma</text>
+        <rect class="m-chip-on" x="120" y="112" width="152" height="24" rx="6" />
+        <path class="m-glyph-on" d="M131 119h4v4M135 119l-6 6M133 126v3h-9v-9h3" />
+        <text class="m-label-on" x="140" y="128">Open in browser</text>
+      </g>
+    </g>
+  </g>
+
+  <!-- the hand: the citation, the DOI link, Fetch into Gamma, Back, aside -->
+  <circle class="m-ripple m-press" style="--m-at: 1" cx="199" cy="112" r="7" />
+  <circle class="m-ripple m-press" style="--m-at: 2.55" cx="212" cy="80" r="7" />
+  <circle class="m-ripple m-press" style="--m-at: 3.9" cx="276" cy="122" r="7" />
+  <circle class="m-ripple m-press" style="--m-at: 5.85" cx="51" cy="30" r="7" />
+  <g class="m-move" style="--m-at: 6.55; --m-dx: -1; --m-dy: -66">
+    <g class="m-move" style="--m-at: 4.75; --m-dx: 225; --m-dy: 92">
+      <g class="m-move" style="--m-at: 3.2; --m-dx: -64; --m-dy: -42">
+        <g class="m-move" style="--m-at: 1.9; --m-dx: -13; --m-dy: 32">
+          <g class="m-move" style="--m-at: 0.3; --m-dx: 37; --m-dy: 60">
+            <g transform="translate(50.4 94.4) scale(0.8)">
+              <path class="m-pointer" d="M2 2 L2 20 L7 15.5 L10.5 23 L14 21.5 L10.5 14 L17 14 Z" />
+            </g>
+          </g>
+        </g>
+      </g>
+    </g>
+  </g>
+</svg>

@@ -1,7 +1,8 @@
 // The topbar's configurable items (Settings → Toolbars › Top bar), in the
 // bar's default order, and where each one goes. Pure (no React, no DOM), so
 // node tests it (tests/topbarItems.test.mjs): App places the items with
-// TOPBAR.place, the pane draws one row per item and drags them into order.
+// TOPBAR.place, the pane draws them as tiles (settings/BarConfigurator.jsx)
+// dragged into order and into the account menu's zone.
 //
 // The `topbar` preference (app/prefDefs.js) is a bar layout
 // (shared/model/barLayout.js), { order, modes }: the order the items stand
@@ -22,7 +23,7 @@
 //
 // While the page's place is split into two panes (docs/dev/tab_groups.md)
 // an item shown stands on the top bar or at the end of each pane's tab
-// strip, its `places` (the first its default), and a press on one in a pane
+// strip, its `places` (`place` its default), and a press on one in a pane
 // acts on that pane's page. The page's own buttons (Search, Share, the View
 // menu) go to the panes; the rest stay on top. The sync pill has no pane
 // place: the panes hold the tabs and what acts on their pages, and the pill
@@ -35,44 +36,37 @@ import { T } from "../shared/i18n/locales.js";
 import { defineBar } from "../shared/model/barLayout.js";
 
 // Each item: `id` (its key in the preference), `popover` (App's
-// openPopover name for its panel), `label` and `hint` (its Settings row),
-// `keywords` (English synonyms for the settings search), `modes` (the
-// choices offered, the first its default), and per mode its own word
-// (`labels`, where the generic Shown / Hidden would read wrong; every item
-// offering auto names it) and tooltip (`tips`); `places`, where it stands
-// while split.
+// openPopover name for its panel), `label` (its Settings tile and search
+// entry; what Settings says about it, its hint and search synonyms, is
+// settings/barItemWords.js, off the first screen), `modes` (the choices
+// offered, listed in the bar's order, which
+// is the order its card offers them in) with `mode` its default where that
+// is not the first, and per mode its own word (`labels`, where the generic
+// Shown / Hidden would read wrong; every item offering auto names it) and
+// tooltip (`tips`); `places`, where it stands while split, with `place`
+// its default where that is not the top bar.
 export const TOPBAR_ITEMS = Object.freeze([
   {
     id: "add", popover: "add", label: T("Add"),
-    hint: T("New pages and notebooks, uploads, a paper by its link."),
-    keywords: "plus new page notebook upload URL DOI arXiv",
     modes: ["always", "hidden"], places: ["top", "pane"],
   },
   {
     id: "tasks", popover: "downloads", label: T("Background tasks"),
-    hint: T("Exports, backups, imports, downloads and uploads."),
-    keywords: "auto tasks progress activity spinner",
     modes: ["always", "auto", "hidden"], phone: false, places: ["top", "pane"],
-    labels: { auto: T("When active") },
+    labels: { always: T("Always"), auto: T("When active") },
     tips: { auto: T("While a task runs, or one failed or has a file to download") },
   },
   {
     id: "search", popover: "search", label: T("Search"),
-    hint: T("Its shortcut opens it either way."),
-    keywords: "find magnifier",
-    modes: ["always", "hidden"], places: ["pane", "top"],
+    modes: ["always", "hidden"], places: ["top", "pane"], place: "pane",
   },
   {
     id: "share", popover: "share", label: T("Share"),
-    hint: T("The open page's link, or the open folder's."),
-    keywords: "link sharing",
-    modes: ["always", "hidden"], places: ["pane", "top"],
+    modes: ["always", "hidden"], places: ["top", "pane"], place: "pane",
   },
   {
     id: "sync", popover: "mirror", label: T("Sync pill"),
-    hint: T("A page's sync with Gamma Cloud, or a clone's with its server."),
-    keywords: "sync status publish published pages Gamma Cloud clone every page",
-    modes: ["auto", "always", "hidden"],
+    modes: ["always", "auto", "hidden"], mode: "auto",
     labels: { auto: T("Synced pages"), always: T("Every page") },
     tips: {
       auto: T("Only on the pages that sync with Gamma Cloud; a clone of another server syncs every page"),
@@ -81,25 +75,21 @@ export const TOPBAR_ITEMS = Object.freeze([
   },
   {
     id: "inbox", popover: "inbox", label: T("Inbox"),
-    hint: T("Mentions, replies, shares and invitations."),
-    keywords: "auto bell unread notifications",
     modes: ["always", "auto", "hidden"], phone: false, places: ["top", "pane"],
-    labels: { auto: T("When unread") },
+    labels: { always: T("Always"), auto: T("When unread") },
     tips: { auto: T("Only while something is unread") },
   },
   {
     id: "view", popover: "menu", label: T("View menu"),
-    hint: T("Windows, undo and redo, the palettes, import and export."),
-    keywords: "hamburger windows import export",
-    modes: ["always", "hidden"], phone: false, places: ["pane", "top"],
+    modes: ["always", "hidden"], phone: false, places: ["top", "pane"], place: "pane",
   },
 ]);
 
 // The bar (shared/model/barLayout.js): the preference's default and codec,
-// the edits its Settings rows make, and where each item goes.
+// the edits its Settings tiles make, and where each item goes.
 export const TOPBAR = defineBar(TOPBAR_ITEMS, {
-  tips: { hidden: T("A row of the account menu instead (More, on a phone)") },
-  placeLabels: { top: T("Top bar"), pane: T("Each pane") },
+  tips: { hidden: T("Hidden, it is a row of the account menu (of More on a phone)") },
+  placeLabels: { top: T("Show on the top bar"), pane: T("Show in each pane") },
   placeTips: {
     top: T("While pages are side by side, on the top bar"),
     pane: T("While pages are side by side, at the end of each pane's tabs, acting on that pane's page"),

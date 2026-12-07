@@ -52,6 +52,14 @@ async function stillEditing(page, text) {
   }, text, { timeout: 5000 });
 }
 
+// A table cell's open field (TableCellField.jsx: a CodeMirror editor over
+// the cell), and its text and selection as [text, from, to].
+export const cellField = (page) => page.locator(".mdTableCellInput .cm-content");
+export const cellState = (page) => cellField(page).evaluate((el) => {
+  const { doc, selection } = el.cmTile.root.view.state;
+  return [doc.toString(), selection.main.from, selection.main.to];
+});
+
 // An in-page blur closes the editor. (Escape, once no popup takes it, closes
 // it too and selects its note: useBlockSelection.js.)
 export async function closeEditor(page) {
@@ -310,8 +318,12 @@ export async function noteScenarios({ server, browser, alice, step, until, sleep
       await pasteText(" where \\( x^2 \\) holds");
       await until(async () => (await content(0)) === "Inline where $x^2$ holds", { what: "the inline formula stored with dollars" });
       await until(async () => /^Math.*\|As copied/.test(await rows()), { what: "the chooser offers the text as copied" });
+      await sleep(600); // a choice read past the typing run (blockHistory TYPING_MERGE_MS)
       await items.filter({ hasText: "As copied" }).first().click();
       await until(async () => (await content(0)) === "Inline where \\( x^2 \\) holds", { what: "As copied puts the clipboard's text back" });
+      // The choice is part of its paste: one Ctrl+Z takes both back.
+      await p2.keyboard.press("ControlOrMeta+z");
+      await until(async () => (await content(0)) === "Inline", { what: "one undo takes the paste and its choice back" });
       await closeEditor(p2);
 
       await editRow(p2, "Energy");
@@ -557,7 +569,7 @@ export async function noteScenarios({ server, browser, alice, step, until, sleep
     assertNoProblems(page);
   });
 
-  await step("notes: whole notes are selected as in Notion — a drag across them, a box from the blank, Shift+click, Esc — and their keys, menu and handle act on them all, each one undo step", async () => {
+  await step("notes: a drag across notes selects their text and copies each note's part; whole notes are selected as in Notion — Esc on that text, a box from the blank, Shift+click, Esc in a note — and their keys, menu and handle act on them all, each one undo step", async () => {
     const src = await alice2.api("/api/pages", { method: "POST", body: { title: "Select source" } });
     await alice2.api(`/api/pages/${src.id}/ops`, { method: "POST", body: { client: "e2e", ops: [
       { op: "insert", id: "selA", parent: src.id, position: "a0", content: "alpha" },
@@ -585,11 +597,31 @@ export async function noteScenarios({ server, browser, alice, step, until, sleep
         await p2.mouse.up();
       };
 
-      // A drag from one note into another selects the notes between them,
-      // the one under a selected note with it, and no editor stays open.
+      // A drag from one note into another selects text, from inside the
+      // first to inside the last, the notes between whole: no note is
+      // selected and the editor the press opened is closed.
       await dragMouse(await centre("bravo"), await centre("delta"));
-      await isPicked(["bravo", "bravo kid", "charlie", "delta"], "the drag selected bravo to delta");
+      await until(async () => (await p2.evaluate(() => getSelection().toString())).includes("charlie"), { what: "the drag selected text across the notes" });
+      assertEq((await picked()).length, 0, "no note is selected");
       assertEq(await p2.locator(".blockEditorCm").count(), 0, "the editor the press opened is closed");
+      // A copy (fired where the browser fires it, at the selection's start)
+      // takes each note's part, a blank line between, and none of the rows'
+      // buttons and handles between them.
+      const copied = await p2.evaluate(() => {
+        const start = getSelection().getRangeAt(0).startContainer;
+        const dt = new DataTransfer();
+        (start.nodeType === 3 ? start.parentElement : start)
+          .dispatchEvent(new ClipboardEvent("copy", { clipboardData: dt, bubbles: true, cancelable: true }));
+        return dt.getData("text/plain");
+      });
+      const parts = copied.split("\n\n");
+      assertEq(JSON.stringify(parts.slice(1, 3)), JSON.stringify(["bravo kid", "charlie"]), `the notes between whole (${JSON.stringify(copied)})`);
+      assert(parts.length === 4 && "bravo".endsWith(parts[0]) && parts[0].length < 5 && "delta".startsWith(parts[3]) && parts[3].length < 5,
+        `the first and last notes in part (${JSON.stringify(copied)})`);
+      // Esc on the text selects the notes it runs across.
+      await p2.keyboard.press("Escape");
+      await isPicked(["bravo", "bravo kid", "charlie", "delta"], "Esc selected bravo to delta");
+      assertEq(await p2.evaluate(() => getSelection().toString()), "", "and the text selection went");
       await p2.keyboard.press("Tab");
       await savedHere([n("alpha", [n("bravo", [n("bravo kid")]), n("charlie"), n("delta")]), n("echo")], "Tab indented the three under alpha");
       await p2.keyboard.press("Shift+Tab");
@@ -672,6 +704,23 @@ export async function noteScenarios({ server, browser, alice, step, until, sleep
     await box.click();
     await until(async () => JSON.stringify(await tree(alice2, pageId)).includes("- [x] buy milk"), { what: "checkbox toggled in the source" });
     assertNoProblems(page);
+  });
+
+  await step("notes: a fenced code block colours once its highlighter is in, in the rendered note and in the editor's code card", async () => {
+    // highlight.js is a chunk of its own, loaded on first use (editor/codeHighlight.js): the code shows, then colours in place
+    const host = await alice2.api("/api/pages", { method: "POST", body: { title: "Code colours" } });
+    await alice2.api("/api/blocks", { method: "POST", body: { parent_id: host.id, content: "Intro line\n\n```js\nconst answer = 42;\n```" } });
+    const ctx2 = await alice2.context(browser);
+    const page2 = await openPage(ctx2, `${server.base}/?ws=${second.id}&page=${host.id}`);
+    try {
+      await page2.locator(".blockBody pre code .hljs-keyword").first().waitFor();
+      // in the editor, with the caret on the intro, the fence is a code card, coloured too
+      await page2.locator(".blockBody").getByText("Intro line").click();
+      await page2.locator(".blockEditorCm .cmCodeWidget code .hljs-keyword").first().waitFor();
+      assertNoProblems(page2);
+    } finally {
+      await ctx2.close();
+    }
   });
 
   await step("notes: an embed card's checkbox merges into a source edited on its own page; reopening shows the source as it is", async () => {
@@ -1840,7 +1889,7 @@ export async function noteScenarios({ server, browser, alice, step, until, sleep
     }
   });
 
-  // Ctrl+F on a page opens the compact find bar (Settings → Search). With no
+  // Ctrl+F on a page opens the compact find bar (until its toggle is left expanded). With no
   // PDF to step through it still counts what the details would list, and
   // says when the notes search stopped early.
   await step("notes: the compact find bar on a notes page counts the results and says when the search stopped early", async () => {
@@ -1899,6 +1948,12 @@ export async function noteScenarios({ server, browser, alice, step, until, sleep
       ]), { what: "the list took the empty line's place, its markers kept" });
       await until(async () => (await p2.locator(".blockEditorCm .cm-content").innerText()).endsWith("two"),
         { what: "the caret ends in the last pasted block" });
+      // The blocks are part of the paste: one Ctrl+Z takes them back to the
+      // empty line, never to the pasted text.
+      await p2.keyboard.press("ControlOrMeta+z");
+      await until(async () => same(await tree(alice2, pg.id), [
+        { content: "above the paste", children: [] }, { content: "", children: [] },
+      ]), { what: "one undo takes the whole paste back" });
       await closeEditor(p2);
       assertNoProblems(p2);
     } finally {
@@ -1906,66 +1961,100 @@ export async function noteScenarios({ server, browser, alice, step, until, sleep
     }
   });
 
-  // Copy as markdown writes a subtree as an outline, each block one "- "
-  // (editor/sourceCopy.js): Paste as Blocks reads that text back as the blocks
-  // it was, a list block among them, where the same lines from anywhere else,
-  // or one block's own list, are a list.
-  await step("notes: Copy as markdown of a subtree, then Paste as Blocks, gives the blocks back as they were", async () => {
+  // Notes copied whole carry two flavours (editor/blockClipboard.js): the
+  // Markdown outline other apps paste, and the notes as they are, which a
+  // paste in Gamma takes back whole, in any tab: a note whose own text is a
+  // list stays one note under its child, no bullet is added, and one plain
+  // note pastes as its text. With notes selected, a paste lands after them.
+  // The copy is the keys' real Ctrl+C; the pastes carry what it wrote.
+  await step("notes: notes copied whole paste back as they were in another tab, one plain note as its text, and after the notes selected", async () => {
     const pg = await alice2.api("/api/pages", { method: "POST", body: { title: "Copy blocks" } });
     await alice2.api(`/api/pages/${pg.id}/ops`, { method: "POST", body: { client: "e2e", ops: [
       { op: "insert", id: "cbtop", parent: pg.id, position: "a0", content: "plain top" },
       { op: "insert", id: "cblist", parent: "cbtop", position: "a0", content: "- a list block" },
-      { op: "insert", id: "cbnum", parent: "cbtop", position: "a1", content: "1. a number" },
       { op: "insert", id: "cbown", parent: pg.id, position: "a1", content: "- its own\n- list" },
+      { op: "insert", id: "cbkid", parent: "cbown", position: "a0", content: "own kid" },
       { op: "insert", id: "cbend", parent: pg.id, position: "a2", content: "target" }] } });
+    const n = (content, children = []) => ({ content, children });
+    const top = n("plain top", [n("- a list block")]);
+    const own = n("- its own\n- list", [n("own kid")]);
     const p2 = await openPage(ctx, `${server.base}/?ws=${second.id}&page=${pg.id}`);
-    const copied = async (id) => {
-      const wrap = p2.locator(`.sortableBlockWrap[data-block-id="${id}"]`).first();
-      await wrap.hover();
-      await wrap.locator(".dragHandle").first().click();
-      await p2.getByRole("menuitem", { name: "Copy as markdown", exact: true }).click();
-      await p2.getByText("Copied block as markdown").first().waitFor();
-    };
-    const pasteAsBlocks = async (text) => {
-      await p2.evaluate((clip) => {
-        const dt = new DataTransfer();
-        dt.setData("text/plain", clip);
-        document.activeElement.closest(".cm-content")
-          .dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
-      }, text);
-      await p2.locator(".slashMenu .slashMenuItem", { hasText: "Blocks" }).first().click();
-    };
-    const emptyLine = async (text) => {
-      await editRow(p2, text);
-      await p2.keyboard.press("End");
-      await p2.keyboard.press("Enter");
-      await p2.waitForFunction(() => {
+    let p3 = null;
+    // What a copy put on the clipboard, read off its copy event.
+    const recordCopies = (p) => p.evaluate(() => {
+      window.__copied = null;
+      document.addEventListener("copy", (e) => {
+        window.__copied = { text: e.clipboardData.getData("text/plain"), notes: e.clipboardData.getData("application/x-gamma-blocks") };
+      });
+    });
+    const paste = (p, clip, target = "editor") => p.evaluate(([c, at]) => {
+      const dt = new DataTransfer();
+      dt.setData("text/plain", c.text);
+      if (c.notes) dt.setData("application/x-gamma-blocks", c.notes);
+      const el = at === "editor" ? document.activeElement.closest(".cm-content") : document.body;
+      el.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
+    }, [clip, target]);
+    const emptyLine = async (p, text) => {
+      await editRow(p, text);
+      await p.keyboard.press("End");
+      await p.keyboard.press("Enter");
+      await p.waitForFunction(() => {
         const ed = document.activeElement?.closest(".cm-content");
         return !!ed && (ed.querySelector(".cm-placeholder") != null || ed.textContent === "");
       }, null, { timeout: 5000 });
     };
-    const subtree = { content: "plain top", children: [
-      { content: "- a list block", children: [] }, { content: "1. a number", children: [] }] };
-    const own = { content: "- its own\n- list", children: [] };
     try {
-      await copied("cbtop");
-      await emptyLine("target");
-      await pasteAsBlocks("- plain top\n  - - a list block\n  - 1. a number");
-      await p2.getByText("Pasted 3 blocks.").waitFor();
-      await until(async () => same(await tree(alice2, pg.id), [subtree, own, { content: "target", children: [] }, subtree]),
-        { what: "the subtree came back as the blocks it was" });
-      await closeEditor(p2);
+      await recordCopies(p2);
+      await editRow(p2, "plain top");
+      await row(p2, "its own").locator(".blockBody").click({ modifiers: ["Shift"] });
+      await p2.locator(".blockRow.selected").nth(3).waitFor();
+      await p2.keyboard.press("ControlOrMeta+c");
+      await p2.getByText("Copied 2 blocks.").waitFor();
+      const copied = await p2.evaluate(() => window.__copied);
+      assertEq(copied.text, "- plain top\n  - - a list block\n- - its own\n  - list\n  - own kid", "other apps get the outline");
+      const notes = JSON.parse(copied.notes);
+      assertEq(notes.type, "gamma/blocks");
+      assert(!/cbtop|cbown|cbkid|cblist/.test(copied.notes) && !copied.notes.includes(second.id), "no id on the clipboard");
 
-      await copied("cbown");
-      await emptyLine("target");
-      await pasteAsBlocks("- its own\n- list");
-      await p2.getByText("Pasted 2 blocks.").waitFor();
-      await until(async () => same((await tree(alice2, pg.id)).slice(3, 5).map((b) => b.content), ["- its own", "- list"]),
-        { what: "one block's own list stayed a list" });
-      await closeEditor(p2);
+      // Another tab: nothing remembered there, the clipboard's notes are all.
+      p3 = await openPage(ctx, `${server.base}/?ws=${second.id}&page=${pg.id}`);
+      await emptyLine(p3, "target");
+      await paste(p3, copied);
+      await p3.getByText("Pasted 4 blocks.").waitFor();
+      assertEq(await p3.locator(".slashMenu").count(), 0, "no chooser for Gamma's own notes");
+      await until(async () => same(await tree(alice2, pg.id), [top, own, n("target"), top, own]),
+        { what: "the notes came back as they were, the list note whole" });
+      await closeEditor(p3);
+
+      // One plain note: its text at the caret, no bullet.
+      await recordCopies(p3);
+      const wrap = p3.locator('.sortableBlockWrap[data-block-id="cbend"]').first();
+      await wrap.hover();
+      await wrap.locator(".dragHandle").first().click();
+      await p3.getByRole("menuitem", { name: "Copy", exact: true }).click();
+      await p3.getByText("Copied 1 block.").waitFor();
+      const one = await p3.evaluate(() => window.__copied);
+      assertEq(one.text, "target", "one note is its own text");
+      await emptyLine(p3, "own kid");
+      await paste(p3, one);
+      await until(async () => (await p3.locator(".blockEditorCm .cm-content").innerText()) === "target", { what: "pasted as text" });
+      await closeEditor(p3);
+
+      // Notes selected, no editor: the paste lands after them and is selected.
+      await p3.locator('.blockRowWrap[data-block-id="cbend"] .blockBody').click();
+      await p3.locator(".blockEditorCm .cm-content").waitFor();
+      await p3.keyboard.press("Escape");
+      await p3.locator(".blockRow.selected").first().waitFor();
+      await paste(p3, copied, "body");
+      await p3.getByText("Pasted 4 blocks.").waitFor();
+      await until(async () => (await tree(alice2, pg.id)).slice(2, 5).map((b) => b.content).join("|") === "target|plain top|- its own\n- list",
+        { what: "after the selected note" });
+      assertEq((await p3.locator(".blockRow.selected .blockRendered").allInnerTexts()).length, 4, "the pasted notes are selected");
       assertNoProblems(p2);
+      assertNoProblems(p3);
     } finally {
       await p2.close();
+      await p3?.close();
     }
   });
 
@@ -2001,6 +2090,54 @@ export async function noteScenarios({ server, browser, alice, step, until, sleep
       assertNoProblems(p2, [/markdown-blocks.* -> 413$/]);
     } finally {
       await p2.close();
+    }
+  });
+
+  // "Paste as → Titled link" writes the page's title from /api/link-preview,
+  // the site's name when there is none or the request failed, and asks
+  // again for an address whose request failed (shared/lib/webLinks.js).
+  await step("notes: Paste as Titled link writes the page's title, else the site's name, and asks again after a failed request", async () => {
+    const pg = await alice2.api("/api/pages", { method: "POST", body: { title: "Titled links" } });
+    await alice2.api(`/api/pages/${pg.id}/ops`, { method: "POST", body: { client: "e2e", ops: [
+      { op: "insert", id: "tlfirst", parent: pg.id, position: "a0", content: "links:" }] } });
+    const ctxL = await alice2.context(browser);
+    const p2 = await openPage(ctxL, `${server.base}/?ws=${second.id}&page=${pg.id}`);
+    const paper = "https://example.org/paper", flaky = "https://example.org/flaky";
+    let down = true;
+    try {
+      await p2.route("https://icons.duckduckgo.com/**", (route) => route.fulfill({ status: 404, body: "" }));
+      await p2.route("**/api/link-preview?**", (route) => {
+        const url = new URL(route.request().url()).searchParams.get("url");
+        if (url === flaky && down) return route.fulfill({ status: 503, json: { detail: "unavailable" } });
+        route.fulfill({ json: { url, host: "example.org", title: url === paper ? "The Paper" : url === flaky ? "Back Up" : null, author: null } });
+      });
+      // The open editor's source: a bare address's chip already reads as the
+      // site's name, so only the source tells the link was written.
+      const source = () => p2.locator(".blockEditorCm .cm-content").evaluate((el) => el.cmTile.root.view.state.doc.toString());
+      const pasteTitled = async (url, label) => {
+        await p2.keyboard.type(" ");
+        await p2.evaluate((text) => {
+          const dt = new DataTransfer();
+          dt.setData("text/plain", text);
+          document.activeElement.closest(".cm-content")
+            .dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
+        }, url);
+        await p2.locator(".slashMenu .slashMenuItem", { hasText: "Titled link" }).first().click();
+        await until(async () => (await source()).endsWith(`[${label}](${url})`), { what: `the link written as [${label}](${url})` });
+      };
+      await editRow(p2, "links:");
+      await p2.keyboard.press("End");
+      await pasteTitled(paper, "The Paper");
+      await pasteTitled(flaky, "example.org");
+      down = false;
+      await pasteTitled(flaky, "Back Up");
+      await closeEditor(p2);
+      await until(async () => (await tree(alice2, pg.id))[0]?.content
+        === `links: [The Paper](${paper}) [example.org](${flaky}) [Back Up](${flaky})`, { what: "the three links saved" });
+      assertNoProblems(p2, [/link-preview.* -> 503$/]);
+    } finally {
+      await p2.close();
+      await ctxL.close();
     }
   });
 
@@ -2167,35 +2304,37 @@ export async function noteScenarios({ server, browser, alice, step, until, sleep
     await p.locator(".blockEditorCm .cmTableWidget").waitFor();
     assertEq(await p.locator(".mdObjectSelected").count(), 0, "the margin press did not select the table");
     // A click on a cell of the editor's table closes the editor onto that
-    // cell's field, as a click on the rendered table's would.
-    await p.locator(".blockEditorCm .cmTableWidget td").nth(1).click();
-    await p.locator(".mdTableCellInput").waitFor();
-    assertEq(await p.locator(".blockEditorCm").count(), 0, "the cell click closed the raw editor");
-    assertEq(await p.inputValue(".mdTableCellInput"), "two words", "the clicked cell's field opened");
+    // cell's field, the caret where the click was, as a click on the
+    // rendered table's puts it.
+    const drawnCell = await p.locator(".blockEditorCm .cmTableWidget td").nth(1).boundingBox();
+    await p.mouse.click(drawnCell.x + drawnCell.width - 4, drawnCell.y + drawnCell.height / 2);
+    await cellField(p).waitFor();
+    assertEq(await p.locator(".blockEditorCm[data-block-id]").count(), 0, "the cell click closed the raw editor");
+    assertEq(JSON.stringify(await cellState(p)), JSON.stringify(["two words", 9, 9]), "the clicked cell's field opened, the caret at the click");
     // A drag inside the field selects part of its text: the table's frame
     // around it does not start dragging the table instead.
     const field = await p.locator(".mdTableCellInput").boundingBox();
     const midY = field.y + field.height / 2;
-    await p.mouse.click(field.x + field.width - 4, midY); // the caret, out of the selection the field opened with
     await p.mouse.move(field.x + 3, midY);
     await p.mouse.down();
     await p.mouse.move(field.x + field.width * 0.4, midY, { steps: 8 });
     await p.mouse.up();
-    const dragged = await p.$eval(".mdTableCellInput", (el) => [el.selectionStart, el.selectionEnd]);
-    assert(dragged[0] === 0 && dragged[1] > 0 && dragged[1] < "two words".length, `a drag selected part of the cell's text (${dragged})`);
+    const [, selFrom, selTo] = await cellState(p);
+    assert(selFrom === 0 && selTo > 0 && selTo < "two words".length, `a drag selected part of the cell's text (${selFrom}-${selTo})`);
     // The arrows walk the cells; each opens with its text selected, so ←
     // and → step on at once.
     for (const [key, text] of [["ArrowUp", "b"], ["ArrowLeft", "a"], ["ArrowDown", "1"]]) {
       await p.keyboard.press(key);
-      await until(async () => (await p.inputValue(".mdTableCellInput")) === text, { what: `${key} moved to the cell "${text}"` });
+      await until(async () => (await cellState(p).catch(() => []))[0] === text, { what: `${key} moved to the cell "${text}"` });
     }
-    assertEq(await p.$eval(".mdTableCellInput", (el) => `${el.selectionStart}-${el.selectionEnd}`), "0-1", "the reached cell's text is selected");
+    assertEq(JSON.stringify(await cellState(p)), JSON.stringify(["1", 0, 1]), "the reached cell's text is selected");
+    assertEq(await p.locator(".selTools").count(), 0, "the selection a cell opens with brings no toolbar");
     await p.keyboard.press("Escape");
     await p.locator(".mdTableCellInput").waitFor({ state: "detached" });
     // A click on the table's own body (a cell) edits the cell, not the source.
     await frameOf(withTable.id, "table").locator("td").first().click();
-    await p.locator(".mdTableCellInput").waitFor();
-    assertEq(await p.locator(".blockEditorCm").count(), 0, "a cell press never opens the raw editor");
+    await cellField(p).waitFor();
+    assertEq(await p.locator(".blockEditorCm[data-block-id]").count(), 0, "a cell press never opens the raw editor");
     await p.keyboard.press("Escape");
     await p.locator(".mdTableCellInput").waitFor({ state: "detached" });
     // A mouse drag over the table's text selects it, as any text's: no
@@ -2404,15 +2543,19 @@ export async function noteScenarios({ server, browser, alice, step, until, sleep
       await until(async () => /\| !\[\\\|\d+\]\(\/api\/uploads\//.test(await content()), { what: "the size written as ![\\|N](…) in its cell" });
       assertEq(cellsOf(await content(), "![\\|"), 2, "the picture's row keeps its two cells");
 
-      // The long address's cell: the field holds it whole, growing right
-      // over the cells beside it to the note's edge, then wrapping and
-      // growing down; the table keeps its width.
+      // The long address's cell: the field draws it as the note's editor
+      // does, a chip, and with the caret inside it its source whole, the
+      // field growing right over the cells beside it to the note's edge,
+      // then wrapping and growing down; the table keeps its width.
       const width = (await table.boundingBox()).width;
       const edge = await wrap.locator(".blockRendered").first().evaluate((el) => el.getBoundingClientRect().right);
       const lb = await cell(2).boundingBox();
       await cell(2).click({ position: { x: lb.width - 4, y: lb.height / 2 } }); // the row handle lies over its left edge
       await field.waitFor();
-      assertEq(await field.inputValue(), link, "the field holds the whole address");
+      assertEq((await cellState(p))[0], link, "the field holds the whole address");
+      assertEq(await field.locator(".linkChip").count(), 1, "the address is a chip, as in the note's editor");
+      await cellField(p).evaluate((el) => el.cmTile.root.view.dispatch({ selection: { anchor: 8 } }));
+      await field.locator(".linkChip").waitFor({ state: "detached" });
       const fb = await field.boundingBox();
       assert(fb.width > lb.width && Math.abs(fb.x + fb.width - edge) <= 1 && fb.height > lb.height * 1.8,
         `the field reaches the note's edge and grows down (${fb.x}+${fb.width}×${fb.height} over ${lb.width}×${lb.height}, edge ${edge})`);
@@ -2420,15 +2563,15 @@ export async function noteScenarios({ server, browser, alice, step, until, sleep
 
       // Tab to the empty cell beside it; a pasted picture goes in at the caret.
       await p.keyboard.press("Tab");
-      await until(async () => (await field.inputValue()) === "", { what: "Tab moved to the empty cell" });
+      await until(async () => (await cellState(p).catch(() => []))[0] === "", { what: "Tab moved to the empty cell" });
       const shot = (await png(40, 30)).toString("base64");
       await p.evaluate((b64) => {
         const dt = new DataTransfer();
         dt.items.add(new File([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], "shot.png", { type: "image/png" }));
-        document.querySelector(".mdTableCellInput")
+        document.querySelector(".mdTableCellInput .cm-content")
           .dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
       }, shot);
-      await until(async () => /^!\[\]\(\/api\/uploads\/\w+\.png\)$/.test(await field.inputValue()), { what: "the pasted picture's markdown in the field" });
+      await until(async () => /^!\[\]\(\/api\/uploads\/\w+\.png\)$/.test((await cellState(p))[0]), { what: "the pasted picture's markdown in the field" });
       await p.keyboard.press("Enter");
       await field.waitFor({ state: "detached" });
       await until(async () => { const row = (await content()).split("\n").find((l) => l.includes(link)); return /\| !\[\]\(\/api\/uploads\//.test(row); },
@@ -2452,6 +2595,55 @@ export async function noteScenarios({ server, browser, alice, step, until, sleep
       assertNoProblems(p);
     } finally {
       await ctxT.close();
+    }
+  });
+
+  // A cell edits as the note's text does (TableCellField.jsx): the
+  // selection toolbar over what is selected in it and the formatting keys;
+  // and what was typed is kept when the next press lands on the note's own
+  // text, which opens the note's editor over the table without the cell's
+  // field ever losing the focus.
+  await step("notes: a table cell edits like the note's text — the selection toolbar, Ctrl+B, and a press on the note's text keeps the typing", async () => {
+    const ctxF = await alice2.context(browser);
+    const p = await openPage(ctxF, `${server.base}/?ws=${second.id}`);
+    try {
+      const fmtPage = await alice2.api("/api/pages", { method: "POST", body: { title: "Cell formatting" } });
+      const block = await alice2.api("/api/blocks", { method: "POST", body: { parent_id: fmtPage.id,
+        content: "Schedule\n\n| day | hotel |\n| --- | --- |\n| D2 | Guanlan x2, 215 |" } });
+      await p.goto(`${server.base}/?ws=${second.id}&page=${fmtPage.id}`);
+      const content = async () => (await alice2.api(`/api/blocks/${fmtPage.id}/subtree`)).block.children[0].content;
+      const wrap = p.locator(`.blockRowWrap[data-block-id="${block.id}"]`);
+      const cell = wrap.locator(".mdObject-table td").nth(1);
+      await cell.waitFor();
+      const cb = await cell.boundingBox();
+      await cell.click({ position: { x: cb.width - 4, y: cb.height / 2 } });
+      await cellField(p).waitFor();
+      // "215" selected: the toolbar comes over it, and its strikethrough
+      // marks it with the focus staying in the cell.
+      for (let i = 0; i < 3; i++) await p.keyboard.press("Shift+ArrowLeft");
+      await p.locator(".selTools").waitFor();
+      await p.locator('.selTools [data-command="block.strike"]').click();
+      await until(async () => (await cellState(p))[0] === "Guanlan x2, ~~215~~", { what: "the toolbar's strikethrough marked the selection" });
+      assert(await p.evaluate(() => !!document.activeElement?.closest(".mdTableCellInput")), "the toolbar kept the focus in the cell");
+      await p.keyboard.press("Home");
+      for (let i = 0; i < 7; i++) await p.keyboard.press("Shift+ArrowRight");
+      await p.keyboard.press("ControlOrMeta+b");
+      await until(async () => (await cellState(p))[0] === "**Guanlan** x2, ~~215~~", { what: "Ctrl+B bolded the selection" });
+      // A press on the note's text above the table: its editor opens there
+      // and the cell's typing is in the note.
+      await p.keyboard.press("End");
+      await p.keyboard.type(" booked");
+      const typed = (await cellState(p))[0];
+      assert(typed.startsWith("**Guanlan** x2, ~~215") && typed.includes(" booked"), `typed into the cell (${typed})`);
+      await wrap.locator(".blockRendered p", { hasText: "Schedule" }).click();
+      await p.locator(".blockEditorCm[data-block-id]").waitFor();
+      await until(async () => (await content()).includes(`| ${typed} |`), { what: "the cell's edit saved as the note's editor opened" });
+      await closeEditor(p);
+      await sleep(400);
+      assertEq(await cellField(p).count(), 0, "the cell's field does not come back as the editor closes");
+      assertNoProblems(p);
+    } finally {
+      await ctxF.close();
     }
   });
 

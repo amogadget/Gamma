@@ -68,7 +68,7 @@ CLOSE_S = 2              # how long a close waits for the server's answer
 STOP_S = 5               # how long ``stop`` waits for the thread
 _TOPIC_RE = re.compile(r"/(users|groups)/(\d+)")
 REFUSED = ("Zotero's live updates refused this server (WebSocket close {code}{reason}). Changes from Zotero "
-           "still arrive every {every} seconds. Reconnect your Zotero account in Settings → Account & sync "
+           "still arrive every {every} seconds. Reconnect your Zotero account in Settings → Workspaces › Zotero "
            "to get live updates again")
 
 

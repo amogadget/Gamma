@@ -31,6 +31,7 @@
     "text-muted / bg-page": 2.58,
     "text-muted / bg-hover": 2.64,
     "text-dim / bg-surface": 2.48,
+    "text-primary / selection": 3.45,
     "accent / bg-surface": 3.41,
     "accent / bg-page": 3,
     "on-accent / accent-fill": 3.68,

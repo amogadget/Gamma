@@ -1,0 +1,23 @@
+/* Settings › Reading & editing (SettingsReading.jsx), lazy with the
+   Settings chunk. Highlight matching's slider (the shared StopSlider): its
+   ends' words in the hint voice around the track, the percentage after it
+   in one width, so nothing jogs as it moves; on a narrow pane the slider
+   takes the line under the row's words, its track the room left. */
+.matchSlider { display: inline-flex; align-items: center; gap: var(--space-4); min-width: 0; }
+.matchSlider > .stopSlider { flex: 0 1 auto; width: calc(160px * var(--ui-scale, 1)); min-width: 0; }
+.matchEnd { flex-shrink: 0; font-size: var(--fs-xs); line-height: var(--lh-caption); color: var(--text-hint); white-space: nowrap; }
+.matchValue { flex-shrink: 0; width: 4ch; font-size: var(--fs-sm); font-weight: 500; font-variant-numeric: tabular-nums; text-align: end; color: var(--text-primary); }
+@container settings-pane (max-width: 36rem) {
+  .matchSlider { display: flex; width: 100%; }
+  .matchSlider > .stopSlider { flex: 1 1 auto; width: auto; }
+}
+
+/* Transcribe recordings' line leads to Models › Speech to text: a link in
+   the line's own words and size (a button keeps the size it zooms from),
+   the accent's text colour its only mark. */
+.readingLink {
+  display: inline-flex; align-items: center; gap: var(--space-1);
+  padding: 0; border: 0; background: none; cursor: pointer;
+  font-family: inherit; font-weight: 500; line-height: inherit; color: var(--accent-text);
+}
+.readingLink:hover { text-decoration: underline; }

@@ -9,17 +9,20 @@ import { SECTION_PREFS, accountPrefs } from "../src/settings/sectionPrefs.js";
 const SETTINGS = path.join(path.dirname(fileURLToPath(import.meta.url)), "../src/settings");
 
 // Every `scope="account"` in the panes, with the title of the Section (or
-// BarLayoutSection, which hands it its scope and prefs) before it and the
-// table entry its `prefs` prop names.
+// BarConfigurator, which hands it its scope and prefs) before it and the
+// table entry its `prefs` prop names. A bare ScopeTag (a pane whose one
+// list has no section head: Keyboard's bar) has no title to match; its
+// entry must still exist and be used once.
 function accountSections() {
   const found = [];
   for (const file of fs.readdirSync(SETTINGS).filter((f) => f.endsWith(".jsx"))) {
     const source = fs.readFileSync(path.join(SETTINGS, file), "utf8");
     for (const match of source.matchAll(/scope="account"/g)) {
-      const open = Math.max(...["<Section", "<BarLayoutSection"].map((tag) => source.lastIndexOf(tag, match.index)));
+      const open = Math.max(...["<Section", "<BarConfigurator", "<ScopeTag"].map((tag) => source.lastIndexOf(tag, match.index)));
+      const bare = source.startsWith("<ScopeTag", open);
       const title = /title=(?:"([^"]+)"|\{t\("([^"]+)"\)\})/.exec(source.slice(open, match.index))?.slice(1).find(Boolean);
       const ref = /^scope="account"\s+prefs=\{SECTION_PREFS\.(\w+)\["([^"]+)"\]\}/.exec(source.slice(match.index));
-      found.push({ file, title, pane: ref?.[1], entry: ref?.[2] });
+      found.push({ file, title: bare ? ref?.[2] : title, pane: ref?.[1], entry: ref?.[2] });
     }
   }
   return found;

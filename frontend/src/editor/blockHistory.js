@@ -9,7 +9,8 @@
 //     fetched from the server, or "remote", another client's ops — the
 //     caller marks them) and undo/redo applications are never recorded, nor
 //     is an edit here marked "fold": it belongs to the entry before it (a
-//     text box's measured size, App's foldBlocks), which then restores both;
+//     text box's measured size, what the Paste as chooser made of a paste,
+//     App's foldBlocks), which then restores both;
 //     a load also empties the stack — its snapshots predate what the fetch
 //     brought in (a note moved here from another page, an import), and
 //     restoring one would delete that (a remote op is folded into every

@@ -1,0 +1,81 @@
+/* The (?) and "Learn more" (help/HelpButton.jsx, docs/dev/help.md "The (?)
+   button and Learn more"). In the startup chunk with the settings rows, so it stays small.
+   The (?) is not HelpCircleIcon, which already means "Ask" and "unchecked":
+   a "?" in the interface's own face on a quiet disc, 18 px inside a 24 px
+   hit box, the disc lit while Help shows its topic. */
+.helpBtn {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--ctl-icon-btn-xs);
+  height: var(--ctl-icon-btn-xs);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: none;
+  cursor: pointer;
+  vertical-align: middle;
+  /* Whether this pointer hovers, which HelpButton reads before it asks
+     for the hover card: a finger's tap opens Help and shows no card. */
+  --help-card: none;
+}
+@media (hover: hover) {
+  .helpBtn { --help-card: hover; }
+}
+.helpBtnDisc {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: calc(var(--ctl-icon-btn-xs) - var(--space-3));
+  height: calc(var(--ctl-icon-btn-xs) - var(--space-3));
+  border-radius: var(--radius-full);
+  background: var(--bg-block);
+  /* a hairline so the quiet disc still reads as a control on the pane */
+  box-shadow: inset 0 0 0 1px var(--border);
+  color: var(--text-secondary);
+  font-family: var(--font-sans);
+  font-size: var(--fs-2xs);
+  font-weight: 600;
+  line-height: 1;
+  transition: background-color var(--dur-fast), color var(--dur-fast), box-shadow var(--dur-fast);
+}
+/* Under the pointer, and while its hover card is up (data-card): the
+   pointer may be on the card, and the button it came from stays lit. */
+@media (hover: hover) {
+  .helpBtn:hover .helpBtnDisc,
+  .helpBtn[data-card] .helpBtnDisc { background: var(--bg-hover); box-shadow: inset 0 0 0 1px transparent; color: var(--text-primary); }
+}
+.helpBtn:active .helpBtnDisc { background: var(--bg-active); box-shadow: inset 0 0 0 1px transparent; color: var(--text-primary); }
+/* While Help shows its topic: the disc lit, under the pointer too. */
+.helpBtn.on .helpBtnDisc,
+.helpBtn.on:is(:hover, :active, [data-card]) .helpBtnDisc { background: var(--accent-bg); color: var(--accent-text); box-shadow: none; }
+/* The keyboard's ring goes round the disc, not the larger hit box. */
+.helpBtn:focus-visible { outline: none; }
+.helpBtn:focus-visible .helpBtnDisc { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+
+/* "Learn more" at the end of a pane head's description, a space after its
+   words (PaneHead): a link's voice in the line's own size. */
+.helpLink {
+  display: inline;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent-text);
+  line-height: inherit;
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .helpLink:hover { text-decoration: underline; }
+}
+
+/* Beside a section's title (SettingsKit Section `help`): in a card the
+   title gives up the line's width, the (?) right after it, so the scope
+   tag and the action stay at the line's end. */
+.setSection.card.hasHelp .setSectionLabel { flex: 0 1 auto; }
+.setSection.card.hasHelp > .helpBtn { margin-inline-end: auto; }
+/* By the title, not a gap's width away (the header's gap, less the hit box's margin round the disc). */
+.setSection.hasHelp > .helpBtn { margin-inline-start: calc(-1 * var(--space-2)); }
+/* Before a dialog's × (DialogKit SubDialog `help`) and among a dock
+   window's header buttons (Widgets DockHeader `help`). */
+.settingsDialogHeader > .helpBtn { margin-inline-start: auto; }

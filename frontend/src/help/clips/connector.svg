@@ -1,0 +1,141 @@
+<svg viewBox="0 0 320 200" xmlns="http://www.w3.org/2000/svg" focusable="false" data-len="7.2" data-beats="1.3 2 3.15 4.5" aria-label="Gamma Connector saves the paper open in your browser into a folder in Gamma">
+  <!-- Gamma Connector, the browser extension (docs/dev/extension.md;
+       extension/worker.js updateBadge, popup.html). On the left, the browser
+       on a paper's arXiv page: the toolbar, the address, the Connector's
+       button. The tab is read, the button turns on and its badge says what
+       it found (arX for an arXiv page; PDF and DOI elsewhere). On the right,
+       Gamma, open on the folder Reading, its papers listed. A click on the
+       button opens the popup: the paper's title and authors (the preview the
+       server looked up), the Folder field with Reading, the Labels field,
+       and Save to Gamma, which is pressed. The form goes (popup.js
+       showFiled hides #found) and #existing takes its place: the green
+       notice "Saved to your library.", the primary Open in Gamma and the
+       quiet row Add to another folder... and Undo this save. The badge
+       turns to the green tick (st.hit). In Gamma the list makes room and
+       the paper lands at its top (newest first), then the link draws from
+       the badge to it and the new row swells once. The pointer steps down
+       into the page's empty foot.
+       Beats: 1.3 the button clicked, 2 the popup with its folder and labels,
+       3.15 Save to Gamma, 4.5 the paper landing in Reading. The accent is
+       the save: the button turned on and its badge, Save to Gamma, then
+       Open in Gamma, the link and the paper it brought; the folder chip
+       and window title are the same folder. -->
+
+  <!-- the browser: toolbar, address, the Connector's button -->
+  <rect class="m-card" x="12" y="12" width="164" height="176" rx="6" />
+  <path class="m-glyph" d="M27 24h-7M23 20.5L19.5 24L23 27.5" />
+  <rect class="m-well" x="34" y="17" width="96" height="14" rx="7" />
+  <rect class="m-glyph" x="40" y="23" width="6" height="5" rx="1" />
+  <path class="m-glyph" d="M41.2 23v-1.5a1.8 1.8 0 0 1 3.6 0V23" />
+  <rect class="m-line-dim" x="52" y="22" width="60" height="4" rx="2" />
+  <rect class="m-glyph" x="136" y="18" width="12" height="12" rx="3" />
+  <path class="m-glyph" d="M139 24c1.5-2.5 3-2.5 3 0s1.5 2.5 3 0" />
+  <g class="m-light" style="--m-at: 0.45">
+    <rect class="m-glyph-on" x="136" y="18" width="12" height="12" rx="3" />
+    <path class="m-glyph-on" d="M139 24c1.5-2.5 3-2.5 3 0s1.5 2.5 3 0" />
+  </g>
+  <path class="m-rule" d="M12 36H176" />
+
+  <!-- the paper's page: its title, authors and abstract -->
+  <rect class="m-line" x="24" y="46" width="128" height="6" rx="3" />
+  <rect class="m-line" x="24" y="56" width="84" height="6" rx="3" />
+  <rect class="m-line-dim" x="24" y="68" width="100" height="4" rx="2" />
+  <rect class="m-line-dim" x="24" y="82" width="140" height="4" rx="2" />
+  <rect class="m-line-dim" x="24" y="90" width="136" height="4" rx="2" />
+  <rect class="m-line-dim" x="24" y="98" width="140" height="4" rx="2" />
+  <rect class="m-line-dim" x="24" y="106" width="132" height="4" rx="2" />
+  <rect class="m-line-dim" x="24" y="114" width="140" height="4" rx="2" />
+  <rect class="m-line-dim" x="24" y="122" width="96" height="4" rx="2" />
+  <rect class="m-line-dim" x="24" y="136" width="140" height="4" rx="2" />
+  <rect class="m-line-dim" x="24" y="144" width="120" height="4" rx="2" />
+
+  <!-- the badge: what the tab holds, then the tick once it is saved -->
+  <g class="m-leave" style="--m-at: 3.85">
+    <g transform="translate(160 31)">
+      <g class="m-pop" style="--m-at: 0.45">
+        <rect class="m-chip-on" x="-12" y="-6" width="24" height="12" rx="4" />
+        <text class="m-code" x="-10" y="3.5">arX</text>
+      </g>
+    </g>
+  </g>
+  <g transform="translate(160 31)">
+    <g class="m-pop" style="--m-at: 3.9">
+      <rect class="m-card" x="-12" y="-6" width="24" height="12" rx="4" />
+      <path class="m-ok" d="M-4 0l2.5 2.5 5-5" />
+    </g>
+  </g>
+
+  <!-- Gamma, open on the folder Reading: its papers, newest first -->
+  <rect class="m-card" x="216" y="12" width="92" height="176" rx="6" />
+  <path class="m-glyph" d="M224 19.5a1 1 0 0 1 1-1h3l1.5 1.5H234a1 1 0 0 1 1 1V25a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1Z" />
+  <text class="m-label" x="240" y="26">Reading</text>
+  <path class="m-rule" d="M216 32H308" />
+  <g class="m-move" style="--m-at: 4.1; --m-dx: 0; --m-dy: -20">
+    <path class="m-glyph" d="M224 61h5l3 3v7h-8Z" />
+    <rect class="m-line-dim" x="238" y="64" width="56" height="4" rx="2" />
+    <path class="m-glyph" d="M224 81h5l3 3v7h-8Z" />
+    <rect class="m-line-dim" x="238" y="84" width="44" height="4" rx="2" />
+    <path class="m-glyph" d="M224 101h5l3 3v7h-8Z" />
+    <rect class="m-line-dim" x="238" y="104" width="52" height="4" rx="2" />
+    <path class="m-glyph" d="M224 121h5l3 3v7h-8Z" />
+    <rect class="m-line-dim" x="238" y="124" width="40" height="4" rx="2" />
+  </g>
+  <g class="m-pulse" style="--m-at: 5.65">
+    <g transform="translate(220 38)">
+      <g class="m-grow-y" style="--m-at: 4.5">
+        <rect class="m-chip-on" x="0" y="0" width="84" height="16" rx="3" />
+        <path class="m-glyph" d="M4 3h5l3 3v7H4Z" />
+        <rect class="m-line" x="18" y="6" width="56" height="4" rx="2" />
+      </g>
+    </g>
+  </g>
+  <path class="m-link m-draw m-quick" pathLength="1" style="--m-at: 5.1" d="M172 31C196 31 196 46 219 46" />
+
+  <!-- the Connector's popup: the paper, Folder, Labels, Save to Gamma -->
+  <g transform="translate(24 40)">
+    <g class="m-pop" style="--m-at: 1.4">
+      <rect class="m-shadow" x="0" y="3" width="148" height="122" rx="6" />
+      <rect class="m-card" x="0" y="0" width="148" height="122" rx="6" />
+      <rect class="m-line" x="10" y="10" width="96" height="6" rx="3" />
+      <rect class="m-line-dim" x="10" y="20" width="72" height="4" rx="2" />
+      <path class="m-rule" d="M0 32H148" />
+      <!-- the form: Folder, Labels, Save to Gamma; gone once it is saved -->
+      <g class="m-leave" style="--m-at: 3.3">
+        <rect class="m-chip" x="10" y="40" width="88" height="20" rx="10" />
+        <path class="m-glyph" d="M17 47.5a1 1 0 0 1 1-1h3l1.5 1.5H27a1 1 0 0 1 1 1V53a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1Z" />
+        <text class="m-label-dim" x="32" y="54">Reading</text>
+        <path class="m-glyph" d="M84 48l4 4M88 48l-4 4" />
+        <rect class="m-chip" x="10" y="66" width="56" height="20" rx="10" />
+        <rect class="m-line-dim" x="18" y="74" width="28" height="4" rx="2" />
+        <path class="m-glyph" d="M52 74l4 4M56 74l-4 4" />
+        <rect class="m-chip-on" x="10" y="92" width="128" height="24" rx="6" />
+        <text class="m-label-on" x="20" y="108">Save to Gamma</text>
+        <circle class="m-halo m-light" style="--m-at: 2.75" cx="126" cy="104" r="9" />
+      </g>
+      <!-- saved (#existing): the notice, Open in Gamma, the quiet row -->
+      <g class="m-light" style="--m-at: 3.7">
+        <path class="m-ok" d="M13 51l3 3 6-6" />
+        <rect class="m-line-dim" x="30" y="50" width="72" height="4" rx="2" />
+        <rect class="m-chip-on" x="10" y="64" width="128" height="24" rx="6" />
+        <text class="m-label-on" x="18" y="80">Open in Gamma</text>
+        <path class="m-glyph" d="M12 99a1 1 0 0 1 1-1h3l1.5 1.5H22a1 1 0 0 1 1 1V104.5a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1ZM17.5 100.7v3.6M15.7 102.5h3.6" />
+        <rect class="m-line-dim" x="28" y="100" width="46" height="4" rx="2" />
+        <path class="m-glyph" d="M86.5 98.5l-2.5 2.5 2.5 2.5M84 101h5.5a2.5 2.5 0 0 1 0 5h-1" />
+        <rect class="m-line-dim" x="96" y="100" width="32" height="4" rx="2" />
+      </g>
+    </g>
+  </g>
+
+  <!-- the hand: in to the button, then Save to Gamma, then aside -->
+  <circle class="m-ripple m-press" style="--m-at: 1.3" cx="138" cy="29" r="7" />
+  <circle class="m-ripple m-press" style="--m-at: 3.15" cx="150" cy="144" r="7" />
+  <g class="m-move" style="--m-at: 5.6; --m-dx: 126; --m-dy: -26">
+    <g class="m-move" style="--m-at: 2.1; --m-dx: -12; --m-dy: -115">
+      <g class="m-move" style="--m-at: 0.3; --m-dx: -18; --m-dy: 143">
+        <g transform="translate(22.4 168.4) scale(0.8)">
+          <path class="m-pointer" d="M2 2 L2 20 L7 15.5 L10.5 23 L14 21.5 L10.5 14 L17 14 Z" />
+        </g>
+      </g>
+    </g>
+  </g>
+</svg>

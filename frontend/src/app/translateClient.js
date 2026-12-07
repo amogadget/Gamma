@@ -5,7 +5,7 @@
 // runs (app/translateFollow.js says what of them: a row per job, the
 // reading pill, how a job ended, the model hint).
 import { useEffect, useRef, useState } from "react";
-import { API, apiJson, readNdjson } from "../shared/lib/utils";
+import { API, apiJson, jsonInit, readNdjson } from "../shared/lib/utils";
 import { t } from "../shared/i18n/i18n.js";
 import { requestFields } from "../pdf/translatePlan.js";
 import * as translateState from "../pdf/translateState.js";
@@ -138,7 +138,7 @@ export async function forgetTranslation(url, docId, pageId, setStatus, recall = 
   setStatus(t("Translation forgotten"));
 }
 
-// Settings › Clear kept translations: the server forgets every translation
+// Settings › Language & translation › Clear kept translations: the server forgets every translation
 // and brief the workspace keeps, and what it still had in memory; then the
 // viewer drops every document's entries, as "Forget this paper's translations" drops
 // one's, so the next click translates afresh. Resolves to the server's
@@ -150,18 +150,17 @@ export async function clearTranslations() {
 }
 
 // The workspace's glossary in target language `lang` (/api/translate/terms,
-// docs/dev/translation.md "The glossary"): Settings › Glossary and the
+// docs/dev/translation.md "The glossary"): Settings › Language & translation › Glossary and the
 // selection translator's Add to glossary. Each change resolves to the
 // language's terms as the server then holds them ({terms, max, max_chars,
 // can_edit}); it throws as apiJson does, its message the reader's words for
 // a refusal (`termRefusal`). A changed term reaches no paragraph on screen:
 // those that use it are asked for again by Translate again, or once the
 // paper is read again.
-const termWrite = (method, body) => ({ method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 const refused = (source) => (err) => { throw Object.assign(new Error(termRefusal(err, source)), { status: err?.status }); };
-export const addTerm = (lang, source, target) => apiJson(`${API}/translate/terms`, termWrite("POST", { lang, source, target }))
+export const addTerm = (lang, source, target) => apiJson(`${API}/translate/terms`, jsonInit("POST", { lang, source, target }))
   .catch(refused(source));
-export const editTerm = (lang, was, source, target) => apiJson(`${API}/translate/terms`, termWrite("PUT", { lang, was, source, target }))
+export const editTerm = (lang, was, source, target) => apiJson(`${API}/translate/terms`, jsonInit("PUT", { lang, was, source, target }))
   .catch(refused(source));
 
 // What a glossary write the server refused says, in the reader's language

@@ -1,0 +1,198 @@
+<svg viewBox="0 0 320 200" xmlns="http://www.w3.org/2000/svg" focusable="false" data-len="11.4" data-beats="1.2 1.9 4.25 5.85 7.7" aria-label="A service connected with your key; each task uses one of its models, Chat's by default">
+  <!-- Connect an AI service, and what each task uses (docs/user_guide
+       "AI services you can connect", "What each task uses";
+       settings/SettingsAi.jsx AiSettings, ProviderForm.jsx, ConnectionCard.jsx,
+       ai/aiModels.js roleStatus, ai/ModelMenu.jsx TaskModelMenu).
+       Settings, AI, Models before the first connection: the lead, then every
+       service as a tile, in groups (ServiceTiles). A tile is pressed and
+       "Connect an AI service" opens (a SubDialog) with that service picked:
+       the key box (a password box, SettingsKit PasswordInput: the
+       protocol's placeholder sk-proj-…, the eye at its end) takes the
+       pasted key as bullets, "Key works · 3 models available" shows, the
+       service's own model list loads with its first model ticked for you
+       (autoPicked), a second is ticked, Connect. The
+       tiles give way to the connection's card (its logo, its name, its
+       models as chips, Edit) and the section What each task uses appears:
+       Chat on the first model, Metadata and citations and Handwriting each
+       "Follows Chat", their menus showing the chat model. Chat's menu is
+       opened and the second model picked: Chat changes, and the two tasks
+       that follow it change with it. The pointer rests in the gap over the
+       section. Beats: 1.2 the tile, 1.9 the key, 4.25 a model ticked, 5.85
+       Connect, 7.7 Chat's menu. The accent is your picks: the ticks,
+       Connect and the model chosen in the menu. -->
+
+  <!-- Settings, Models: the pane and its title -->
+  <rect class="m-card" x="12" y="12" width="296" height="176" rx="6" />
+  <rect class="m-line" x="24" y="22" width="56" height="6" rx="3" />
+
+  <!-- before the first connection: the lead and the services' tiles -->
+  <g class="m-leave" style="--m-at: 5.95">
+    <rect class="m-line-dim" x="24" y="36" width="168" height="4" rx="2" />
+    <rect class="m-line-dim" x="24" y="48" width="72" height="4" rx="2" />
+    <rect class="m-chip" x="24" y="56" width="60" height="28" rx="4" />
+    <circle class="m-well" cx="54" cy="66" r="6" />
+    <rect class="m-line-dim" x="38" y="76" width="32" height="4" rx="2" />
+    <rect class="m-chip" x="92" y="56" width="60" height="28" rx="4" />
+    <circle class="m-well" cx="122" cy="66" r="6" />
+    <rect class="m-line-dim" x="106" y="76" width="32" height="4" rx="2" />
+    <rect class="m-line-dim" x="24" y="92" width="48" height="4" rx="2" />
+    <rect class="m-chip" x="24" y="100" width="60" height="28" rx="4" />
+    <rect class="m-well m-light" style="--m-at: 1" x="24" y="100" width="60" height="28" rx="4" />
+    <circle class="m-well" cx="54" cy="110" r="6" />
+    <rect class="m-line-dim" x="38" y="120" width="32" height="4" rx="2" />
+    <rect class="m-chip" x="92" y="100" width="60" height="28" rx="4" />
+    <circle class="m-well" cx="122" cy="110" r="6" />
+    <rect class="m-line-dim" x="106" y="120" width="32" height="4" rx="2" />
+    <rect class="m-chip" x="160" y="100" width="60" height="28" rx="4" />
+    <circle class="m-well" cx="190" cy="110" r="6" />
+    <rect class="m-line-dim" x="174" y="120" width="32" height="4" rx="2" />
+    <rect class="m-chip" x="228" y="100" width="60" height="28" rx="4" />
+    <circle class="m-well" cx="258" cy="110" r="6" />
+    <rect class="m-line-dim" x="242" y="120" width="32" height="4" rx="2" />
+    <rect class="m-line-dim" x="24" y="136" width="88" height="4" rx="2" />
+    <rect class="m-chip" x="24" y="144" width="60" height="28" rx="4" />
+    <circle class="m-well" cx="54" cy="154" r="6" />
+    <rect class="m-line-dim" x="38" y="164" width="32" height="4" rx="2" />
+    <rect class="m-chip" x="92" y="144" width="60" height="28" rx="4" />
+    <circle class="m-well" cx="122" cy="154" r="6" />
+    <rect class="m-line-dim" x="106" y="164" width="32" height="4" rx="2" />
+  </g>
+
+  <!-- the connection's card: its logo, its name, its models, Edit -->
+  <g class="m-appear" style="--m-at: 6.25">
+    <rect class="m-chip" x="24" y="36" width="272" height="36" rx="4" />
+    <circle class="m-well" cx="40" cy="54" r="8" />
+    <rect class="m-line" x="56" y="42" width="64" height="4" rx="2" />
+    <rect class="m-card" x="56" y="52" width="44" height="14" rx="7" />
+    <text class="m-code" x="62" y="63">gpt-5</text>
+    <rect class="m-card" x="104" y="52" width="78" height="14" rx="7" />
+    <text class="m-code" x="110" y="63">gpt-5-mini</text>
+    <rect class="m-card" x="252" y="46" width="36" height="16" rx="4" />
+    <rect class="m-line-dim" x="260" y="52" width="20" height="4" rx="2" />
+  </g>
+
+  <!-- What each task uses: Chat, then two tasks that follow it -->
+  <g class="m-appear" style="--m-at: 6.35">
+    <rect class="m-line" x="24" y="82" width="96" height="4" rx="2" />
+    <path class="m-glyph" d="M24 96h10v7h-6l-3 3v-3h-1Z" />
+    <text class="m-label" x="40" y="104">Chat</text>
+    <rect class="m-line-dim" x="40" y="110" width="80" height="4" rx="2" />
+    <rect class="m-chip" x="200" y="94" width="96" height="20" rx="4" />
+    <path class="m-glyph" d="M282 102l3 3 3-3" />
+  </g>
+  <g class="m-appear" style="--m-at: 6.45">
+    <path class="m-glyph" d="M25 128h6l3 3v8h-9Z" />
+    <text class="m-label" x="40" y="136">Metadata &amp; citations</text>
+    <text class="m-label-dim" x="40" y="150">Follows Chat</text>
+  </g>
+  <g class="m-appear" style="--m-at: 6.55">
+    <path class="m-glyph" d="M25 169l1-4 7-7 3 3-7 7Z" />
+    <text class="m-label" x="40" y="168">Handwriting</text>
+    <text class="m-label-dim" x="40" y="182">Follows Chat</text>
+  </g>
+  <!-- the menus' models: Chat's pick changes, and the two that follow it -->
+  <g class="m-appear" style="--m-at: 6.35">
+    <text class="m-code m-leave" style="--m-at: 9.05" x="208" y="108">gpt-5</text>
+    <text class="m-code m-light" style="--m-at: 9.05" x="208" y="108">gpt-5-mini</text>
+  </g>
+  <g class="m-appear" style="--m-at: 6.45">
+    <g class="m-pulse" style="--m-at: 9.25">
+      <rect class="m-chip" x="200" y="126" width="96" height="20" rx="4" />
+      <path class="m-glyph" d="M282 134l3 3 3-3" />
+      <text class="m-code m-leave" style="--m-at: 9.25" x="208" y="140">gpt-5</text>
+      <text class="m-code m-light" style="--m-at: 9.25" x="208" y="140">gpt-5-mini</text>
+    </g>
+  </g>
+  <g class="m-appear" style="--m-at: 6.55">
+    <g class="m-pulse" style="--m-at: 9.25">
+      <rect class="m-chip" x="200" y="158" width="96" height="20" rx="4" />
+      <path class="m-glyph" d="M282 166l3 3 3-3" />
+      <text class="m-code m-leave" style="--m-at: 9.25" x="208" y="172">gpt-5</text>
+      <text class="m-code m-light" style="--m-at: 9.25" x="208" y="172">gpt-5-mini</text>
+    </g>
+  </g>
+
+  <!-- Chat's menu under its button: the models, the second picked -->
+  <g class="m-leave" style="--m-at: 9">
+    <g class="m-pop" style="--m-at: 7.8">
+      <rect class="m-shadow" x="200" y="121" width="96" height="40" rx="6" />
+      <rect class="m-card" x="200" y="118" width="96" height="40" rx="6" />
+      <text class="m-code" x="208" y="132">gpt-5</text>
+      <path class="m-glyph-on" d="M280 128l3 3 5-6" />
+      <rect class="m-well m-light" style="--m-at: 8.55" x="204" y="140" width="88" height="16" rx="4" />
+      <text class="m-code" x="208" y="151">gpt-5-mini</text>
+    </g>
+  </g>
+
+  <!-- Connect an AI service: the service, the key, its models, Connect -->
+  <g class="m-leave" style="--m-at: 5.95">
+    <rect class="m-scrim m-light" style="--m-at: 1.3" x="0" y="0" width="320" height="200" />
+    <g class="m-pop" style="--m-at: 1.3">
+      <rect class="m-shadow" x="56" y="23" width="208" height="160" rx="8" />
+      <rect class="m-card" x="56" y="20" width="208" height="160" rx="8" />
+      <rect class="m-line" x="72" y="32" width="104" height="6" rx="3" />
+      <circle class="m-well" cx="78" cy="52" r="6" />
+      <rect class="m-line-dim" x="90" y="50" width="44" height="4" rx="2" />
+      <!-- the key: a password box, its placeholder until the key is pasted
+           as bullets, the eye at its right end (SettingsKit PasswordInput) -->
+      <rect class="m-well" x="68" y="64" width="184" height="18" rx="4" />
+      <g class="m-leave" style="--m-at: 1.9">
+        <text class="m-code m-dim" style="--m-at: 0.3" x="74" y="77">sk-proj-…</text>
+      </g>
+      <text class="m-code m-type" style="--m-at: 2.2; --m-dur: 0.4" x="74" y="77">•••••••••••••••</text>
+      <path class="m-glyph" d="M236 73s2.6-4 6-4 6 4 6 4-2.6 4-6 4-6-4-6-4ZM242 71.2a1.8 1.8 0 1 0 0.01 0" />
+      <!-- Key works · 3 models available -->
+      <g class="m-appear" style="--m-at: 2.7">
+        <path class="m-ok" d="M70 89l2.4 2.4 4.8-4.8" />
+        <rect class="m-line-dim" x="82" y="87" width="88" height="4" rx="2" />
+      </g>
+      <g class="m-appear" style="--m-at: 2.8">
+        <rect class="m-chip-on" x="68" y="98" width="14" height="14" rx="3" />
+        <path class="m-glyph-on" d="M71.5 105.5l2.5 2.5 4.5-5" />
+        <text class="m-code" x="90" y="109">gpt-5</text>
+        <rect class="m-line-dim" x="196" y="103" width="48" height="4" rx="2" />
+      </g>
+      <g class="m-appear" style="--m-at: 2.9">
+        <rect class="m-chip" x="68" y="116" width="14" height="14" rx="3" />
+        <rect class="m-chip-on m-light" style="--m-at: 4.3" x="68" y="116" width="14" height="14" rx="3" />
+        <path class="m-glyph-on m-draw m-quick" pathLength="1" style="--m-at: 4.3" d="M71.5 123.5l2.5 2.5 4.5-5" />
+        <text class="m-code" x="90" y="127">gpt-5-mini</text>
+        <rect class="m-line-dim" x="196" y="121" width="48" height="4" rx="2" />
+      </g>
+      <g class="m-appear" style="--m-at: 3">
+        <rect class="m-chip" x="68" y="134" width="14" height="14" rx="3" />
+        <text class="m-code" x="90" y="145">gpt-4.1</text>
+        <rect class="m-line-dim" x="196" y="139" width="48" height="4" rx="2" />
+      </g>
+      <rect class="m-chip" x="108" y="152" width="64" height="22" rx="6" />
+      <rect class="m-line-dim" x="118" y="161" width="36" height="4" rx="2" />
+      <rect class="m-chip-on" x="180" y="152" width="76" height="22" rx="6" />
+      <text class="m-label-on" x="190" y="167">Connect</text>
+    </g>
+  </g>
+
+  <!-- the hand: a tile, by the key, a model's box, Connect, Chat's menu,
+       the second model, aside -->
+  <circle class="m-ripple m-press" style="--m-at: 1.2" cx="74" cy="126" r="7" />
+  <circle class="m-ripple m-press" style="--m-at: 4.25" cx="73" cy="120" r="7" />
+  <circle class="m-ripple m-press" style="--m-at: 5.85" cx="248" cy="164" r="7" />
+  <circle class="m-ripple m-press" style="--m-at: 7.7" cx="278" cy="108" r="7" />
+  <circle class="m-ripple m-press" style="--m-at: 8.9" cx="286" cy="150" r="7" />
+  <g class="m-move" style="--m-at: 9.9; --m-dx: 102; --m-dy: 70">
+    <g class="m-move" style="--m-at: 8.3; --m-dx: -8; --m-dy: -42">
+      <g class="m-move" style="--m-at: 7; --m-dx: -30; --m-dy: 56">
+        <g class="m-move" style="--m-at: 4.8; --m-dx: -175; --m-dy: -44">
+          <g class="m-move" style="--m-at: 3.25; --m-dx: 139; --m-dy: -46">
+            <g class="m-move" style="--m-at: 1.75; --m-dx: -138; --m-dy: 52">
+              <g class="m-move" style="--m-at: 0.3; --m-dx: 136; --m-dy: 72">
+                <g transform="translate(182.4 78.4) scale(0.8)">
+                  <path class="m-pointer" d="M2 2 L2 20 L7 15.5 L10.5 23 L14 21.5 L10.5 14 L17 14 Z" />
+                </g>
+              </g>
+            </g>
+          </g>
+        </g>
+      </g>
+    </g>
+  </g>
+</svg>

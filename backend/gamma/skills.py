@@ -1,6 +1,6 @@
-"""Skills: named instructions for one kind of chat request, loaded with
-"/name" at the start of a message or by the library agent's load_skill tool
-(docs/dev/skills.md).
+"""Skills: named instructions for one kind of chat request, run by a
+"/name" mention anywhere in a message or loaded by the library agent's
+load_skill tool (docs/dev/skills.md).
 
 A skill is an Agent Skills ``SKILL.md`` (agentskills.io): YAML front matter
 with ``name`` and ``description``, plus Claude Code's ``argument-hint`` and
@@ -20,7 +20,9 @@ choice for both sources: whether the assistant may load the skill itself, or
 it runs only from "/".
 
 An account skill of a built-in's name replaces it. Messages store only
-``{id, name, args}``; every request renders the instructions again from the
+``skills: [{id, name, args}]`` beside their text, which keeps the mentions
+(one from before several, ``skill``, reads through of_message); every
+request renders the instructions again from the
 requester's catalog by id, so a conversation never holds a skill's body, a
 member's private skill never reaches another member of a shared workspace,
 and a deleted override does not fall back to the built-in (the ids differ).
@@ -46,6 +48,7 @@ MAX_RENDERED = 40_000
 LISTING_SKILLS = 50
 LISTING_CHARS = 8000
 MAX_TITLE = 80
+MAX_PER_MESSAGE = 6   # the skills one message runs, Claude Code's chain
 PREF_KEY = "skills"
 BUILTIN_PREFIX = "builtin:"
 MAX_ID = len(BUILTIN_PREFIX) + MAX_NAME
@@ -285,10 +288,10 @@ def find(catalog: list[dict], skill_id) -> dict | None:
 # --- what the model reads ----------------------------------------------------
 
 def invocation(raw) -> dict | None:
-    """The skill a request's message runs, as it is kept: ``{id, name,
-    args}``, each a string, ``args`` what followed "/name", trimmed and at
-    most MAX_RENDERED characters (no rendering holds more); None for
-    none."""
+    """One skill a message runs, as it is kept: ``{id, name, args}``, each a
+    string, ``name`` the name as typed in the message's mention, ``args``
+    what followed it, trimmed and at most MAX_RENDERED characters (no
+    rendering holds more); None for none."""
     if not isinstance(raw, dict) or not raw:
         return None
 
@@ -296,6 +299,53 @@ def invocation(raw) -> dict | None:
         value = raw.get(key)
         return value.strip()[:limit] if isinstance(value, str) else ""
     return {"id": field("id", MAX_ID), "name": field("name", MAX_NAME), "args": field("args", MAX_RENDERED)}
+
+
+def invocations(raw) -> list[dict]:
+    """The skills a message runs (``raw`` a list), each as invocation()
+    keeps it, a skill once, in the order of their mentions, at most
+    MAX_PER_MESSAGE; [] for none."""
+    out, ids = [], set()
+    for item in raw if isinstance(raw, list) else []:
+        one = invocation(item)
+        if one is not None and one["id"] not in ids:
+            ids.add(one["id"])
+            out.append(one)
+    return out[:MAX_PER_MESSAGE]
+
+
+def _quote(line: str) -> bool:
+    """A quote's line: ">" after at most three spaces (Markdown's rule, the
+    client's chat/chatQuotes.js isQuoteLine)."""
+    return re.match(r" {0,3}>", line) is not None
+
+
+def _with_mention(name: str, text: str) -> str:
+    """A message from before the mention stayed in its text, as it would
+    read now: ``/name`` ahead of its first non-blank line that is not a
+    quote, or after its quotes, or alone."""
+    lines = text.split("\n")
+    for i, line in enumerate(lines):
+        if line.strip() and not _quote(line):
+            lines[i] = f"/{name} {line.lstrip()}"
+            return "\n".join(lines)
+    return f"{text.rstrip()}\n\n/{name}" if text.strip() else f"/{name}"
+
+
+def of_message(message) -> tuple[list[dict], str]:
+    """The skills a message (a stored one, a history item, a request's
+    body) runs and its text, its mentions in it: ``skills`` when it has the
+    key, even empty; else one from before several, ``skill``, whose mention
+    was cut off the text, read as that one with ``/name`` put back
+    (_with_mention). Reads the message, never changes it."""
+    message = message if isinstance(message, dict) else {}
+    text = str(message.get("text") or "")
+    if message.get("skills") is not None:
+        return invocations(message["skills"]), text
+    legacy = invocation(message.get("skill"))
+    if legacy is None:
+        return [], text
+    return [legacy], _with_mention(safe_name(legacy), text)
 
 
 def safe_name(invocation: dict | None) -> str:
@@ -337,22 +387,32 @@ def missing_note(invocation: dict) -> str:
             f"its instructions are left out.]")
 
 
-def turn_text(invocation: dict, text: str, catalog: list[dict]) -> str:
-    """A user turn that ran a skill as the model reads it: a line saying so,
-    the instructions in a ``<skill>`` block (``$ARGUMENTS`` as the stored
-    ``args``, so the turn reads the same when it is replayed), then
-    ``text``, the message as sent (the quotes, its arguments, what it
-    points at), whole, as a computer agent's prompt has it. A skill the
-    catalog does not hold by id gives missing_note() before the text."""
+def turn_text(invocations: list[dict], text: str, catalog: list[dict]) -> str:
+    """A user turn that ran skills as the model reads it: a line saying so,
+    each skill's instructions in a ``<skill>`` block in the order of the
+    mentions (``$ARGUMENTS`` as its stored ``args``, so the turn reads the
+    same when it is replayed), the line and the blocks together at most
+    MAX_RENDERED characters, each block an equal share; then for each skill
+    the catalog does not hold by id its missing_note(); then ``text``, the
+    message as sent (its mentions, the quotes, what it points at), whole,
+    as a computer agent's prompt has it. One skill reads as it did before
+    several."""
     text = text or ""
-    skill = find(catalog, (invocation or {}).get("id"))
-    if not skill:
-        head = missing_note(invocation)
-    else:
-        frame = (f"The user ran the skill /{skill['name']} with this message. Follow its instructions.\n\n"
-                 f"<skill name=\"{skill['name']}\">\n{{}}\n</skill>")
-        args = str((invocation or {}).get("args") or "").strip()
-        head = frame.format(_expand(skill["body"], args, MAX_RENDERED - len(frame) + 2))
+    found = [(one, find(catalog, (one or {}).get("id"))) for one in invocations or []]
+    ran = [(one, skill) for one, skill in found if skill]
+    head = []
+    if ran:
+        names = [f"/{skill['name']}" for _one, skill in ran]
+        head.append(f"The user ran the skill {names[0]} with this message. Follow its instructions."
+                    if len(names) == 1 else
+                    f"The user ran the skills {', '.join(names[:-1])} and {names[-1]} with this message. "
+                    "Follow their instructions.")
+        share = (MAX_RENDERED - len(head[0])) // len(ran) - 2   # a block and the blank line before it
+        for one, skill in ran:
+            frame = f"<skill name=\"{skill['name']}\">\n{{}}\n</skill>"
+            head.append(frame.format(_expand(skill["body"], str(one.get("args") or "").strip(), share - len(frame) + 2)))
+    head += [missing_note(one) for one, skill in found if not skill]
+    head = "\n\n".join(head)
     return f"{head}\n\n{text}" if text.strip() else head
 
 
@@ -394,31 +454,21 @@ def listing(catalog: list[dict]) -> str:
     return "\n".join([LISTING_HEAD, "", *kept])
 
 
-def display(invocation: dict | None, text: str) -> str:
+def display(message) -> str:
     """A message's text as Copy message, an export and an agent's earlier
-    messages show it: ``/name``, then a space and the text, or a blank line
-    and the text when it opens with a quoted passage; the text alone
-    without a skill. tests/shared/skilltitles.json holds the rule, which
-    the client's skillText (chat/skills.js) follows too."""
-    text = text or ""
-    if not invocation or not invocation.get("name"):
-        return text
-    rest = text.strip()
-    if not rest:
-        return f"/{invocation['name']}"
-    gap = "\n\n" if rest.startswith(">") else " "
-    return f"/{invocation['name']}{gap}{rest}"
+    messages show it: its text, the mentions in it (of_message puts one
+    back in a message from before several). tests/shared/skilltitles.json
+    holds the rule, which the client's skillText (chat/skills.js) follows
+    too."""
+    return of_message(message)[1]
 
 
-def title(invocation: dict | None, text: str) -> str:
+def title(message) -> str:
     """A conversation's title when the person never gave one: the message's
-    first non-blank line that is not a quote, after ``/name`` when it ran a
-    skill, its blanks folded and cut to MAX_TITLE characters
+    first non-blank line that is not a quote (of_message's text, its
+    mentions in it), its blanks folded and cut to MAX_TITLE characters
     (tests/shared/skilltitles.json, the client's skillTitle)."""
-    line = next((line for line in (text or "").splitlines()
-                 if line.strip() and not line.lstrip().startswith(">")), "")
-    if invocation and invocation.get("name"):
-        line = f"/{invocation['name']} {line}"
+    line = next((line for line in of_message(message)[1].splitlines() if line.strip() and not _quote(line)), "")
     return " ".join(line.split())[:MAX_TITLE]
 
 

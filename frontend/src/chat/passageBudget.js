@@ -1,6 +1,6 @@
 // How much of what a chat message points at goes to the model, before it
 // is sent: the server quotes the selected PDF passages and note text
-// within the single-paper budget (Settings → AI → Chat → Context size), one
+// within the single-paper budget (Settings → AI → Chat › What a message reads), one
 // budget shared by all of them, and serves the attached blocks within
 // another of the same size (gamma/ai_context.py, passage_budget). This is
 // the same rule, held to the same answers by tests/shared/passages.json, so
@@ -62,7 +62,7 @@ export function keptNote(kept, total) {
 // The hover text that says why.
 export function keptTitle(kept, total, budget) {
   return keptNote(kept, total)
-    ? t("A message quotes up to {budget} characters of the passages you select, shared between them (Settings / AI / Chat / Context size). This one sends its first {kept} of {total}.",
+    ? t("A message quotes up to {budget} characters of the passages you select, shared between them (Settings / AI / Chat / What a message reads). This one sends its first {kept} of {total}.",
       { budget: chars(budget), kept: chars(kept), total: chars(total) })
     : "";
 }

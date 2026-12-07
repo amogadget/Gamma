@@ -1,0 +1,193 @@
+<svg viewBox="0 0 320 200" xmlns="http://www.w3.org/2000/svg" focusable="false" data-len="10.3" data-beats="1.2 4.65 6.75 8.4" aria-label="One paper in two folders and with two labels: the same paper in both, never a copy">
+  <!-- Labels and folders are tags on the paper (properties.folders and
+       properties.labels, lists of ids; docs/dev/home_library.md "Folders and
+       labels"). At the top, the open paper's header: its title and the
+       label row under it (App.jsx categoryFrontmatter, page.labels). A click
+       at the row's empty end opens its editor (labelEditing). While a name is
+       typed, the suggestions open under the row, as wide as it
+       (categorySuggestions, left 0 right 0): for a folder's name, the folder
+       (FolderIcon) then New label (PlusIcon); for a new word, New label
+       first, then New folder (FolderPlusIcon). The pointer presses the
+       first row each time (pickLabelSuggestion on mousedown, which keeps
+       the editor open; Enter with nothing highlighted would close it). The
+       chip comes (folders first with their glyph, then labels, each with
+       its x while editing, categoryBadge / categoryTagRemove). Thesis: a
+       link draws to the folder and the paper is in it. Lab: the paper is in
+       Lab too, and its row in Thesis takes the Lab chip at the same moment;
+       both rows light and stay lit, the one paper in two places (CardLabels:
+       a row shows all its folders and labels). The labels todo and method:
+       each chip shows on the page and on both rows at once. Nothing is
+       copied. While open, the list covers what is under it, as the app's
+       dropdown does.
+       Beats: 1.2 the click in the label row, 4.65 the folder Lab picked, 6.75 New label todo
+       picked, 8.4 New label method picked. The accent is this one paper's filing: the links to
+       the folders and its two rows lit together. -->
+
+  <!-- the open paper: its title and its label row -->
+  <rect class="m-card" x="12" y="12" width="296" height="56" rx="6" />
+  <path class="m-glyph" d="M22 18h5l3 3v8h-8Z" />
+  <rect class="m-line" x="36" y="20" width="120" height="6" rx="3" />
+  <path class="m-glyph" d="M22 41.5v4.5l5 5 4.5-4.5-5-5Z" />
+  <rect class="m-line-dim m-leave" style="--m-at: 1.25" x="40" y="44" width="56" height="4" rx="2" />
+  <g class="m-leave" style="--m-at: 2.7">
+    <rect class="m-line m-type" style="--m-at: 1.9; --m-dur: 0.45" x="40" y="44" width="40" height="4" rx="2" />
+  </g>
+  <g class="m-pop" style="--m-at: 2.85">
+    <rect class="m-chip" x="36" y="36" width="77" height="20" rx="10" />
+    <path class="m-glyph" d="M41 42.5a1 1 0 0 1 1-1h3.5l1.5 1.5h5a1 1 0 0 1 1 1V49.5a1 1 0 0 1-1 1H42a1 1 0 0 1-1-1Z" />
+    <text class="m-label-dim" x="57" y="50">Thesis</text>
+    <path class="m-glyph" d="M101 44l4 4M105 44l-4 4" />
+  </g>
+  <g class="m-leave" style="--m-at: 4.75">
+    <rect class="m-line m-type" style="--m-at: 4; --m-dur: 0.35" x="121" y="44" width="20" height="4" rx="2" />
+  </g>
+  <g class="m-pop" style="--m-at: 4.9">
+    <rect class="m-chip" x="117" y="36" width="59" height="20" rx="10" />
+    <path class="m-glyph" d="M122 42.5a1 1 0 0 1 1-1h3.5l1.5 1.5h5a1 1 0 0 1 1 1V49.5a1 1 0 0 1-1 1H123a1 1 0 0 1-1-1Z" />
+    <text class="m-label-dim" x="138" y="50">Lab</text>
+    <path class="m-glyph" d="M164 44l4 4M168 44l-4 4" />
+  </g>
+  <g class="m-leave" style="--m-at: 6.85">
+    <rect class="m-line m-type" style="--m-at: 6.1; --m-dur: 0.3" x="184" y="44" width="24" height="4" rx="2" />
+  </g>
+  <g class="m-pop" style="--m-at: 7">
+    <rect class="m-chip" x="180" y="36" width="51" height="20" rx="10" />
+    <text class="m-label-dim" x="188" y="50">todo</text>
+    <path class="m-glyph" d="M219 44l4 4M223 44l-4 4" />
+  </g>
+  <g class="m-leave" style="--m-at: 8.5">
+    <rect class="m-line m-type" style="--m-at: 7.75; --m-dur: 0.4" x="239" y="44" width="40" height="4" rx="2" />
+  </g>
+  <g class="m-pop" style="--m-at: 8.65">
+    <rect class="m-chip" x="235" y="36" width="69" height="20" rx="10" />
+    <text class="m-label-dim" x="243" y="50">method</text>
+    <path class="m-glyph" d="M292 44l4 4M296 44l-4 4" />
+  </g>
+
+  <!-- the folders, each with a paper of its own, then this one -->
+  <rect class="m-card" x="12" y="104" width="144" height="84" rx="6" />
+  <path class="m-glyph" d="M21 110.5a1 1 0 0 1 1-1h3.5l1.5 1.5h5a1 1 0 0 1 1 1V117.5a1 1 0 0 1-1 1H22a1 1 0 0 1-1-1Z" />
+  <text class="m-label" x="38" y="118">Thesis</text>
+  <path class="m-rule" d="M12 124H156" />
+  <path class="m-glyph" d="M22 128h5l3 3v8h-8Z" />
+  <rect class="m-line" x="36" y="130" width="48" height="4" rx="2" />
+  <rect class="m-chip" x="36" y="140" width="28" height="10" rx="5" />
+  <rect class="m-line-dim" x="42" y="143" width="16" height="4" rx="2" />
+  <rect class="m-card" x="164" y="104" width="144" height="84" rx="6" />
+  <path class="m-glyph" d="M173 110.5a1 1 0 0 1 1-1h3.5l1.5 1.5h5a1 1 0 0 1 1 1V117.5a1 1 0 0 1-1 1H174a1 1 0 0 1-1-1Z" />
+  <text class="m-label" x="190" y="118">Lab</text>
+  <path class="m-rule" d="M164 124H308" />
+  <path class="m-glyph" d="M174 128h5l3 3v8h-8Z" />
+  <rect class="m-line" x="188" y="130" width="40" height="4" rx="2" />
+  <rect class="m-chip" x="188" y="140" width="28" height="10" rx="5" />
+  <rect class="m-line-dim" x="194" y="143" width="16" height="4" rx="2" />
+
+  <rect class="m-chip-on m-light" style="--m-at: 5.5" x="16" y="156" width="136" height="28" rx="4" />
+  <g class="m-grow-y" style="--m-at: 3.45">
+    <path class="m-glyph" d="M22 158h5l3 3v8h-8Z" />
+    <rect class="m-line" x="36" y="160" width="60" height="4" rx="2" />
+    <rect class="m-chip" x="20" y="168" width="34" height="14" rx="7" />
+    <g transform="translate(25 172) scale(0.75)"><path class="m-glyph" d="M0 1a1 1 0 0 1 1-1h3.5l1.5 1.5h5a1 1 0 0 1 1 1V8a1 1 0 0 1-1 1H1a1 1 0 0 1-1-1Z" /></g>
+    <rect class="m-line-dim" x="36" y="173" width="12" height="4" rx="2" />
+  </g>
+  <g class="m-pop" style="--m-at: 5.5">
+    <rect class="m-chip" x="56" y="168" width="28" height="14" rx="7" />
+    <g transform="translate(61 172) scale(0.75)"><path class="m-glyph" d="M0 1a1 1 0 0 1 1-1h3.5l1.5 1.5h5a1 1 0 0 1 1 1V8a1 1 0 0 1-1 1H1a1 1 0 0 1-1-1Z" /></g>
+    <rect class="m-line-dim" x="72" y="173" width="6" height="4" rx="2" />
+  </g>
+  <g class="m-pop" style="--m-at: 7.25">
+    <rect class="m-chip" x="86" y="168" width="28" height="14" rx="7" />
+    <g transform="translate(91 171.5) scale(0.75)"><path class="m-glyph" d="M0 0v4.5l5 5 4.5-4.5-5-5Z" /></g>
+    <rect class="m-line-dim" x="102" y="173" width="6" height="4" rx="2" />
+  </g>
+  <g class="m-pop" style="--m-at: 8.9">
+    <rect class="m-chip" x="116" y="168" width="34" height="14" rx="7" />
+    <g transform="translate(121 171.5) scale(0.75)"><path class="m-glyph" d="M0 0v4.5l5 5 4.5-4.5-5-5Z" /></g>
+    <rect class="m-line-dim" x="132" y="173" width="12" height="4" rx="2" />
+  </g>
+  <rect class="m-chip-on m-light" style="--m-at: 5.5" x="168" y="156" width="136" height="28" rx="4" />
+  <g class="m-grow-y" style="--m-at: 5.5">
+    <path class="m-glyph" d="M174 158h5l3 3v8h-8Z" />
+    <rect class="m-line" x="188" y="160" width="60" height="4" rx="2" />
+    <rect class="m-chip" x="172" y="168" width="34" height="14" rx="7" />
+    <g transform="translate(177 172) scale(0.75)"><path class="m-glyph" d="M0 1a1 1 0 0 1 1-1h3.5l1.5 1.5h5a1 1 0 0 1 1 1V8a1 1 0 0 1-1 1H1a1 1 0 0 1-1-1Z" /></g>
+    <rect class="m-line-dim" x="188" y="173" width="12" height="4" rx="2" />
+    <rect class="m-chip" x="208" y="168" width="28" height="14" rx="7" />
+    <g transform="translate(213 172) scale(0.75)"><path class="m-glyph" d="M0 1a1 1 0 0 1 1-1h3.5l1.5 1.5h5a1 1 0 0 1 1 1V8a1 1 0 0 1-1 1H1a1 1 0 0 1-1-1Z" /></g>
+    <rect class="m-line-dim" x="224" y="173" width="6" height="4" rx="2" />
+  </g>
+  <g class="m-pop" style="--m-at: 7.25">
+    <rect class="m-chip" x="238" y="168" width="28" height="14" rx="7" />
+    <g transform="translate(243 171.5) scale(0.75)"><path class="m-glyph" d="M0 0v4.5l5 5 4.5-4.5-5-5Z" /></g>
+    <rect class="m-line-dim" x="254" y="173" width="6" height="4" rx="2" />
+  </g>
+  <g class="m-pop" style="--m-at: 8.9">
+    <rect class="m-chip" x="268" y="168" width="34" height="14" rx="7" />
+    <g transform="translate(273 171.5) scale(0.75)"><path class="m-glyph" d="M0 0v4.5l5 5 4.5-4.5-5-5Z" /></g>
+    <rect class="m-line-dim" x="284" y="173" width="12" height="4" rx="2" />
+  </g>
+
+  <!-- filed: a link from each folder chip down to its folder -->
+  <path class="m-link m-draw m-quick" pathLength="1" style="--m-at: 3.1" d="M75 57V103" />
+  <path class="m-link m-draw m-quick" pathLength="1" style="--m-at: 5.15" d="M172 57V103" />
+
+  <!-- the suggestions under the row while a name is typed -->
+  <g class="m-leave" style="--m-at: 2.7">
+    <g class="m-pop" style="--m-at: 2">
+      <rect class="m-shadow" x="36" y="62" width="268" height="32" rx="4" />
+      <rect class="m-card" x="36" y="60" width="268" height="32" rx="4" />
+      <rect class="m-well m-light" style="--m-at: 2.05" x="38" y="62" width="264" height="14" rx="3" />
+      <path class="m-glyph" d="M44 65.5a1 1 0 0 1 1-1h3.5l1.5 1.5h5a1 1 0 0 1 1 1V72.5a1 1 0 0 1-1 1H45a1 1 0 0 1-1-1Z" />
+      <rect class="m-line" x="60" y="67" width="40" height="4" rx="2" />
+      <path class="m-glyph" d="M48.5 78.5v9M44 83h9" />
+      <rect class="m-line-dim" x="60" y="81" width="80" height="4" rx="2" />
+    </g>
+  </g>
+  <g class="m-leave" style="--m-at: 4.75">
+    <g class="m-pop" style="--m-at: 4.1">
+      <rect class="m-shadow" x="36" y="62" width="268" height="32" rx="4" />
+      <rect class="m-card" x="36" y="60" width="268" height="32" rx="4" />
+      <rect class="m-well m-light" style="--m-at: 4.15" x="38" y="62" width="264" height="14" rx="3" />
+      <path class="m-glyph" d="M44 65.5a1 1 0 0 1 1-1h3.5l1.5 1.5h5a1 1 0 0 1 1 1V72.5a1 1 0 0 1-1 1H45a1 1 0 0 1-1-1Z" />
+      <rect class="m-line" x="60" y="67" width="20" height="4" rx="2" />
+      <path class="m-glyph" d="M48.5 78.5v9M44 83h9" />
+      <rect class="m-line-dim" x="60" y="81" width="60" height="4" rx="2" />
+    </g>
+  </g>
+  <g class="m-leave" style="--m-at: 6.85">
+    <g class="m-pop" style="--m-at: 6.2">
+      <rect class="m-shadow" x="36" y="62" width="268" height="32" rx="4" />
+      <rect class="m-card" x="36" y="60" width="268" height="32" rx="4" />
+      <rect class="m-well m-light" style="--m-at: 6.25" x="38" y="62" width="264" height="14" rx="3" />
+      <path class="m-glyph" d="M48.5 64.5v9M44 69h9" />
+      <rect class="m-line" x="60" y="67" width="64" height="4" rx="2" />
+      <path class="m-glyph" d="M44 79.5a1 1 0 0 1 1-1h3.5l1.5 1.5h5a1 1 0 0 1 1 1V86.5a1 1 0 0 1-1 1H45a1 1 0 0 1-1-1ZM50.5 81.5v4M48.5 83.5h4" />
+      <rect class="m-line-dim" x="60" y="81" width="68" height="4" rx="2" />
+    </g>
+  </g>
+  <g class="m-leave" style="--m-at: 8.5">
+    <g class="m-pop" style="--m-at: 7.85">
+      <rect class="m-shadow" x="36" y="62" width="268" height="32" rx="4" />
+      <rect class="m-card" x="36" y="60" width="268" height="32" rx="4" />
+      <rect class="m-well m-light" style="--m-at: 7.9" x="38" y="62" width="264" height="14" rx="3" />
+      <path class="m-glyph" d="M48.5 64.5v9M44 69h9" />
+      <rect class="m-line" x="60" y="67" width="80" height="4" rx="2" />
+      <path class="m-glyph" d="M44 79.5a1 1 0 0 1 1-1h3.5l1.5 1.5h5a1 1 0 0 1 1 1V86.5a1 1 0 0 1-1 1H45a1 1 0 0 1-1-1ZM50.5 81.5v4M48.5 83.5h4" />
+      <rect class="m-line-dim" x="60" y="81" width="84" height="4" rx="2" />
+    </g>
+  </g>
+
+  <!-- the hand: a click at the row's empty end, then each name's first suggestion -->
+  <circle class="m-ripple m-press" style="--m-at: 1.2" cx="290" cy="46" r="7" />
+  <circle class="m-ripple m-press" style="--m-at: 2.6" cx="276" cy="69" r="7" />
+  <circle class="m-ripple m-press" style="--m-at: 4.65" cx="276" cy="69" r="7" />
+  <circle class="m-ripple m-press" style="--m-at: 6.75" cx="276" cy="69" r="7" />
+  <circle class="m-ripple m-press" style="--m-at: 8.4" cx="276" cy="69" r="7" />
+  <g class="m-move" style="--m-at: 1.45; --m-dx: 14; --m-dy: -23">
+    <g class="m-move" style="--m-at: 0.25; --m-dx: 10; --m-dy: 150">
+      <g transform="translate(274.4 67.4) scale(0.8)">
+        <path class="m-pointer" d="M2 2 L2 20 L7 15.5 L10.5 23 L14 21.5 L10.5 14 L17 14 Z" />
+      </g>
+    </g>
+  </g>
+</svg>

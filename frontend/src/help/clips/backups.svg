@@ -1,0 +1,222 @@
+<svg viewBox="0 0 320 200" xmlns="http://www.w3.org/2000/svg" focusable="false" data-len="10.6" data-beats="0.3 2.25 4.3 5.2 6.35 7.55" aria-label="Daily snapshots; restoring one puts the workspace back as it was, a deleted page with it">
+  <!-- Backups (docs/dev/settings.md "Automatic backups", "Snapshots and
+       restores as background jobs"; settings/SettingsBackups.jsx,
+       SnapshotBrowser.jsx, Timeline.jsx, BackupTasks.jsx). On the left the
+       library, four page cards. On the right Settings, Backups: the Saved
+       snapshots timeline, one line a snapshot as TimelineLine draws it (a
+       dot for its kind, the time, the title, the size), the selected
+       snapshot's actions (Download, Restore, the danger Delete), and under
+       them the Automatic backups task, Daily. The task's snapshots land one
+       a day at the top of the list, each pushing the older ones down. A page
+       is deleted (selected, then the Del key). The newest snapshot, from
+       before it, is picked on the timeline, Restore, then Replace… (the
+       danger row: its icon goes red on hover) opens the Restore backup
+       confirmation (centred, its danger alert icon before the title), whose
+       danger Replace starts the job: the current state is first saved as a
+       Before restore snapshot (the warning diamond, landing on top), and the
+       workspace comes back as it was in the snapshot, so the page is there
+       again. The pointer rests in the gap's foot.
+       Beats: 0.3 the task, its snapshots landing; 2.25 the page deleted; 4.3
+       a snapshot picked; 5.2 Restore; 6.35 Replace…; 7.55 confirmed, the
+       page back. The accent is the restore's trip only: the link from the
+       snapshot to the page it brings back (the press and halo are the
+       pointer's); the danger controls are in the danger tone. -->
+
+  <!-- the library: four page cards -->
+  <rect class="m-card" x="12" y="12" width="100" height="176" rx="6" />
+  <path class="m-glyph" d="M18 18h4v4h-4zM24 18h4v4h-4zM18 24h4v4h-4zM24 24h4v4h-4z" />
+  <text class="m-label" x="34" y="27">Library</text>
+  <path class="m-rule" d="M12 32H112" />
+  <rect class="m-card" x="22" y="42" width="36" height="52" rx="2" />
+  <rect class="m-well" x="26" y="46" width="28" height="28" rx="2" />
+  <rect class="m-line-dim" x="26" y="80" width="24" height="4" rx="2" />
+  <rect class="m-line-dim" x="26" y="86" width="16" height="4" rx="2" />
+  <rect class="m-card" x="22" y="108" width="36" height="52" rx="2" />
+  <rect class="m-well" x="26" y="112" width="28" height="28" rx="2" />
+  <rect class="m-line-dim" x="26" y="146" width="20" height="4" rx="2" />
+  <rect class="m-line-dim" x="26" y="152" width="14" height="4" rx="2" />
+  <rect class="m-card" x="64" y="108" width="36" height="52" rx="2" />
+  <rect class="m-well" x="68" y="112" width="28" height="28" rx="2" />
+  <rect class="m-line-dim" x="68" y="146" width="24" height="4" rx="2" />
+  <rect class="m-line-dim" x="68" y="152" width="18" height="4" rx="2" />
+  <!-- the page deleted by mistake: selected (a neutral ring here, the
+       accent being the restore's), then Del -->
+  <g class="m-leave" style="--m-at: 2.85">
+    <rect class="m-card" x="64" y="42" width="36" height="52" rx="2" />
+    <rect class="m-well" x="68" y="46" width="28" height="28" rx="2" />
+    <rect class="m-line" x="72" y="52" width="16" height="4" rx="2" />
+    <rect class="m-line-dim" x="72" y="60" width="20" height="4" rx="2" />
+    <rect class="m-line-dim" x="68" y="80" width="22" height="4" rx="2" />
+    <rect class="m-line-dim" x="68" y="86" width="14" height="4" rx="2" />
+    <rect class="m-glyph m-light" style="--m-at: 2.3" x="62" y="40" width="40" height="56" rx="3" />
+  </g>
+  <!-- the Del key pressed -->
+  <g class="m-leave" style="--m-at: 3.4">
+    <g class="m-pop" style="--m-at: 2.6">
+      <rect class="m-key" x="66" y="166" width="32" height="18" rx="4" />
+      <text class="m-code" x="72" y="179">Del</text>
+    </g>
+  </g>
+  <!-- the same page, back from the snapshot -->
+  <g class="m-pulse" style="--m-at: 8.9">
+    <g class="m-pop" style="--m-at: 8.2">
+      <rect class="m-card" x="64" y="42" width="36" height="52" rx="2" />
+      <rect class="m-well" x="68" y="46" width="28" height="28" rx="2" />
+      <rect class="m-line" x="72" y="52" width="16" height="4" rx="2" />
+      <rect class="m-line-dim" x="72" y="60" width="20" height="4" rx="2" />
+      <rect class="m-line-dim" x="68" y="80" width="22" height="4" rx="2" />
+      <rect class="m-line-dim" x="68" y="86" width="14" height="4" rx="2" />
+    </g>
+  </g>
+
+  <!-- Settings, Backups -->
+  <rect class="m-card" x="152" y="12" width="156" height="176" rx="6" />
+  <g transform="translate(158 17)">
+    <ellipse class="m-glyph" cx="5.4" cy="2.25" rx="3.6" ry="1.35" />
+    <path class="m-glyph" d="M1.8 2.25v2.7c0 .75 1.6 1.35 3.6 1.35s3.6-.6 3.6-1.35V2.25M1.8 4.95v2.7c0 .75 1.6 1.35 3.6 1.35s3.6-.6 3.6-1.35v-2.7" />
+  </g>
+  <text class="m-label" x="172" y="27">Backups</text>
+  <path class="m-rule" d="M152 32H308" />
+
+  <!-- Saved snapshots: the timeline, top-aligned and newest on top (a new
+       snapshot lands at the top, the older lines moving down 18); a line is
+       the dot, the time, the title, the size -->
+  <g class="m-move" style="--m-at: 8; --m-dx: 0; --m-dy: -18">
+    <g class="m-move" style="--m-at: 1.1; --m-dx: 0; --m-dy: -18">
+      <g class="m-move" style="--m-at: 0.8; --m-dx: 0; --m-dy: -18">
+        <g class="m-appear" style="--m-at: 0.5">
+          <circle class="m-glyph" cx="166" cy="99" r="3.5" />
+          <rect class="m-line-dim" x="176" y="97" width="16" height="4" rx="2" />
+          <rect class="m-line-dim" x="198" y="97" width="44" height="4" rx="2" />
+          <rect class="m-line-dim" x="288" y="97" width="12" height="4" rx="2" />
+        </g>
+      </g>
+    </g>
+  </g>
+  <g class="m-move" style="--m-at: 8; --m-dx: 0; --m-dy: -18">
+    <g class="m-move" style="--m-at: 1.1; --m-dx: 0; --m-dy: -18">
+      <g class="m-appear" style="--m-at: 0.8">
+        <circle class="m-glyph" cx="166" cy="81" r="3.5" />
+        <rect class="m-line-dim" x="176" y="79" width="16" height="4" rx="2" />
+        <rect class="m-line-dim" x="198" y="79" width="40" height="4" rx="2" />
+        <rect class="m-line-dim" x="288" y="79" width="12" height="4" rx="2" />
+      </g>
+    </g>
+  </g>
+  <!-- the newest, picked (its hover lit as the hand arrives, kept as the
+       selection when the restore pushes it down) -->
+  <g class="m-move" style="--m-at: 8; --m-dx: 0; --m-dy: -18">
+    <rect class="m-well m-light" style="--m-at: 3.8" x="156" y="54" width="148" height="18" rx="3" />
+    <g class="m-appear" style="--m-at: 1.1">
+      <circle class="m-glyph" cx="166" cy="63" r="3.5" />
+      <rect class="m-line-dim" x="176" y="61" width="16" height="4" rx="2" />
+      <rect class="m-line-dim" x="198" y="61" width="36" height="4" rx="2" />
+      <rect class="m-line-dim" x="288" y="61" width="12" height="4" rx="2" />
+    </g>
+  </g>
+  <!-- the state before the restore, kept as a snapshot of its own: the
+       warning diamond (timeline.css .tlDot[data-tone=warn]), drawn filled -->
+  <g class="m-appear" style="--m-at: 8">
+    <path class="m-warn" d="M166 41.5l3.5 3.5-3.5 3.5-3.5-3.5z" />
+    <path class="m-warn" d="M166 43.5l1.5 1.5-1.5 1.5-1.5-1.5z" />
+    <rect class="m-line-dim" x="176" y="43" width="16" height="4" rx="2" />
+    <text class="m-label" x="198" y="49">Before restore</text>
+    <rect class="m-line-dim" x="288" y="43" width="12" height="4" rx="2" />
+  </g>
+  <path class="m-rule" d="M152 112H308" />
+
+  <!-- the snapshot's actions: Download, Restore, Delete (danger, icon only) -->
+  <rect class="m-chip" x="160" y="118" width="38" height="20" rx="4" />
+  <g transform="translate(164.6 122.6)">
+    <path class="m-glyph" d="M5.4 1.35v5.4M3.15 4.5l2.25 2.25 2.25-2.25M9.45 7.65v.9a.9.9 0 0 1-.9.9H2.25a.9.9 0 0 1-.9-.9v-.9" />
+  </g>
+  <rect class="m-line-dim" x="179" y="126" width="14" height="4" rx="2" />
+  <rect class="m-chip" x="202" y="118" width="78" height="20" rx="4" />
+  <g transform="translate(207 122.6)">
+    <path class="m-glyph" d="M9.45 6.75v1.8a.9.9 0 0 1-.9.9H2.25a.9.9 0 0 1-.9-.9v-1.8M7.65 3.6 5.4 1.35 3.15 3.6M5.4 1.35v5.4" />
+  </g>
+  <text class="m-label" x="221" y="132">Restore</text>
+  <path class="m-glyph" d="M268 126.5l3 3 3-3" />
+  <rect class="m-chip" x="284" y="118" width="20" height="20" rx="4" />
+  <g transform="translate(288.6 122.6)">
+    <path class="m-err" d="M1.35 2.7h8.1M8.55 2.7v6.3a.9.9 0 0 1-.9.9H3.15a.9.9 0 0 1-.9-.9V2.7M3.6 2.7v-.9a.9.9 0 0 1 .9-.9h1.8a.9.9 0 0 1 .9.9v.9" />
+  </g>
+  <path class="m-rule" d="M152 146H308" />
+
+  <!-- Automatic backups: the task that takes them -->
+  <g transform="translate(160 156)">
+    <g class="m-pulse" style="--m-at: 0.3">
+      <circle class="m-glyph" cx="5" cy="5" r="4.5" />
+      <path class="m-glyph" d="M5 2.5v2.5l1.8.9" />
+    </g>
+  </g>
+  <text class="m-label" x="176" y="166">Daily</text>
+  <rect class="m-line-dim" x="212" y="162" width="64" height="4" rx="2" />
+  <rect class="m-line-dim" x="176" y="174" width="96" height="4" rx="2" />
+
+  <!-- Restore's menu: Replace… (danger: its icon red on hover), Merge… -->
+  <g class="m-leave" style="--m-at: 6.45">
+    <g class="m-pop" style="--m-at: 5.3">
+      <rect class="m-shadow" x="192" y="143" width="112" height="44" rx="6" />
+      <rect class="m-card" x="192" y="140" width="112" height="44" rx="6" />
+      <rect class="m-well m-light" style="--m-at: 5.85" x="196" y="144" width="104" height="18" rx="4" />
+      <g transform="translate(200.6 147.6)">
+        <path class="m-glyph" d="M9.45 6.75v1.8a.9.9 0 0 1-.9.9H2.25a.9.9 0 0 1-.9-.9v-1.8M7.65 3.6 5.4 1.35 3.15 3.6M5.4 1.35v5.4" />
+        <path class="m-err m-light" style="--m-at: 5.85" d="M9.45 6.75v1.8a.9.9 0 0 1-.9.9H2.25a.9.9 0 0 1-.9-.9v-1.8M7.65 3.6 5.4 1.35 3.15 3.6M5.4 1.35v5.4" />
+      </g>
+      <text class="m-label" x="216" y="157">Replace…</text>
+      <path class="m-glyph" d="M206 167v8M202 171h8" />
+      <rect class="m-line-dim" x="216" y="169" width="36" height="4" rx="2" />
+    </g>
+  </g>
+
+  <!-- the confirmation, Restore backup, centred (App.jsx confirmHead): the
+       danger alert icon in a column of its own, the title and under it the
+       message (the Before restore snapshot is kept first) in the column
+       beside it, then Cancel and the danger Replace -->
+  <g class="m-leave" style="--m-at: 7.65">
+    <rect class="m-scrim m-light" style="--m-at: 6.5" x="0" y="0" width="320" height="200" />
+  </g>
+  <g class="m-leave" style="--m-at: 7.65">
+    <g class="m-pop" style="--m-at: 6.5">
+      <rect class="m-shadow" x="92" y="59" width="136" height="88" rx="8" />
+      <rect class="m-card" x="92" y="56" width="136" height="88" rx="8" />
+      <circle class="m-err" cx="109" cy="71" r="5" />
+      <path class="m-err" d="M109 68.5v2.8M109 73.6v.1" />
+      <rect class="m-line" x="120" y="68" width="68" height="6" rx="3" />
+      <rect class="m-line-dim" x="120" y="80" width="96" height="4" rx="2" />
+      <rect class="m-line-dim" x="120" y="88" width="88" height="4" rx="2" />
+      <rect class="m-line-dim" x="120" y="96" width="72" height="4" rx="2" />
+      <rect class="m-chip" x="124" y="112" width="40" height="24" rx="6" />
+      <rect class="m-line-dim" x="134" y="122" width="20" height="4" rx="2" />
+      <rect class="m-chip" x="168" y="112" width="48" height="24" rx="6" />
+      <rect class="m-err" x="168" y="112" width="48" height="24" rx="6" />
+      <rect class="m-line" x="180" y="122" width="24" height="4" rx="2" />
+    </g>
+  </g>
+
+  <!-- the restore's trip: from the snapshot to the page it brings back -->
+  <path class="m-link m-draw m-quick" pathLength="1" style="--m-at: 8.35" d="M151 63H101" />
+
+  <!-- the hand: the page, the snapshot, Restore, Replace…, Replace, aside -->
+  <circle class="m-ripple m-press" style="--m-at: 2.25" cx="92" cy="88" r="7" />
+  <circle class="m-ripple m-press" style="--m-at: 4.3" cx="268" cy="46" r="7" />
+  <circle class="m-ripple m-press" style="--m-at: 5.2" cx="272" cy="133" r="7" />
+  <circle class="m-ripple m-press" style="--m-at: 6.35" cx="284" cy="155" r="7" />
+  <circle class="m-ripple m-press" style="--m-at: 7.55" cx="192" cy="124" r="7" />
+  <g class="m-move" style="--m-at: 8.9; --m-dx: 56; --m-dy: -52">
+    <g class="m-move" style="--m-at: 6.8; --m-dx: 92; --m-dy: 31">
+      <g class="m-move" style="--m-at: 5.75; --m-dx: -12; --m-dy: -22">
+        <g class="m-move" style="--m-at: 4.55; --m-dx: -4; --m-dy: -87">
+          <g class="m-move" style="--m-at: 3.2; --m-dx: -176; --m-dy: 42">
+            <g class="m-move" style="--m-at: 1.4; --m-dx: 8; --m-dy: 118">
+              <g transform="translate(134.4 174.4) scale(0.8)">
+                <path class="m-pointer" d="M2 2 L2 20 L7 15.5 L10.5 23 L14 21.5 L10.5 14 L17 14 Z" />
+              </g>
+            </g>
+          </g>
+        </g>
+      </g>
+    </g>
+  </g>
+</svg>

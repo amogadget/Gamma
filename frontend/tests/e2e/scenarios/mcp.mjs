@@ -2,10 +2,11 @@ import { createHash, randomBytes } from "node:crypto";
 import path from "node:path";
 import fs from "node:fs";
 import { newPageViaUi } from "./notes.mjs";
+import { waitForPdf } from "./pdf.mjs";
 import { Account, wanted } from "../harness.mjs";
 
 export async function mcpScenarios(env) {
-  const { server, browser, alice, step, openPage, assert, assertEq, assertNoProblems, sleep, until } = env;
+  const { server, browser, alice, makePdf, step, openPage, assert, assertEq, assertNoProblems, sleep, until } = env;
   if (!wanted("mcp")) return;
   await step("mcp: administrator confirms the suggested server URL and it persists", async () => {
     await server.manage("create-user", "mcp-admin", "mcp-admin-pw");
@@ -209,48 +210,55 @@ export async function mcpScenarios(env) {
     } finally { await ctx.close(); }
   });
 
+  // The JSON-RPC messages of an SSE answer, as they come.
+  async function* messages(response) {
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) return;
+      buffer = (buffer + decoder.decode(value, { stream: true })).replace(/\r\n/g, "\n");
+      for (let end = buffer.indexOf("\n\n"); end >= 0; end = buffer.indexOf("\n\n")) {
+        const data = buffer.slice(0, end).split("\n").filter((line) => line.startsWith("data:")).map((line) => line.slice(5)).join("");
+        buffer = buffer.slice(end + 2);
+        if (data.trim()) yield JSON.parse(data);
+      }
+    }
+  }
+  // A session over a connection's token, opened by a client that can show a
+  // question (elicitation): `send(message)` posts a message in it.
+  async function askedSession(token) {
+    const post = (body, session) => fetch(`${server.base}/mcp`, { method: "POST", headers: {
+      Authorization: `Bearer ${token}`, "Content-Type": "application/json", Accept: "application/json, text/event-stream",
+      "MCP-Protocol-Version": "2025-11-25", ...(session ? { "Mcp-Session-Id": session } : {}) }, body: JSON.stringify(body) });
+    const opened = await post({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-11-25",
+      capabilities: { elicitation: { form: {} } }, clientInfo: { name: "asked-e2e", version: "0" } } });
+    const session = opened.headers.get("mcp-session-id");
+    assert(session, "a client that can be asked gets a session");
+    for await (const message of messages(opened)) { assertEq(message.result?.serverInfo?.name, "Gamma"); break; }
+    assertEq((await post({ jsonrpc: "2.0", method: "notifications/initialized" }, session)).status, 202);
+    return (body) => post(body, session);
+  }
+
   await step("mcp: a connection that edits asks before each change through the client, and makes only the changes allowed", async () => {
     // A client that can show a question (elicitation) and a connection that
     // edits alice's workspace, asking first (the default).
     const agent = await alice.api("/api/integrations/tokens", { method: "POST", body: { name: "Asked agent", edit_workspaces: [alice.ws] } });
     const page = await alice.api("/api/blocks", { method: "POST", body: { parent_id: "root", content: "Asked page" } });
-    const post = (body, session) => fetch(`${server.base}/mcp`, { method: "POST", headers: {
-      Authorization: `Bearer ${agent.token}`, "Content-Type": "application/json", Accept: "application/json, text/event-stream",
-      "MCP-Protocol-Version": "2025-11-25", ...(session ? { "Mcp-Session-Id": session } : {}) }, body: JSON.stringify(body) });
-    // The JSON-RPC messages of an SSE answer, as they come.
-    async function* messages(response) {
-      const reader = response.body.getReader();
-      const decoder = new TextDecoder();
-      let buffer = "";
-      for (;;) {
-        const { value, done } = await reader.read();
-        if (done) return;
-        buffer = (buffer + decoder.decode(value, { stream: true })).replace(/\r\n/g, "\n");
-        for (let end = buffer.indexOf("\n\n"); end >= 0; end = buffer.indexOf("\n\n")) {
-          const data = buffer.slice(0, end).split("\n").filter((line) => line.startsWith("data:")).map((line) => line.slice(5)).join("");
-          buffer = buffer.slice(end + 2);
-          if (data.trim()) yield JSON.parse(data);
-        }
-      }
-    }
     const notes = async () => (await alice.api(`/api/blocks/${page.id}/children`)).children.map((b) => b.content);
     try {
-      const opened = await post({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-11-25",
-        capabilities: { elicitation: { form: {} } }, clientInfo: { name: "asked-e2e", version: "0" } } });
-      const session = opened.headers.get("mcp-session-id");
-      assert(session, "a client that can be asked gets a session");
-      for await (const message of messages(opened)) { assertEq(message.result?.serverInfo?.name, "Gamma"); break; }
-      assertEq((await post({ jsonrpc: "2.0", method: "notifications/initialized" }, session)).status, 202);
+      const send = await askedSession(agent.token);
       // One change: Gamma's question comes on the call's stream, the answer goes back in the session.
       let id = 10;
       const change = async (content, answer) => {
-        const call = messages(await post({ jsonrpc: "2.0", id: ++id, method: "tools/call", params: {
-          name: "create_block", arguments: { parent_id: page.id, content } } }, session));
+        const call = messages(await send({ jsonrpc: "2.0", id: ++id, method: "tools/call", params: {
+          name: "create_block", arguments: { parent_id: page.id, content } } }));
         let { value: message } = await call.next();
         let question = null;
         if (message.method === "elicitation/create") {
           question = message.params;
-          assertEq((await post({ jsonrpc: "2.0", id: message.id, result: answer }, session)).status, 202);
+          assertEq((await send({ jsonrpc: "2.0", id: message.id, result: answer })).status, 202);
           ({ value: message } = await call.next());
         }
         assertEq(message.id, id, "the call's own result");
@@ -280,6 +288,84 @@ export async function mcpScenarios(env) {
       assertEq(JSON.stringify(await notes()), JSON.stringify(["Asked note", "Pasted one", "- pasted two", "- pasted three",
         "Remembered note", "Unasked note"]));
     } finally {
+      await alice.api(`/api/integrations/tokens/${agent.id}`, { method: "DELETE" });
+    }
+  });
+
+  await step("mcp: while the account reviews, a connection's note and text box are made without asking the client, suggestions drawn where they land with ✓ and ✗; back in Editing it asks again, and its row in Settings → Integrations opens the change where it landed", async () => {
+    // A client that can be asked, and a connection that edits alice's workspace, asking first (the default).
+    const agent = await alice.api("/api/integrations/tokens", { method: "POST", body: { name: "Reviewed agent", edit_workspaces: [alice.ws] } });
+    const up = await alice.upload("/api/uploads", makePdf([["A paper the assistant marks up", "a passage to remark on"]]), "reviewed.pdf", "application/pdf");
+    const paper = (await alice.api(`/api/blocks/by-doc/${up.doc_id}`, { method: "POST",
+      body: { default_title: "Reviewed paper", source_url: up.source_url } })).id;
+    const ctx = await alice.context(browser);
+    try {
+      const send = await askedSession(agent.token);
+      // A call: its stream and its first message, Gamma's question or, asking nobody, its own result.
+      let id = 40;
+      const call = async (name, args) => {
+        const stream = messages(await send({ jsonrpc: "2.0", id: ++id, method: "tools/call", params: { name, arguments: args } }));
+        return { stream, first: (await stream.next()).value, id };
+      };
+      await alice.api("/api/prefs/ai-review", { method: "PUT", body: { value: true } });
+      const tab = await openPage(ctx, `${server.base}/?ws=${alice.ws}&page=${paper}`);
+      await waitForPdf(tab, 1);
+      await tab.getByRole("button", { name: "View", exact: true }).click();
+      const notesItem = tab.locator(".menuPopover").getByRole("menuitemcheckbox", { name: "Notes" });
+      if ((await notesItem.getAttribute("aria-checked")) !== "true") await notesItem.click();
+      await tab.keyboard.press("Escape");
+      await tab.locator(".notesTail.isEmpty").waitFor();
+      // Reviewing: the note is made at once, a suggestion drawn as new with ✓ and ✗ that name the agent.
+      const note = await call("create_block", { parent_id: paper, content: "A note the assistant suggests" });
+      assertEq(note.first.id, note.id, "no question: the call's own result");
+      assert(!note.first.result.isError && note.first.result.structuredContent.change_state === "open", JSON.stringify(note.first.result));
+      const suggested = tab.locator(".blockRowWrap", { hasText: "A note the assistant suggests" });
+      await suggested.locator(".mdDiffView.mdDiffNew").waitFor();
+      const accept = suggested.getByRole("button", { name: "Accept", exact: true });
+      assert((await accept.getAttribute("title")).includes("Reviewed agent"), "its ✓ names the agent");
+      // and a text box on the PDF page, framed there with its own ✓ and ✗: ✗ takes it back
+      const box = await call("add_text_box", { page_id: paper, pdf_page: 1, text: "A margin remark", at: [0.1, 0.5] });
+      assertEq(box.first.id, box.id, "no question for the text box either");
+      const layer = tab.locator('.pdfPageWrap[data-page="1"] .reviewLayer');
+      const remark = tab.locator('.pdfViewer [data-page="1"] .textBox', { hasText: "A margin remark" });
+      await layer.locator(".reviewObjectFrame").waitFor();
+      await remark.waitFor();
+      await layer.getByRole("button", { name: "Reject", exact: true }).click();
+      await until(async () => !(await layer.locator(".reviewObjectFrame").count()) && !(await remark.count()),
+        { what: "rejected, the text box goes" });
+      await accept.click();
+      await until(async () => !(await suggested.locator(".mdDiffView, .reviewBtns").count()), { what: "accepted, the note is drawn as written" });
+      // Editing again: the next change asks the client first, and lands as written.
+      await alice.api("/api/prefs/ai-review", { method: "PUT", body: { value: false } });
+      const asked = await call("create_block", { parent_id: paper, content: "A note asked about" });
+      assertEq(asked.first.method, "elicitation/create", "Editing asks the client");
+      assertEq((await send({ jsonrpc: "2.0", id: asked.first.id, result: { action: "accept", content: { remember: false } } })).status, 202);
+      const { value: made } = await asked.stream.next();
+      assert(made.id === asked.id && !made.result.isError && made.result.structuredContent.change_state === "kept", JSON.stringify(made));
+      const kept = tab.locator(".blockRowWrap", { hasText: "A note asked about" });
+      await kept.waitFor();
+      assertEq(await kept.locator(".mdDiffView, .reviewBtns").count(), 0, "allowed in the client: drawn as written");
+      // Its row among the connection's changes in Settings → Integrations opens it where it landed, its diff shown.
+      await tab.locator('[data-guide="header.account"]').click();
+      await tab.getByRole("menuitem", { name: "Settings…", exact: true }).click();
+      await tab.getByRole("navigation", { name: "Settings categories" }).getByRole("button", { name: "Integrations", exact: true }).click();
+      await tab.getByRole("button", { name: "Show all", exact: true }).click(); // the connected apps start folded to their digest
+      await tab.locator('.settingsPane [data-setting="Reviewed agent"]').getByRole("button", { name: "Changes", exact: true }).click();
+      const changeRows = tab.getByRole("option", { name: /Added a note in “Reviewed paper”/ });
+      await until(async () => (await changeRows.count()) === 2, { what: "both notes among its changes" });
+      // the newest (the note asked about) is selected: Open in its detail
+      assertEq(await changeRows.first().getAttribute("aria-selected"), "true", "the newest change is selected");
+      await tab.getByRole("region", { name: "Selected change", exact: true }).getByRole("button", { name: "Open", exact: true }).click();
+      await tab.getByRole("dialog", { name: "Settings", exact: true }).waitFor({ state: "detached" });
+      await kept.locator(".mdDiffView.mdDiffNew").waitFor();
+      await kept.getByRole("button", { name: "Hide the change", exact: true }).click();
+      await until(async () => !(await kept.locator(".mdDiffView").count()), { what: "× hides it" });
+      assertEq(JSON.stringify((await alice.api(`/api/blocks/${paper}/children`)).children.map((b) => b.content)),
+        JSON.stringify(["A note the assistant suggests", "A note asked about"]), "the text box rejected, the notes kept");
+      assertNoProblems(tab);
+    } finally {
+      await ctx.close();
+      await alice.api("/api/prefs/ai-review", { method: "PUT", body: { value: false } });
       await alice.api(`/api/integrations/tokens/${agent.id}`, { method: "DELETE" });
     }
   });

@@ -1,0 +1,13 @@
+<svg viewBox="0 0 136 24" xmlns="http://www.w3.org/2000/svg" focusable="false">
+  <!-- clip-parts/button.svg. Buttons: a plain one (m-chip, m-label) and the primary (m-chip-on,
+       m-label-on), 24 tall, the label at x + 10 with a third of its width
+       free after it (translations run longer). 64 × 24 each, 8 apart. Place
+       one with a parent g transform="translate(x y)"; press it with an
+       m-ripple m-press at its middle. -->
+  <g>
+    <rect class="m-chip" x="0" y="0" width="64" height="24" rx="6" />
+    <text class="m-label" x="10" y="16">Cancel</text>
+    <rect class="m-chip-on" x="72" y="0" width="64" height="24" rx="6" />
+    <text class="m-label-on" x="82" y="16">Sync</text>
+  </g>
+</svg>

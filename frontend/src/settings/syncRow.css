@@ -1,0 +1,13 @@
+/* A synced workspace's row (SettingsMirrors.jsx SyncLinkRow), the kit's Row
+   as every workspace row is: Workspaces' list and Account & sync ›
+   Publishing. Its glyph is the sync's state (`data-tone`): green up to
+   date, amber waiting or paused, red a problem, turning while a round runs
+   (slower, not still, under reduced motion: app.css). Under the name, what
+   it follows and the status line, a line each. Lazy, with the Settings
+   chunk. */
+:is(.setGroup, .setRows) .setRow.syncRow[data-tone="ok"] > .setIcon { color: var(--ok); }
+:is(.setGroup, .setRows) .setRow.syncRow[data-tone="warn"] > .setIcon { color: var(--warn); }
+:is(.setGroup, .setRows) .setRow.syncRow[data-tone="error"] > .setIcon { color: var(--danger); }
+.syncRow[data-tone="busy"] > .setIcon svg { animation: mirrorSpin 1.2s linear infinite; }
+.syncRow :is(.syncWhere, .syncStatus) { display: block; }
+.syncWhere > svg { vertical-align: -2px; }

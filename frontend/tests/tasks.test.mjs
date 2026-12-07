@@ -2,9 +2,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { addLocalRow, afterFollow, followed, fmtElapsed, isActive, LOCAL_LIMIT, localRow, mergeTasks, newlyFinished,
   progressFraction, remainingMs, sortTasks, trayBadge, waitsForYou } from "../src/tasks/taskModel.js";
-import { TASK_KINDS, byteProgress, bytesInfo, canOpen, exportAgain, fmtRemaining, hiddenSince, kindOf, noteHidden, ocrAutoSummary,
+import { TASK_KINDS, byteProgress, bytesInfo, canOpen, exportAgain, fmtRemaining, kindOf, ocrAutoSummary,
   ocrDropSummary, ocrEnding, ocrSummary, progressCounts, progressText, quietKinds, relocationSummary, relocationSuperseded, retryOf,
   stopPath, taskActions, taskInfo, taskTime, taskTitle, turnShown } from "../src/tasks/taskKinds.js";
+import { hiddenSince, noteHidden } from "../src/pdf/ocrRuns.js";
 
 const at = (minutes) => new Date(Date.UTC(2026, 8, 29, 12, minutes)).toISOString();
 const job = (fields) => ({ kind: "export", state: "running", params: {}, progress: {}, error: "", artifact: null,
@@ -227,7 +228,7 @@ test("a text file's run is worded for the file: a dashed range is checked from i
 test("a recognition's row: its paper, the phases, the time left at this run's pace, and Try again on the page", () => {
   const params = { page_id: "p1", doc_id: "d1", title: "Lounis 1992" };
   const ocr = (fields) => job({ kind: "ocr", params, ...fields });
-  assert.equal(taskTitle(ocr({})), "Recognizing the text of “Lounis 1992”");
+  assert.equal(taskTitle(ocr({})), "Running OCR on “Lounis 1992”");
   assert.equal(kindOf(ocr({})).icon, "scanText");
   assert.deepEqual(retryOf(ocr({ state: "failed" })), ["ocr", { page_id: "p1" }], "the route startJob puts under /api/jobs/");
   assert.equal(taskInfo(ocr({ state: "queued" })), "Waiting for its turn…", "one recognition runs at a time");
@@ -236,8 +237,8 @@ test("a recognition's row: its paper, the phases, the time left at this run's pa
   // 50 s leaves 50 pages, about 4 minutes; counted from 0, under a minute.
   const since = Date.parse(at(0));
   const running = ocr({ progress: { phase: "recognizing", done: 50, total: 100, unit: "pages", since, from: 40 } });
-  assert.equal(progressText(running, since + 50000), "Recognizing text · 50 of 100 pages · about 4 minutes left");
-  assert.equal(progressText(running, since + 1000), "Recognizing text · 50 of 100 pages", "too soon to tell");
+  assert.equal(progressText(running, since + 50000), "Running OCR · 50 of 100 pages · about 4 minutes left");
+  assert.equal(progressText(running, since + 1000), "Running OCR · 50 of 100 pages", "too soon to tell");
   const updating = ocr({ stoppable: false, progress: { phase: "updating" } });
   assert.equal(progressText(updating), "Updating search and highlights — can no longer be stopped");
   assert.deepEqual(taskActions(updating), []);
@@ -248,31 +249,31 @@ test("a recognition's end says what it changed, that the PDF's text already read
   const result = (fields) => ({ scanned: 12, recognized: 0, kept: 0, empty: 0, failed: 0, good_layer: false, shared: null,
     highlights_respelled: 0, highlights_kept: 0, ...fields });
   assert.equal(ocrSummary(ocr({}), result({ recognized: 11, empty: 1, highlights_respelled: 3 })),
-    "Text recognized on 11 pages of “Lounis 1992”. 3 highlights took the new text.");
+    "OCR read 11 pages of “Lounis 1992”. 3 highlights took the new text.");
   assert.equal(ocrSummary(ocr({}), result({ recognized: 1, failed: 2 })),
-    "Text recognized on 1 page of “Lounis 1992”. 2 pages could not be read; recognizing again tries them once more.");
+    "OCR read 1 page of “Lounis 1992”. 2 pages could not be read; running OCR again tries them once more.");
   assert.equal(ocrSummary(ocr({}), result({ good_layer: true, kept: 3, shared: 0.976 })),
-    "“Lounis 1992”'s own text already reads well (98% of its words match a fresh recognition), so it was kept.");
+    "“Lounis 1992”'s own text already reads well (98% of its words match a fresh OCR), so it was kept.");
   assert.equal(ocrSummary(ocr({}), result({ good_layer: true, kept: 3, shared: 0.976, recognized: 2 })),
-    "“Lounis 1992”'s own text already reads well (98% of its words match a fresh recognition), so it was kept. Text recognized on its 2 picture pages.",
+    "“Lounis 1992”'s own text already reads well (98% of its words match a fresh OCR), so it was kept. OCR read its 2 picture pages.",
     "its picture pages are recognized all the same");
   assert.equal(ocrSummary(ocr({}), result({ scanned: 0 })), "“Lounis 1992” has no scanned pages, so its text was left as it is.");
   assert.equal(ocrSummary(ocr({ state: "cancelled", progress: { phase: "recognizing", done: 7, total: 12, unit: "pages" } })),
-    "Text recognition of “Lounis 1992” stopped after 7 of 12 pages; recognizing again goes on from there.");
+    "OCR of “Lounis 1992” stopped after 7 of 12 pages; running it again goes on from there.");
   // Stopped while the PDF's pages were read (counted over all of them, as
   // the server reports it): nothing was recognized yet.
   assert.equal(ocrSummary(ocr({ state: "cancelled", progress: { phase: "reading", done: 3, total: 15, unit: "pages" } })),
-    "Text recognition of “Lounis 1992” was stopped.");
+    "OCR of “Lounis 1992” was stopped.");
 });
 
 test("the server's own run of a scan says so; a run read in a window is its own row, timed by the time its window was in front", () => {
   const params = { page_id: "p1", doc_id: "d1", title: "Lounis 1992" };
-  assert.equal(taskTitle(job({ kind: "ocr", params: { ...params, auto: true } })), "Recognizing the text of “Lounis 1992” automatically");
+  assert.equal(taskTitle(job({ kind: "ocr", params: { ...params, auto: true } })), "Running OCR on “Lounis 1992” automatically");
   assert.deepEqual(retryOf(job({ kind: "ocr", state: "cancelled", params: { ...params, auto: true } })), ["ocr", { page_id: "p1" }],
     "started again, it is a run someone asked for");
   const window = { doc_id: "d1", engine: "tesseract.js 7.0.0", langs: "eng+fra+deu", ver: 1, client: "c1" };
   const tab = (fields) => job({ kind: "ocr-tab", params: { ...params, window }, ...fields });
-  assert.equal(taskTitle(tab({})), "Reading the text of “Lounis 1992” in a window");
+  assert.equal(taskTitle(tab({})), "Running OCR on “Lounis 1992” in a window");
   assert.equal(kindOf(tab({})).icon, "scanText");
   assert.deepEqual(retryOf(tab({ state: "failed" })), ["ocr", { page_id: "p1", window }]);
   assert.deepEqual(taskActions(tab({})), ["stop"], "any device can stop it");
@@ -290,7 +291,7 @@ test("the server's own run of a scan says so; a run read in a window is its own 
   const left = TASK_KINDS["ocr-tab"].left;
   assert.equal(left(recognizing, since + 100000, true), "about 1 minute left");
   assert.equal(left(recognizing, since + 100000, false), "about 2 minutes left", "the window that reads it is another");
-  assert.equal(progressText(recognizing, since + 100000), "Recognizing text · 10 of 20 pages · about 2 minutes left",
+  assert.equal(progressText(recognizing, since + 100000), "Running OCR · 10 of 20 pages · about 2 minutes left",
     "the tray asks whether this window reads it");
   noteHidden(true, since + 100000); // hidden again, still: up to now
   assert.equal(hiddenSince(since, since + 110000), 50000);
@@ -302,7 +303,7 @@ test("the server's own run of a scan says so; a run read in a window is its own 
 
 test("forgetting the recognized text is a row of its own: no stop, no retry", () => {
   const drop = (fields) => job({ kind: "ocr-drop", stoppable: false, params: { page_id: "p1", doc_id: "d1", title: "Lounis 1992" }, ...fields });
-  assert.equal(taskTitle(drop({})), "Forgetting the recognized text of “Lounis 1992”");
+  assert.equal(taskTitle(drop({})), "Forgetting the OCR text of “Lounis 1992”");
   assert.equal(kindOf(drop({})).icon, "scanText");
   assert.equal(progressText(drop({ progress: { phase: "updating" } })), "Updating search and highlights — can no longer be stopped");
   assert.deepEqual(taskActions(drop({})), []);
@@ -317,7 +318,7 @@ test("a forget's end says which pages read their own text again and what their h
   assert.equal(ocrDropSummary(drop, result({ pages: 12, highlights_respelled: 3, highlights_kept: 1, highlights_unread: 2 })),
     "“Lounis 1992” reads its own text again on 12 pages. 3 highlights took the PDF's own text as their quote. "
     + "1 highlight kept its quote, which does not read like the PDF's own text under it. "
-    + "2 highlights on pages with no text of their own keep the recognized words as their quotes.");
+    + "2 highlights on pages with no text of their own keep the OCR text as their quotes.");
   assert.equal(ocrDropSummary(drop, result({ pages: [1, 2], highlights_respelled: 1 })),
     "“Lounis 1992” reads its own text again on 2 pages. 1 highlight took the PDF's own text as its quote.", "pages given as a list");
 });
@@ -328,26 +329,26 @@ test("an OCR job's end: the starter hears how it went, a tab showing the page he
   // The tab that started it.
   for (const kind of ["ocr", "ocr-tab"]) {
     assert.equal(ocrEnding(ended(kind, "done"), { started: true }).result, ocrSummary, kind);
-    assert.deepEqual(ocrEnding(ended(kind, "cancelled"), { started: true }), { text: "Text recognition of “Lounis 1992” was stopped." });
+    assert.deepEqual(ocrEnding(ended(kind, "cancelled"), { started: true }), { text: "OCR of “Lounis 1992” was stopped." });
   }
   assert.equal(ocrEnding(ended("ocr-drop", "done"), { started: true }).result, ocrDropSummary);
   assert.deepEqual(ocrEnding(ended("ocr", "failed", { error: "Too long" }), { started: true }),
-    { text: "Recognizing the text of “Lounis 1992” failed: Too long" });
+    { text: "Running OCR on “Lounis 1992” failed: Too long" });
   assert.deepEqual(ocrEnding(ended("ocr-drop", "failed", { error: "Busy" }), { started: true }),
-    { text: "Forgetting the recognized text of “Lounis 1992” failed: Busy" });
+    { text: "Forgetting the OCR text of “Lounis 1992” failed: Busy" });
   assert.equal(ocrEnding(ended("ocr-tab", "failed", { error: "interrupted" }), { started: true, running: true }), null,
     "the window still reads: it starts the job again");
   assert.deepEqual(ocrEnding(ended("ocr-tab", "failed", { error: "interrupted" }), { started: true, running: false }),
-    { text: "Reading the text of “Lounis 1992” in a window failed: interrupted" });
+    { text: "Running OCR on “Lounis 1992” in a window failed: interrupted" });
   // Its idle timer stopped it while the window was hidden: the window,
   // shown again, starts it again and goes on. A person's Stop says so.
   const byPerson = { phase: "recognizing", done: 3, total: 9, unit: "pages" };
   const idle = ended("ocr-tab", "cancelled", { progress: { ...byPerson, idle: 600 } });
   assert.equal(ocrEnding(idle, { started: true, running: true }), null);
   assert.deepEqual(ocrEnding(idle, { started: true, running: false }),
-    { text: "Text recognition of “Lounis 1992” stopped after 3 of 9 pages; recognizing again goes on from there." });
+    { text: "OCR of “Lounis 1992” stopped after 3 of 9 pages; running it again goes on from there." });
   assert.deepEqual(ocrEnding({ ...idle, progress: byPerson }, { started: true, running: true }),
-    { text: "Text recognition of “Lounis 1992” stopped after 3 of 9 pages; recognizing again goes on from there." });
+    { text: "OCR of “Lounis 1992” stopped after 3 of 9 pages; running it again goes on from there." });
   // The window's run failed here and said why, stopping its job: nothing
   // more, unless the job applied after all.
   assert.equal(ocrEnding({ ...idle, progress: byPerson }, { started: true, told: true }), null);
@@ -360,8 +361,8 @@ test("an OCR job's end: the starter hears how it went, a tab showing the page he
   assert.equal(ocrEnding(auto, { here: false, pageId: "p1" }), null, "another workspace");
   assert.equal(ocrEnding({ ...auto, state: "cancelled" }, { here: true, pageId: "p1" }), null, "it gave way, or someone stopped it");
   assert.equal(ocrEnding(ended("ocr", "done"), { here: true, pageId: "p1" }), null, "someone else's run");
-  assert.equal(ocrAutoSummary(auto, { recognized: 1 }), "Text recognized automatically on 1 page of “Lounis 1992”.");
-  assert.equal(ocrAutoSummary(auto, { recognized: 14 }), "Text recognized automatically on 14 pages of “Lounis 1992”.");
+  assert.equal(ocrAutoSummary(auto, { recognized: 1 }), "Automatic OCR read 1 page of “Lounis 1992”.");
+  assert.equal(ocrAutoSummary(auto, { recognized: 14 }), "Automatic OCR read 14 pages of “Lounis 1992”.");
   assert.equal(ocrAutoSummary(auto, { recognized: 0 }), "", "nothing recognized, nothing said");
 });
 

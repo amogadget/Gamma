@@ -578,6 +578,24 @@ test("edits to a page moved to Recently deleted wait, unsent and never dropped, 
   assert.equal(h.session.hasPending(), false);
 });
 
+test("a page's unsaved edits are its own: another page's, waiting in Recently deleted, are not", async (t) => {
+  const entry = { id: "page-a", title: "Page A" };
+  const h = setup(t, async (url, init, body) => {
+    if (url.startsWith("/pages/page-a/")) throw httpError(404, "page is in Recently deleted", { detail: "page is in Recently deleted", trashed: entry });
+    return ack(2, body.ops);
+  });
+  h.edit(setText(h.tree, "a", "typed as it went"));
+  await h.session.flush();
+  h.load("page-b", [block("c")]);
+  await h.session.flush();
+  assert.equal(h.session.hasPending(), true, "the tab still holds page-a's edits");
+  assert.deepEqual([h.session.hasPending("page-a"), h.session.hasPending("page-b")], [true, false]);
+  h.edit(setText(h.tree, "c", "typed on page-b"));
+  assert.equal(h.session.hasPending("page-b"), true, "queued");
+  await h.session.flush();
+  assert.equal(h.session.hasPending("page-b"), false, "saved");
+});
+
 test("the room's `trashed` message parks the page's edits before any save is refused", async (t) => {
   const gone = [];
   const h = setup(t, async (url, init, body) => ack(2, body.ops));

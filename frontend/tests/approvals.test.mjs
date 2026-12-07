@@ -51,7 +51,7 @@ test("the card's headline says what the call would do", () => {
     "Not answered in time: Move “A” to ML");
 });
 
-test("a tool call's card and its note's bar allow it with the same answers", () => {
+test("a tool call's card allows it with Allow once, Allow in this chat and Always allow", () => {
   const answers = toolAnswers({ tool: "edit_block", permission: "Edit note blocks", kind: "page chats" });
   assert.deepEqual(answers.map((a) => a.decision), ["once", "chat", "always"]);
   assert.deepEqual(answers.map((a) => a.label), ["Allow once", "Allow in this chat", "Always allow"]);

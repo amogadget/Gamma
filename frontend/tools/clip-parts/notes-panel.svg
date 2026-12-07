@@ -1,0 +1,19 @@
+<svg viewBox="0 0 96 176" xmlns="http://www.w3.org/2000/svg" focusable="false">
+  <!-- clip-parts/notes-panel.svg. The Notes window (dock.notes): the window's header with Notes, then note
+       rows as 4-unit bars, 8 apart in a block and 12 between blocks, a child
+       indented by 8. Rows start at x 12; in a panel that shows a highlight
+       row they start at x 18, after the slot of its dot (the dot's centre at
+       x 10, the highlight-row part at x 6). 96 × 176; a new row lands 12
+       under the last block (y 72 here). Place it with a parent g transform="translate(x y)". -->
+  <g>
+    <rect class="m-card" x="0" y="0" width="96" height="176" rx="6" />
+    <path class="m-glyph" d="M7 7h.01M10 7h.01M7 10h.01M10 10h.01M7 13h.01M10 13h.01" />
+    <text class="m-label" x="16" y="14">Notes</text>
+    <path class="m-glyph" d="M84 7l5 5M89 7l-5 5" />
+    <path class="m-rule" d="M0 20H96" />
+    <rect class="m-line-dim" x="12" y="30" width="72" height="4" rx="2" />
+    <rect class="m-line-dim" x="12" y="38" width="56" height="4" rx="2" />
+    <rect class="m-line-dim" x="20" y="50" width="64" height="4" rx="2" />
+    <rect class="m-line-dim" x="20" y="58" width="44" height="4" rx="2" />
+  </g>
+</svg>

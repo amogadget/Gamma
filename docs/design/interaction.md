@@ -137,9 +137,12 @@ templates inserted into your notes stay in English on purpose.
 ## Learning the app
 
 A new account starts with a Welcome page to practise on and a Sketchbook
-notebook. Tours in the account menu walk through each part on the real
-controls, and many offer themselves once, when the part they explain first
-matters: the library tour once the library has grown, for example.
+notebook. Help (F1, or Help in the account menu) explains each part with a
+short animation and a few steps, and its Show me points at the real
+control. A (?) or a Learn more next to a control opens the topic about it.
+Help's Start here runs a two-minute tour on a real paper. A tip offers
+itself once, when the part it explains first matters, at most one per page
+load, and Show tips turns them off.
 
 ## Behind this page
 
@@ -147,4 +150,5 @@ matters: the library tour once the library has grown, for example.
   behaviour for mouse and finger, menus, dialogs and the note editor.
 - [Keyboard shortcuts](../dev/hotkeys.md): the command catalog.
 - [Settings](../dev/settings.md): where each preference is stored.
-- [Interface language](../dev/i18n.md), [Onboarding](../dev/onboarding.md).
+- [Interface language](../dev/i18n.md), [Onboarding](../dev/onboarding.md),
+  [Help](../dev/help.md).

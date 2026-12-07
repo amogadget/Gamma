@@ -1,0 +1,141 @@
+<svg viewBox="0 0 320 200" xmlns="http://www.w3.org/2000/svg" focusable="false" data-len="7.3" data-beats="1.15 3.5 4.6 5.9" aria-label="Translate redraws the page in your language in place; holding Alt shows the original">
+  <!-- Translate a page (docs/dev/translation.md "The button"; App.jsx's
+       viewer strip, the translate tool: data-guide viewer.translate,
+       LanguagesIcon). The viewer's strip in its default order
+       (app/viewerToolItems.js): the outline at the top, then zoom, the pen,
+       Record and Translate. The pointer presses Translate: the button lights at
+       once (App.jsx transLit = running || shown, so modeActive while the job
+       runs and while the translation is shown), and while the job runs the
+       stop glyph, in the accent, stands in the glyph's place under the
+       pointer and the bar under it fills (.pdfTransBtn.running,
+       .pdfTransBar). The page's
+       paragraphs are redrawn in place one after another, its heading
+       "Introduction" becoming 引言 (the translation's lines drawn as
+       square characters); the figure stays as printed. The job done, the
+       glyph is back, the button still lit, and the pointer steps aside into
+       the well's right margin. Holding Alt (the pdf.peekOriginal held key,
+       its cap in the margin, pressed down while held) shows the original; let go, and the translation is
+       back. Beats: 1.15 Translate pressed, 3.5 the page translated, 4.6 Alt
+       held, 5.9 Alt let go. The accent is the translation's button: its
+       running bar and its lit state. -->
+
+  <!-- the viewer: its well, the strip, the page -->
+  <rect class="m-well" x="12" y="12" width="296" height="176" rx="6" />
+  <rect class="m-card" x="18" y="20" width="16" height="16" rx="4" />
+  <path class="m-glyph" d="M22.5 24.5h7M22.5 28h7M22.5 31.5h7" />
+  <rect class="m-card" x="18" y="76" width="16" height="48" rx="4" />
+  <path class="m-glyph" d="M22.5 84h7M22.5 100h7M26 96.5v7M22.5 116h7M22.5 116l2-2M22.5 116l2 2M29.5 116l-2-2M29.5 116l-2 2" />
+  <rect class="m-card" x="18" y="128" width="16" height="16" rx="4" />
+  <path class="m-glyph" d="M22.5 139.5l1-3.5 5-5 2.5 2.5-5 5zM27 132.5l2.5 2.5" />
+  <rect class="m-card" x="18" y="148" width="16" height="16" rx="4" />
+  <path class="m-glyph" d="M24 152.5a2 2 0 0 1 4 0v3.5a2 2 0 0 1-4 0zM22.5 155.5a3.5 3.5 0 0 0 7 0M26 159v2" />
+  <rect class="m-card" x="18" y="168" width="16" height="16" rx="4" />
+  <!-- the button hovered, then lit from the job's start (transLit) -->
+  <rect class="m-well m-light" style="--m-at: 0.95" x="18" y="168" width="16" height="16" rx="4" />
+  <rect class="m-chip-on m-light" style="--m-at: 1.25" x="18" y="168" width="16" height="16" rx="4" />
+
+  <rect class="m-card" x="72" y="20" width="176" height="160" rx="2" />
+  <!-- the figure stays as printed -->
+  <rect class="m-well" x="84" y="86" width="64" height="40" rx="2" />
+  <path class="m-glyph" d="M90 118L99 108L108 112L118 100L140 106" />
+
+  <!-- the original, each paragraph giving way to its translation -->
+  <g class="m-leave" style="--m-at: 1.45">
+    <text class="m-code" x="84" y="40">Introduction</text>
+  </g>
+  <g class="m-leave" style="--m-at: 1.7">
+    <rect class="m-line-dim" x="84" y="50" width="152" height="4" rx="2" />
+    <rect class="m-line-dim" x="84" y="58" width="148" height="4" rx="2" />
+    <rect class="m-line-dim" x="84" y="66" width="152" height="4" rx="2" />
+    <rect class="m-line-dim" x="84" y="74" width="100" height="4" rx="2" />
+  </g>
+  <g class="m-leave" style="--m-at: 2">
+    <rect class="m-line-dim" x="156" y="90" width="80" height="4" rx="2" />
+    <rect class="m-line-dim" x="156" y="98" width="72" height="4" rx="2" />
+    <rect class="m-line-dim" x="156" y="106" width="80" height="4" rx="2" />
+    <rect class="m-line-dim" x="156" y="114" width="44" height="4" rx="2" />
+  </g>
+  <g class="m-leave" style="--m-at: 2.3">
+    <rect class="m-line-dim" x="84" y="136" width="152" height="4" rx="2" />
+    <rect class="m-line-dim" x="84" y="144" width="144" height="4" rx="2" />
+    <rect class="m-line-dim" x="84" y="152" width="152" height="4" rx="2" />
+    <rect class="m-line-dim" x="84" y="160" width="72" height="4" rx="2" />
+  </g>
+  <!-- the translation, one paragraph after another -->
+  <g class="m-leave" style="--m-at: 4.6">
+    <g class="m-light" style="--m-at: 1.65">
+      <text class="m-code" x="84" y="40">引言</text>
+    </g>
+    <g class="m-light" style="--m-at: 1.9">
+      <path class="m-line-dim" d="M84 50h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zM84 58h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zM84 66h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4z" />
+    </g>
+    <g class="m-light" style="--m-at: 2.2">
+      <path class="m-line-dim" d="M156 90h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zM156 98h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zM156 106h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4z" />
+    </g>
+    <g class="m-light" style="--m-at: 2.5">
+      <path class="m-line-dim" d="M84 136h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zM84 144h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zM84 152h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4z" />
+    </g>
+  </g>
+  <!-- Alt held: the original; let go: the translation again -->
+  <g class="m-light" style="--m-at: 4.6499999999999995">
+    <g class="m-leave" style="--m-at: 5.9">
+      <text class="m-code" x="84" y="40">Introduction</text>
+      <rect class="m-line-dim" x="84" y="50" width="152" height="4" rx="2" />
+      <rect class="m-line-dim" x="84" y="58" width="148" height="4" rx="2" />
+      <rect class="m-line-dim" x="84" y="66" width="152" height="4" rx="2" />
+      <rect class="m-line-dim" x="84" y="74" width="100" height="4" rx="2" />
+      <rect class="m-line-dim" x="156" y="90" width="80" height="4" rx="2" />
+      <rect class="m-line-dim" x="156" y="98" width="72" height="4" rx="2" />
+      <rect class="m-line-dim" x="156" y="106" width="80" height="4" rx="2" />
+      <rect class="m-line-dim" x="156" y="114" width="44" height="4" rx="2" />
+      <rect class="m-line-dim" x="84" y="136" width="152" height="4" rx="2" />
+      <rect class="m-line-dim" x="84" y="144" width="144" height="4" rx="2" />
+      <rect class="m-line-dim" x="84" y="152" width="152" height="4" rx="2" />
+      <rect class="m-line-dim" x="84" y="160" width="72" height="4" rx="2" />
+    </g>
+  </g>
+  <g class="m-light" style="--m-at: 5.95">
+    <text class="m-code" x="84" y="40">引言</text>
+    <path class="m-line-dim" d="M84 50h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zM84 58h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zM84 66h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4z" />
+    <path class="m-line-dim" d="M156 90h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zM156 98h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zM156 106h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4z" />
+    <path class="m-line-dim" d="M84 136h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zM84 144h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zM84 152h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4zm5 0h4v4h-4z" />
+  </g>
+
+  <!-- the button's glyph; while the job runs, the stop glyph under the
+       pointer and the bar under it filling; the glyph again once done -->
+  <g class="m-leave" style="--m-at: 1.25">
+    <path class="m-glyph" d="M22.5 174l3 3M22 177l3-3 1-1.5M21 172.5h6M23.5 171h.5M31 181l-2.5-5-2.5 5M27 179h3" />
+  </g>
+  <g class="m-leave" style="--m-at: 3">
+    <g class="m-light" style="--m-at: 1.25">
+      <rect class="m-glyph-on" x="22.5" y="171" width="7" height="7" rx="1.5" />
+      <rect class="m-well" x="20" y="180" width="12" height="3" rx="1.5" />
+    </g>
+    <rect class="m-chip-on m-type" style="--m-at: 1.3; --m-dur: 1.6" x="20" y="180" width="12" height="3" rx="1.5" />
+  </g>
+  <g class="m-light" style="--m-at: 3.05">
+    <path class="m-glyph-on" d="M22.5 174l3 3M22 177l3-3 1-1.5M21 172.5h6M23.5 171h.5M31 181l-2.5-5-2.5 5M27 179h3" />
+  </g>
+
+  <!-- the held key, in the margin -->
+  <g class="m-leave" style="--m-at: 5.9">
+    <g transform="translate(262 92)">
+      <g class="m-pop" style="--m-at: 4.1499999999999995">
+        <g class="m-move" style="--m-at: 4.6; --m-dx: 0; --m-dy: -2">
+          <rect class="m-key" x="0" y="2" width="34" height="20" rx="4" />
+          <text class="m-code" x="7" y="16">Alt</text>
+        </g>
+      </g>
+    </g>
+  </g>
+
+  <!-- the hand: in to Translate, pressed; it waits for the job, then aside -->
+  <circle class="m-ripple m-press" style="--m-at: 1.15" cx="32" cy="172" r="7" />
+  <g class="m-move" style="--m-at: 3.5; --m-dx: -244; --m-dy: 4">
+    <g class="m-move" style="--m-at: 0.3; --m-dx: 78; --m-dy: -2">
+      <g transform="translate(274.4 166.4) scale(0.8)">
+        <path class="m-pointer" d="M2 2 L2 20 L7 15.5 L10.5 23 L14 21.5 L10.5 14 L17 14 Z" />
+      </g>
+    </g>
+  </g>
+</svg>

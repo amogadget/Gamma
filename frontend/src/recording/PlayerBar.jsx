@@ -101,7 +101,7 @@ export function PlayerBar({ block, inkBlocks, blocks, prefs, onShow }) {
   });
   return (
     <>
-      <InkTooltips above className="replayBar" role="toolbar" aria-label={t("Recording player")} data-guide="recording.player">
+      <InkTooltips above className="replayBar" role="toolbar" aria-label={t("Recording player")}>
         <div className="replayRow">
           <button type="button" onMouseDown={keepFocus} className="ctlBtn replayPlay" onClick={() => playback.toggle()} aria-pressed={playing}
             aria-label={playing ? t("Pause (Space)") : t("Play (Space)")}>

@@ -1,36 +1,49 @@
-// Settings → Workspaces → Clones and Zotero links: the mirrors of this
-// account — local workspaces that follow a workspace on another Gamma
-// server, in git's words a clone and its origin (docs/dev/mirror.md, GUI
-// for /api/mirrors*) — and then its Zotero links, personal workspaces kept
-// in step with a Zotero library (docs/dev/zotero_sync.md,
-// /api/zotero/links*). A row per clone or link, its avatar the state
-// (syncing, up to date, a problem, detached): Open, Sync (Reattach when
-// detached), the conflicts, and a "more" menu with force pull / force
-// push, detach and remove origin (a link's own settings, and Remove
-// link). The conflicts view lists the same cards as the row chips, each
-// resolved here or opened on its block; a Zotero link's lists its
-// resolved rows too, only read, under Resolved.
-// "Clone a remote workspace" asks for the server address and a write token
-// made there (Settings → Integrations on that server), into a new workspace
-// or an existing one; "Link a Zotero library…" opens ZoteroLinkDialog, and
-// the link it makes opens its workspace, the first sync filling it.
+// Settings → Workspaces' synced workspaces: the account's clones, local
+// workspaces that follow a workspace on another Gamma server (in git's
+// words a clone and its origin; docs/dev/mirror.md, /api/mirrors*), and its
+// Zotero links, workspaces kept in step with a Zotero library
+// (docs/dev/zotero_sync.md, /api/zotero/links*). They are rows of the
+// pane's one list (WorkspaceList, its Synced chip), each a SyncLinkRow, the
+// kit's Row as every workspace's is: the state as its glyph (syncing, up to
+// date, a problem, detached), one word beside its name for what needs you
+// or waits, what it follows, the status line, and Open, Sync (Reattach
+// when detached, Reconnect when only a new
+// Zotero connection mends it), Conflicts while any wait, and a "more" menu:
+// the workspace's own Manage… and Data rows, which every workspace row's
+// menu has, then under Sync a link's settings, force pull / force push,
+// detach, a Zotero link's resolved conflicts and remove origin or link.
+// useSyncLinks holds what the rows, the dialogs that make them and the
+// conflicts page share.
+// The conflicts page, in the pane's place under a "Workspaces ›" crumb,
+// lists the same cards as the pages' chips, each resolved here or opened on
+// its block, and a Zotero link's resolved rows, only read, under Resolved.
+// "Clone a remote workspace…" (the list's New menu) asks for the server's
+// address and a write token made there (Settings → Integrations on that
+// server), into a new workspace or an existing one. The Zotero section
+// (ZoteroSection) is headed by the account's connection (SettingsZotero.jsx
+// ZoteroAccountRow), then names the linked libraries; its "Link a Zotero
+// library…" opens ZoteroLinkDialog, and the link it makes opens its
+// workspace, the first sync filling it.
 //
 // A publication (a mirror with a page filter, the pages a workspace
 // publishes to Gamma Cloud; docs/dev/mirror.md "Publishing") is not a clone:
-// PublishingSection lists it in Settings → Account & sync with its state, the count
-// of published pages and a "more" menu of Sync now and Stop publishing all
-// (DELETE /api/pages/{id}/publish for each page), never the clone actions.
+// PublishingSection lists it in Settings → Account & sync as a SyncLinkRow
+// too, with the count of published pages and a "more" menu of Sync now and
+// Stop publishing all (DELETE /api/pages/{id}/publish for each page), never
+// the clone actions.
 import React from "react";
 import { guideEvents } from "../guide/events.js";
-import { API, apiJson, fmtBytes } from "../shared/lib/utils";
-import { Section, SubDialog, Field, DialogButtons, IconChoices, Segmented, Empty, WorkspaceFolder } from "./SettingsKit";
+import { API, apiJson, jsonInit, fmtBytes } from "../shared/lib/utils";
+import { Section, Row, PasswordInput, Segmented, Empty } from "./SettingsKit";
+import { SubDialog, Field, DialogButtons, IconChoices } from "./DialogKit";
+import { PaneHead } from "./SettingsPaneKit";
 import { ActionMenu, MenuSelect } from "../shared/ui/Menus";
 import {
-  AlertCircleIcon, ArrowDownIcon, ArrowUpDownIcon, BookIcon, CheckIcon, CloudDownloadIcon, CloudIcon, CloudOffIcon, DuplicateIcon, HardDriveIcon,
-  KeyIcon, LinkIcon, MoreIcon, PlusIcon, RefreshIcon, SettingsIcon, TrashIcon, UnlinkIcon, UploadIcon,
+  AlertCircleIcon, ArrowDownIcon, ArrowUpDownIcon, BookIcon, CheckIcon, CloudDownloadIcon, CloudIcon, CloudOffIcon, FoldersIcon,
+  HardDriveIcon, HistoryIcon, KeyIcon, LinkIcon, MoreIcon, RefreshIcon, SettingsIcon, TrashIcon, UnlinkIcon, UploadIcon,
 } from "../shared/ui/Icons";
 import { MorphText } from "../shared/ui/MotionWidgets";
-import { clock, hostOf, isPublication, isPullOnly, mirrorState, n, publishedPages, roundSummary, versionGap } from "../collaboration/MirrorPopover";
+import { hostOf, isPublication, isPullOnly, mirrorState, n, publishedPages, roundSummary, versionGap } from "../collaboration/MirrorPopover";
 import { ConflictCard, useConflicts } from "../collaboration/MergeResolver";
 import {
   LINK_ACTIONS, LINK_BASES, followSync, linkCandidates, linkKind, linkPath, pullByKey, reconnectOnly, roundAhead, unsentEdits,
@@ -38,8 +51,11 @@ import {
 } from "../collaboration/syncLinks.js";
 import { createZoteroLink } from "../transfers/zoteroApi";
 import { ZoteroLinkDialog, ZoteroLinkSettingsDialog } from "./ZoteroLinkDialog";
+import { ZoteroAccountRow, useZoteroAccount } from "./SettingsZotero";
 import { useSettingsRead } from "./settingsReads.js";
-import { T, t } from "../shared/i18n/i18n.js";
+import { useSettingsNav } from "./settingsNav.js";
+import { T, fmtMoment, t } from "../shared/i18n/i18n.js";
+import "./syncRow.css";
 
 // A list the pane reads (null while loading; [] when not read, or failed
 // with nothing read yet), and while one of its rounds is asked for or runs
@@ -57,15 +73,6 @@ function useListed({ data, error, reload }, key, running, setRunning) {
 // The account's mirrors (null while loading), the pane's read, kept while
 // the dialog is open (settingsReads.js). Only the panes App.jsx renders
 // for a signed-in account that is no guest call it, so it always reads.
-// The Duplicate… row of a clone's or a Zotero link's More menu (below; any
-// other workspace has it as a row of its Manage page): `duplicate(w)` opens
-// the dialog for the workspace row `w` (SettingsWorkspace.jsx DuplicateDialog).
-export const duplicateItem = (w, duplicate) => ({
-  icon: DuplicateIcon, label: T("Duplicate…"),
-  title: T("A new personal workspace of yours with a copy of every page; this one stays as it is"),
-  onClick: () => duplicate(w),
-});
-
 export function useMirrors() {
   const [running, setRunning] = React.useState(false);
   const read = useSettingsRead(LINK_BASES.mirror, { poll: running ? 2000 : 0 });
@@ -87,7 +94,7 @@ export function mirrorStatusLine(m) {
   const p = s.progress;
   const st = mirrorState(m);
   const zotero = linkKind(m) === "zotero";
-  if (m.detached || m.mode === "off") return t("detached{detached_at} · reattach to merge what both sides did meanwhile", { detached_at: s.detached_at ? ` ${clock(s.detached_at)}` : "" });
+  if (m.detached || m.mode === "off") return t("detached{detached_at} · reattach to merge what both sides did meanwhile", { detached_at: s.detached_at ? ` ${fmtMoment(s.detached_at)}` : "" });
   if (st.tone === "busy") {
     const way = p?.file ? (p.file.dir === "up" ? (zotero ? t("sending") : t("pushing")) : zotero ? t("downloading") : t("pulling")) : "";
     const file = p?.file ? ` · ${way} ${p.file.name} ${fmtBytes(p.file.done)}${p.file.total ? ` / ${fmtBytes(p.file.total)}` : ""}` : "";
@@ -103,15 +110,67 @@ export function mirrorStatusLine(m) {
   if (gap) return gap === "here" ? t("paused · update this Gamma to sync again") : t("paused · sync resumes once the remote is updated");
   if (s.last_error) return t("problem: {error}", { error: s.last_error });
   if (!s.last_sync) return s.interrupted ? t("interrupted · continues at the next round") : zotero ? t("not synced yet") : t("not cloned yet");
-  if (unsentEdits(m)) return zotero ? t("local edits not sent yet · up to date {last_sync}", { last_sync: clock(s.last_sync) })
-    : t("local edits not pushed yet · up to date {last_sync}", { last_sync: clock(s.last_sync) });
+  if (unsentEdits(m)) return t("local edits not sent yet · up to date {last_sync}", { last_sync: fmtMoment(s.last_sync) });
   const changed = roundSummary(s) || t("nothing had changed");
-  if (!zotero) return t("up to date {last_sync} · {changed}", { last_sync: clock(s.last_sync), changed });
+  if (!zotero) return t("up to date {last_sync} · {changed}", { last_sync: fmtMoment(s.last_sync), changed });
   const waiting = zoteroWaitingState(m);
   const queued = zoteroQueued(m) ? t(" · {n} changes queued", { n: Number(s.backlog).toLocaleString() }) : "";
-  const line = queued ? t("last round {last_sync} · {changed}", { last_sync: clock(s.last_sync), changed })
-    : t("up to date {last_sync} · {changed}", { last_sync: clock(s.last_sync), changed });
+  const line = queued ? t("last round {last_sync} · {changed}", { last_sync: fmtMoment(s.last_sync), changed })
+    : t("up to date {last_sync} · {changed}", { last_sync: fmtMoment(s.last_sync), changed });
   return `${waiting ? `${waiting.text} · ` : ""}${line}${queued}`;
+}
+
+// The one word a synced workspace's row says beside its name: what needs
+// you (detached, update needed, reconnect Zotero, a problem) or waits (a
+// Zotero link's PDFs, unsent edits, one word for every kind), else
+// nothing. The status line under it says the rest; open conflicts are
+// counted on their button.
+export function syncTag(m) {
+  const s = m.status || {};
+  if (m.detached || m.mode === "off") return { text: t("detached") };
+  const st = mirrorState(m);
+  if (s.last_error) {
+    return { tone: "warn", title: t(st.title),
+      text: versionGap(m) ? t("update needed") : st.action === "reconnect" ? t("reconnect Zotero") : t("problem") };
+  }
+  if (st.state === "waiting") return { tone: "warn", title: t(st.title), text: t("waiting") };
+  if (unsentEdits(m)) return { tone: "pending", title: t("Local edits the next round sends"), text: t("unsent edits") };
+  return null;
+}
+
+// What the list's search finds a synced workspace by, beside its name.
+export const syncKeywords = (m) => (linkKind(m) === "zotero" ? [t("Zotero"), zoteroLibraryLabel(m)]
+  : [t("clone of"), m.remote_name || "", hostOf(m.remote_url)]);
+
+// One synced workspace (a clone, a Zotero link, a publication) as the
+// kit's Row, the anatomy of every workspace row (SettingsWorkspace.jsx
+// workspaceRow): its state as the glyph (`data-tone` colours it and turns
+// it while a round runs, syncRow.css), the state's words on the row's
+// hover; its name, with `open` while it is the tab's, syncTag's word and
+// what a Zotero link's key may not do; `where` (what it follows) and the
+// status line under it; the row's buttons (`actions`). Named by its data,
+// not a setting: no data-setting, so a jump to a section never lands here.
+export function SyncLinkRow({ m, name, current, where, actions }) {
+  const st = mirrorState(m);
+  const tag = syncTag(m);
+  const zotero = linkKind(m) === "zotero";
+  return (
+    <Row className="wsRow syncRow" data-setting={null} data-tone={st.tone || undefined} title={t(st.title)}
+      data-link={zotero ? "zotero" : undefined} data-publication={isPublication(m) ? m.workspace_id : undefined}
+      icon={st.Icon} label={name}
+      tag={<>
+        {current ? <span className="uiTag">{t("open")}</span> : null}
+        {tag ? <span className={`uiTag ${tag.tone || ""}`.trim()} title={tag.title}>{tag.text}</span> : null}
+        {/* what the link's key may not do: write (receive only), read notes */}
+        {zotero ? zoteroLimits(m).map((l) => <span key={l.tag} className="uiTag" title={l.title}>{l.tag}</span>) : null}
+      </>}
+      hint={<>
+        <span className="syncWhere" title={m.remote_url}>{where}</span>
+        <span className="syncStatus">{mirrorStatusLine(m)}</span>
+      </>}>
+      <span className="setRowControls">{actions}</span>
+    </Row>
+  );
 }
 
 // Busy flag plus "Sync now" for one mirror or link: the round is asked
@@ -171,8 +230,8 @@ export function MirrorDialog({ busy, error, onSubmit, onClose, candidates = [] }
       <Field label={t("Origin server")} hint={t("The other Gamma, e.g. https://nas.local:8000")}>
         <input className="aiKeyInput" value={url} autoFocus placeholder="https://" onChange={(e) => setUrl(e.target.value)} />
       </Field>
-      <Field label={t("Token")} hint={t("Made on that server: Settings → Integrations → Manual setup, with the “Read and write” scope, for the workspace to clone")}>
-        <input className="aiKeyInput" type="password" value={token} placeholder={t("gamma_…")} onChange={(e) => setToken(e.target.value)} />
+      <Field label={t("Token")} hint={t("Made on that server: Settings → Integrations → Connected apps → New token…, with the “Read and write” scope, for the workspace to clone")}>
+        <PasswordInput value={token} placeholder={t("gamma_…")} autoComplete="off" spellCheck={false} onChange={(e) => setToken(e.target.value)} />
       </Field>
       {candidates.length ? (
         <Field label={t("Into")} hint={t("A new workspace, or one of yours that already holds a copy (an imported backup, a clone whose origin was removed)")}>
@@ -234,19 +293,22 @@ function ResolvedConflicts({ wsId, onOpen }) {
 }
 
 // A link's open conflicts, each resolved here or opened on its block; a
-// Zotero link's resolved ones under Resolved.
-export function MirrorConflicts({ mirror, onClose, setStatus, closeSettings }) {
+// Zotero link's resolved ones under Resolved (`start` "resolved" opens
+// there). In a section with Back in its place (Account & sync's
+// publications), or with `page` as a page of Settings → Workspaces under
+// the "Workspaces ›" crumb, as a workspace's Manage page is.
+export function MirrorConflicts({ mirror, onClose, setStatus, closeSettings, page = false, start = "open" }) {
   const onError = React.useCallback((message) => setStatus?.(t("Could not resolve: {message}", { message })), [setStatus]);
   const kind = linkKind(mirror);
   const [items, busy, resolve, keepAll] = useConflicts(mirror.workspace_id, { onError, kind });
-  const [shown, setShown] = React.useState("open"); // open | resolved
+  const [shown, setShown] = React.useState(kind === "zotero" ? start : "open"); // open | resolved
   function open(c) {
     closeSettings?.();
     window.dispatchEvent(new CustomEvent("gamma:jump", { detail: { page: c.page_id, block: c.block_id } }));
   }
-  return (
-    <Section title={t("Conflicts · {name}", { name: mirror.name })} action={(
-      <span className="aiProvActions">
+  const section = (
+    <Section title={page ? t("Conflicts") : t("Conflicts · {name}", { name: mirror.name })} action={(
+      <span className="setHeadAction">
         {kind === "zotero" ? (
           <Segmented value={shown} onChange={setShown}
             options={[["open", t("Open ({n})", { n: items?.length ?? mirror.conflicts_open })], ["resolved", t("Resolved")]]} />
@@ -256,7 +318,7 @@ export function MirrorConflicts({ mirror, onClose, setStatus, closeSettings }) {
             <CheckIcon size={14} /> {t("Keep all")}
           </button>
         ) : null}
-        <button className="uiBtn sm" onClick={onClose}>{t("Back")}</button>
+        {page ? null : <button className="uiBtn sm" onClick={onClose}>{t("Back")}</button>}
       </span>
     )}>
       {shown === "resolved" ? <ResolvedConflicts wsId={mirror.workspace_id} onOpen={open} />
@@ -265,21 +327,40 @@ export function MirrorConflicts({ mirror, onClose, setStatus, closeSettings }) {
         : <Empty icon={CheckIcon}>{t("No conflicts — every change merged cleanly.")}</Empty>}
     </Section>
   );
+  if (!page) return section;
+  return <>
+    <PaneHead icon={FoldersIcon} title={mirror.name}
+      crumbs={[{ label: t("Workspaces"), ariaLabel: t("Back to workspaces"), onClick: onClose }]}>
+      {kind === "zotero" ? t("Changes both sides made: Gamma's was kept; Zotero's waits here for you to take it or keep Gamma's")
+        : t("Blocks both sides changed: the sync merged them or took one side; they wait here for you to resolve")}
+    </PaneHead>
+    {section}
+  </>;
 }
 
-// `links` are the account's Zotero links (useZoteroLinks); `onAccount`
-// opens Account & sync › Zotero, where a key Zotero refuses is replaced.
-// `refreshSession` reads the session's workspace rows again (App's): the
-// open workspace linked, reattached or detached here changes what its
-// pages show (the pill, a PDF card's Download now). `switchWorkspace`
-// moves the tab to another workspace, a navigation whose session read
-// lists a workspace made here.
-export function MirrorsSection({ mirrors, links, refresh, workspaces, currentId, switchWorkspace, closeSettings, confirm, setStatus, onAccount,
-  refreshSession, onDuplicate }) {
+// What the pane's synced rows, the dialogs that make them and their
+// conflicts page share (SettingsWorkspace.jsx WorkspacesSettings renders
+// them): `row(m, items)` is the SyncLinkRow of the clone or link `m`, its
+// "more" menu led by `items` (its workspace's Manage… and Data rows,
+// attached or detached), the sync's own rows under a Sync heading after
+// them; `create("clone" | "zotero")`
+// opens a dialog; `dialogs`, and `conflicts` (the page shown in the list's
+// place, null while none is), are to be rendered; `nameOf(m)` names a link.
+// `links` are the account's Zotero links (useZoteroLinks); a link's
+// Reconnect goes to this pane's Zotero section (useSettingsNav), where a key
+// Zotero refuses is replaced. `refreshSession` reads the session's workspace
+// rows again (App's): the open workspace linked, reattached or detached
+// here changes what its pages show (the pill, a PDF card's Download now).
+// `switchWorkspace` moves the tab to another workspace, a navigation whose
+// session read lists a workspace made here.
+export function useSyncLinks({ mirrors, links, refresh, workspaces, currentId, switchWorkspace, closeSettings, confirm, setStatus,
+  refreshSession }) {
+  const nav = useSettingsNav();
+  const onReconnect = nav ? () => nav.go("workspaces", t("Zotero")) : null;
   const [creating, setCreating] = React.useState(null); // "clone" | "zotero" | null
   const [createError, setCreateError] = React.useState("");
   const [busy, setBusy, syncNow] = useSyncNow(refresh, setStatus);
-  const [conflictsOf, setConflictsOf] = React.useState(null);
+  const [conflictsOf, setConflictsOf] = React.useState(null); // {mirror, start}
   const [settingsOf, setSettingsOf] = React.useState(null);
   const byWs = Object.fromEntries((workspaces || []).map((w) => [w.id, w]));
 
@@ -337,10 +418,9 @@ export function MirrorsSection({ mirrors, links, refresh, workspaces, currentId,
       if (m.workspace_id === currentId && (path === "/relink" || path === "/detach")) refreshSession?.();
     }
   }
-  const json = (body) => ({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   function nameOf(m) {
-    if (linkKind(m) === "zotero") return m.name || byWs[m.workspace_id]?.name || zoteroLibraryLabel(m);
-    return m.name || byWs[m.workspace_id]?.name || t("this clone");
+    if (linkKind(m) === "zotero") return byWs[m.workspace_id]?.name || m.name || zoteroLibraryLabel(m);
+    return byWs[m.workspace_id]?.name || m.name || t("this clone");
   }
   function force(m, direction) {
     const zotero = linkKind(m) === "zotero";
@@ -353,7 +433,7 @@ export function MirrorsSection({ mirrors, links, refresh, workspaces, currentId,
           ? t("Make “{m}” identical to {remote_name} on {remote_url}? Only differing pages are written; your texts it replaces or removes are kept as conflicts.", { m: nameOf(m), remote_name: m.remote_name, remote_url: hostOf(m.remote_url) })
           : t("Make {remote_name} on {remote_url} identical to “{m}”? Only differing pages are written; origin's texts it replaces or removes are kept as conflicts.", { remote_name: m.remote_name, remote_url: hostOf(m.remote_url), m: nameOf(m) }),
       confirmLabel: direction === "pull" ? t("Force pull") : t("Force push"), danger: true,
-      onConfirm: () => call(m, "/force", json({ direction }), t("{action} running in the background.", { action: direction === "pull" ? t("Force pull") : t("Force push") })),
+      onConfirm: () => call(m, "/force", jsonInit("POST", { direction }), t("{action} running in the background.", { action: direction === "pull" ? t("Force pull") : t("Force push") })),
     });
   }
   function forget(m) {
@@ -379,11 +459,7 @@ export function MirrorsSection({ mirrors, links, refresh, workspaces, currentId,
     return next;
   }
 
-  if (conflictsOf) {
-    return <MirrorConflicts mirror={conflictsOf} setStatus={setStatus} closeSettings={closeSettings} onClose={() => { setConflictsOf(null); refresh(); }} />;
-  }
-
-  function row(m) {
+  function row(m, items = []) {
     const zotero = linkKind(m) === "zotero";
     const current = m.workspace_id === currentId;
     const s = m.status || {};
@@ -391,10 +467,10 @@ export function MirrorsSection({ mirrors, links, refresh, workspaces, currentId,
     const pullOnly = isPullOnly(m);
     const st = mirrorState(m);
     const words = LINK_ACTIONS[linkKind(m)];
-    const more = detached ? [
-      { icon: LinkIcon, label: T("Reattach"), title: words.reattach,
-        onClick: () => call(m, "/relink", json({}), t("Reattached — syncing in the background.")) },
-    ] : [
+    const name = nameOf(m);
+    const openConflicts = (start) => setConflictsOf({ mirror: { ...m, name }, start });
+    // (a detached row's Reattach is its button, said once)
+    const sync = detached ? [] : [
       ...(zotero ? [{ icon: SettingsIcon, label: T("Link settings…"), title: T("When Zotero's changes come in, the direction, and what PDFs and tags travel"),
         onClick: () => setSettingsOf(m) }] : []),
       { icon: CloudDownloadIcon, label: T("Force pull"), title: words.forcePull, onClick: () => force(m, "pull") },
@@ -402,82 +478,53 @@ export function MirrorsSection({ mirrors, links, refresh, workspaces, currentId,
       { icon: UnlinkIcon, label: T("Detach"), title: words.detach,
         onClick: () => call(m, "/detach", { method: "POST" }, t("Detached — reattach whenever you like.")) },
     ];
-    // a copy of its pages that is neither linked nor a clone (DuplicateDialog says so)
-    if (onDuplicate) more.push(duplicateItem(byWs[m.workspace_id] || { id: m.workspace_id, name: nameOf(m) }, onDuplicate));
-    more.push({ icon: TrashIcon, label: words.remove, danger: true, title: words.removeTitle, onClick: () => forget(m) });
+    // a Zotero link keeps a record of what was resolved: in the Conflicts
+    // button's place while none is open
+    if (zotero && !m.conflicts_open) {
+      sync.push({ icon: HistoryIcon, label: T("Resolved conflicts…"), title: T("What was resolved here, or decided by the first link or a force, for reading"),
+        onClick: () => openConflicts("resolved") });
+    }
+    sync.push({ icon: TrashIcon, label: words.remove, danger: true, title: words.removeTitle, onClick: () => forget(m) });
+    // the workspace's own rows first (Duplicate… is on its Manage page)
+    const more = items.length ? [...items, { heading: T("Sync") }, ...sync] : sync;
     // a key only a new connection mends: Reconnect in Sync's place (PDFs waiting for file access: beside it)
-    const reconnect = st.action === "reconnect" && onAccount;
+    const reconnect = st.action === "reconnect" && onReconnect;
     const onlyReconnect = reconnect && reconnectOnly(st);
-    const keyPull = zotero && pullByKey(m);
-    const limits = zotero ? zoteroLimits(m) : [];
+    const receive = pullOnly && !(zotero && pullByKey(m)) ? (
+      <span title={zotero ? t("Zotero's changes arrive here; yours stay here until you switch to two-way")
+        : t("The remote's changes arrive here; yours stay here until you switch to two-way")}>{` · ${t("receive only")}`}</span>
+    ) : null;
+    const where = zotero
+      ? <><BookIcon size={14} /> {t("Zotero")} · {zoteroLibraryLabel(m)}{s.username ? ` · ${s.username}` : ""}{receive}</>
+      : <>{t("clone of")} {m.remote_name} {t("· origin")} {hostOf(m.remote_url)}{receive}</>;
     return (
-      <div key={`${zotero ? "zotero" : "clone"}:${m.workspace_id}`} className="aiProvRow" data-link={zotero ? "zotero" : undefined}>
-        <span className={`aiProvAvatar mirrorAvatar ${st.tone} ${current ? "active" : ""}`} title={t(st.title)}>
-          <st.Icon size={16} />
-        </span>
-        <span className="aiProvMeta">
-          <span className="aiProvName">
-            {nameOf(m)}
-            {current ? <span className="uiTag">{t("open")}</span> : null}
-            {pullOnly && !keyPull ? (
-              <span className="uiTag" title={zotero ? t("Zotero's changes arrive here; yours stay here until you switch to two-way")
-                : t("The remote's changes arrive here; yours stay here until you switch to two-way")}>
-                {t("receive only")}
-              </span>
-            ) : null}
-            {/* what the link's key may not do: write (receive only), read notes */}
-            {limits.map((l) => <span key={l.tag} className="uiTag" title={l.title}>{l.tag}</span>)}
-            {detached ? <span className="uiTag">{t("detached")}</span> : null}
-            {!detached && s.last_error ? (
-              <span className="uiTag warn" title={zotero ? t(st.title) : undefined}>
-                {versionGap(m) ? t("update needed") : st.action === "reconnect" ? t("reconnect Zotero") : t("problem")}
-              </span>
-            ) : null}
-            {!detached && !s.last_error && st.state === "waiting" ? <span className="uiTag warn" title={t(st.title)}>{t("waiting")}</span> : null}
-            {!detached && !s.last_error && unsentEdits(m) ? (zotero
-              ? <span className="uiTag pending" title={t("Local edits the next round sends")}>{t("unsent edits")}</span>
-              : <span className="uiTag pending" title={t("Local edits the next round pushes")}>{t("unpushed edits")}</span>) : null}
-            {m.conflicts_open ? <span className="uiTag warn">{n(m.conflicts_open, "conflict")}</span> : null}
-          </span>
-          {zotero ? (
-            <span className="aiProvDesc" title={m.remote_url}>
-              <BookIcon size={14} /> {t("Zotero")} · {zoteroLibraryLabel(m)}{s.username ? ` · ${s.username}` : ""}{" · "}
-              <WorkspaceFolder id={m.workspace_id} />
-            </span>
-          ) : (
-            <span className="aiProvDesc" title={m.remote_url}>
-              {t("clone of")} {m.remote_name} {t("· origin")} {hostOf(m.remote_url)}{" · "}
-              <WorkspaceFolder id={m.workspace_id} />
-            </span>
-          )}
-          <span className="aiProvDesc">{mirrorStatusLine(m)}</span>
-        </span>
-        <span className="aiProvActions">
-          {!current ? <button className="uiBtn sm" onClick={() => { closeSettings?.(); switchWorkspace(m.workspace_id); }}>{t("Open")}</button> : null}
-          {reconnect ? (
-            <button className="uiBtn sm primary" onClick={onAccount} title={t("Settings › Account & sync › Zotero")}>
-              <KeyIcon size={14} /> {t("Reconnect")}
-            </button>
-          ) : null}
-          {onlyReconnect ? null : detached ? (
-            <button className="uiBtn sm primary" disabled={busy} title={t(words.reattach)}
-              onClick={() => call(m, "/relink", json({}), t("Reattached — syncing in the background."))}>
-              <LinkIcon size={14} /> {t("Reattach")}
-            </button>
-          ) : (
-            <button className="uiBtn sm" disabled={busy || s.running} onClick={() => syncNow(m)}
-              title={pullOnly ? t(words.receiveNow) : t("Sync now")}>
-              <RefreshIcon size={14} /> {t("Sync")}
-            </button>
-          )}
-          <button className={`uiBtn sm ${m.conflicts_open ? "primary" : ""}`} disabled={busy} onClick={() => setConflictsOf({ ...m, name: nameOf(m) })}
+      <SyncLinkRow key={`${zotero ? "zotero" : "clone"}:${m.workspace_id}`} m={m} name={name} current={current} where={where} actions={<>
+        {!current ? <button className="uiBtn sm" onClick={() => { closeSettings?.(); switchWorkspace(m.workspace_id); }}>{t("Open")}</button> : null}
+        {reconnect ? (
+          <button className="uiBtn sm primary" onClick={onReconnect} title={t("Settings › Workspaces › Zotero")}>
+            <KeyIcon size={14} /> {t("Reconnect")}
+          </button>
+        ) : null}
+        {onlyReconnect ? null : detached ? (
+          <button className="uiBtn sm primary" disabled={busy} title={t(words.reattach)}
+            onClick={() => call(m, "/relink", jsonInit("POST", {}), t("Reattached — syncing in the background."))}>
+            <LinkIcon size={14} /> {t("Reattach")}
+          </button>
+        ) : (
+          <button className="uiBtn sm" disabled={busy || s.running} onClick={() => syncNow(m)}
+            title={pullOnly ? t(words.receiveNow) : t("Sync now")}>
+            <RefreshIcon size={14} /> {t("Sync")}
+          </button>
+        )}
+        {m.conflicts_open ? (
+          <button className="uiBtn sm primary" disabled={busy} onClick={() => openConflicts("open")}
             title={zotero ? t("Changes both sides made: Gamma's was kept; Zotero's waits here for you to take it or keep Gamma's")
               : t("Blocks both sides changed: the sync merged them or took one side; they wait here for you to resolve")}>
-            <AlertCircleIcon size={14} /> {t("Conflicts")}{m.conflicts_open ? ` (${m.conflicts_open})` : ""}
+            <AlertCircleIcon size={14} /> {t("Conflicts ({n})", { n: m.conflicts_open })}
           </button>
-          <ActionMenu label={t("More")} icon={MoreIcon} iconOnly disabled={busy} items={more} />
-        </span>
-      </div>
+        ) : null}
+        <ActionMenu label={T("More")} icon={MoreIcon} iconOnly disabled={busy} items={more} />
+      </>} />
     );
   }
 
@@ -487,44 +534,60 @@ export function MirrorsSection({ mirrors, links, refresh, workspaces, currentId,
   // once the account's clones and links are: until then the dialogs do not open
   const loading = mirrors === null || links === null;
   const candidates = (kind) => linkCandidates(workspaces, { kind, mirrors, links: zoteroLinks });
+  const dialogs = <>
+    {creating === "clone" ? (
+      <MirrorDialog busy={busy} error={createError} onSubmit={submit} onClose={() => setCreating(null)}
+        candidates={candidates("mirror")} />
+    ) : null}
+    {creating === "zotero" ? (
+      <ZoteroLinkDialog busy={busy} error={createError} onSubmit={submitLink} onClose={() => setCreating(null)}
+        linked={zoteroLinks.map((l) => l.library)}
+        candidates={candidates("zotero")} />
+    ) : null}
+    {settingsOf ? (
+      <ZoteroLinkSettingsDialog link={{ ...settingsOf, name: nameOf(settingsOf) }} patch={(body) => patchLink(settingsOf, body)}
+        onClose={() => setSettingsOf(null)} />
+    ) : null}
+  </>;
+  const conflicts = conflictsOf ? (
+    <MirrorConflicts page mirror={conflictsOf.mirror} start={conflictsOf.start} setStatus={setStatus} closeSettings={closeSettings}
+      onClose={() => { setConflictsOf(null); refresh(); }} />
+  ) : null;
+  return {
+    clones, zoteroLinks, loading, busy, row, nameOf, dialogs, conflicts,
+    create: (kind) => { setCreateError(""); setCreating(kind); },
+  };
+}
 
+// Settings → Workspaces → Zotero: the account's connection to zotero.org,
+// which every link syncs with (SettingsZotero.jsx ZoteroAccountRow), then
+// the libraries linked, which "Show in the list" shows as the list's
+// Synced rows (a jump to `listLabel` with that kind), and "Link a Zotero
+// library…" on the rule, the setup guide's first anchor, which waits until
+// the clones and links are read. Before the account is connected it reads
+// "Connect and link…": its dialog connects first, in place, then links,
+// where the account row's Connect only connects. `sync` is useSyncLinks'.
+export function ZoteroSection({ sync, listLabel, setStatus, confirm }) {
+  const nav = useSettingsNav();
+  const { account } = useZoteroAccount();
+  const unconnected = !!account && !account.connected;
+  const linked = sync.zoteroLinks.map((l) => `${zoteroLibraryLabel(l)} → ${sync.nameOf(l)}`).join(" · ");
   return (
-    <>
-      <Section
-        title={t("Clones and Zotero links")}
-        action={(
-          <span className="aiProvActions">
-            <button className="uiBtn sm" disabled={busy || loading} onClick={() => { setCreateError(""); setCreating("clone"); }}>
-              <PlusIcon size={14} /> {t("Clone a remote workspace")}
-            </button>
-            <button className="uiBtn sm" disabled={busy || loading} data-guide="settings.zoteroLink" onClick={() => { setCreateError(""); setCreating("zotero"); }}>
-              <BookIcon size={14} /> {t("Link a Zotero library…")}
-            </button>
-          </span>
-        )}
-      >
-        {loading ? <Empty icon={CloudDownloadIcon} loading>{t("Loading…")}</Empty>
-          : clones.length || zoteroLinks.length ? [...clones.map(row), ...zoteroLinks.map(row)]
-          : <Empty icon={CloudDownloadIcon}>
-              <span>{t("No clones or Zotero links yet.")}</span>
-              <span className="settingDesc">{t("A clone follows a workspace on another Gamma server, pulling and pushing changes, and opens without a connection.")}</span>
-              <span className="settingDesc">{t("A Zotero link keeps a workspace in step with a Zotero library, both ways.")}</span>
-            </Empty>}
-      </Section>
-      {creating === "clone" ? (
-        <MirrorDialog busy={busy} error={createError} onSubmit={submit} onClose={() => setCreating(null)}
-          candidates={candidates("mirror")} />
+    <Section title={t("Zotero")} help="zotero" action={(
+      <button className="uiBtn sm" disabled={sync.busy || sync.loading} data-guide="settings.zoteroLink" onClick={() => sync.create("zotero")}
+        title={unconnected ? t("Connects your Zotero account first, then links one of its libraries") : t("Keep a workspace in step with a Zotero library, both ways")}>
+        <BookIcon size={14} /> {unconnected ? t("Connect and link…") : t("Link a Zotero library…")}
+      </button>
+    )}>
+      <ZoteroAccountRow setStatus={setStatus} confirm={confirm} />
+      {linked ? (
+        <Row icon={LinkIcon} label={t("Linked libraries")} hint={linked} title={linked}>
+          {nav ? (
+            <button className="uiBtn sm" onClick={() => nav.go("workspaces", listLabel, { kind: "synced" })}>{t("Show in the list")}</button>
+          ) : null}
+        </Row>
       ) : null}
-      {creating === "zotero" ? (
-        <ZoteroLinkDialog busy={busy} error={createError} onSubmit={submitLink} onClose={() => setCreating(null)}
-          linked={zoteroLinks.map((l) => l.library)}
-          candidates={candidates("zotero")} />
-      ) : null}
-      {settingsOf ? (
-        <ZoteroLinkSettingsDialog link={{ ...settingsOf, name: nameOf(settingsOf) }} patch={(body) => patchLink(settingsOf, body)}
-          onClose={() => setSettingsOf(null)} />
-      ) : null}
-    </>
+    </Section>
   );
 }
 
@@ -566,12 +629,10 @@ export function PublishingSection({ mirrors, refresh, currentId, closeSettings, 
     return <MirrorConflicts mirror={conflictsOf} setStatus={setStatus} closeSettings={closeSettings} onClose={() => { setConflictsOf(null); refresh(); }} />;
   }
 
-  // A publication's row: its state, the pages it publishes, Sync now and
-  // Stop publishing all.
+  // A publication's row: its state, the pages it publishes, Conflicts
+  // while any wait, Sync now and Stop publishing all.
   function publicationRow(m) {
-    const current = m.workspace_id === currentId;
     const s = m.status || {};
-    const st = mirrorState(m);
     const pages = m.page_filter || [];
     // every page there counts, the pages inside the published ones too, as the plan counts them
     const count = publishedPages(m).length;
@@ -582,33 +643,16 @@ export function PublishingSection({ mirrors, refresh, currentId, closeSettings, 
         title: T("Every page leaves Gamma Cloud; the pages here stay"), onClick: () => stopPublishing(m) },
     ];
     return (
-      <div key={m.workspace_id} className="aiProvRow" data-publication={m.workspace_id}>
-        <span className={`aiProvAvatar mirrorAvatar ${st.tone} ${current ? "active" : ""}`} title={t(st.title)}>
-          <st.Icon size={16} />
-        </span>
-        <span className="aiProvMeta">
-          <span className="aiProvName">
-            {nameOf(m)}
-            {current ? <span className="uiTag">{t("open")}</span> : null}
-            {s.last_error ? <span className="uiTag warn">{versionGap(m) ? t("update needed") : t("problem")}</span> : null}
-            {!s.last_error && m.pending_local ? <span className="uiTag pending" title={t("Local edits the next round sends")}>{t("unsynced edits")}</span> : null}
-            {m.conflicts_open ? <span className="uiTag warn">{n(m.conflicts_open, "conflict")}</span> : null}
-          </span>
-          <span className="aiProvDesc" title={m.remote_url}>
-            {n(count, "published page")} · {hostOf(m.remote_url)}
-          </span>
-          <span className="aiProvDesc">{mirrorStatusLine(m)}</span>
-        </span>
-        <span className="aiProvActions">
+      <SyncLinkRow key={m.workspace_id} m={m} name={nameOf(m)} current={m.workspace_id === currentId}
+        where={`${n(count, "published page")} · ${hostOf(m.remote_url)}`} actions={<>
           {m.conflicts_open ? (
             <button className="uiBtn sm primary" disabled={busy} onClick={() => setConflictsOf({ ...m, name: nameOf(m) })}
               title={t("Blocks edited both here and through a cloud link wait for you to resolve")}>
               <AlertCircleIcon size={14} /> {t("Conflicts ({n})", { n: m.conflicts_open })}
             </button>
           ) : null}
-          <ActionMenu label={t("More")} icon={MoreIcon} iconOnly disabled={busy} items={more} />
-        </span>
-      </div>
+          <ActionMenu label={T("More")} icon={MoreIcon} iconOnly disabled={busy} items={more} />
+        </>} />
     );
   }
 

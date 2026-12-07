@@ -153,7 +153,9 @@ changes hands later relabels nothing; the avatar's title names it:
 names the agent by its id, name, computer and owner, worded in the
 reader's language (`chat/agents.js` `madeBy`): a comment, a block's stamp,
 a thread's `resolved_agent` and an Inbox item's `agent` (`Agent.shown`,
-`agentWords`). A server's own words name an agent by its English label,
+`agentWords`). It names the person the agent acted for only when that is
+not the signed-in viewer (`setViewer`, which App calls as the session
+resolves, and `isViewer`). A server's own words name an agent by its English label,
 "Codex on TIM-PC" (`Agent.label`): the annotations' Markdown ("**Codex on
 TIM-PC**, for tim"), a prompt. Comments of a
 computer's agent from before step 60 were signed `local:<name>`; the step
@@ -207,6 +209,13 @@ and `share_scope`, as for the page itself.
 
 A share visitor sees the usernames of the people who wrote or resolved a
 comment on the shared page, as presence already shows them.
+
+A page the account set to Reading ([ai.md](ai.md#reading-a-page)) still
+takes its comments, replies and resolves, its agents' included. A comment
+on a new passage makes a highlight, which is a change of the page: the
+account's agents are refused it there, as a viewer's are
+(`annotations.hand.may_mark`), and the PDF's selection popup on a
+read-only page offers no Comment on a new passage.
 
 On a hosted server in read-only mode, comment writes are refused like any
 other content write ([hosted.md](hosted.md)).
@@ -486,7 +495,8 @@ write made the item, `{id, kind, name, on?, owner?}`, named as a comment's
 agent is (`agents.read_all` in the item's workspace: a computer as it is
 called now), null for a person's; the client words it in the reader's
 language (`chat/agents.js` `agentWords`), "Codex on TIM-PC" in the sentence
-and "Codex on TIM-PC, for tim" as the row's avatar title (`inboxText.js`).
+and "Codex on TIM-PC, for bob" as the row's avatar title (`inboxText.js`),
+the person left out when it is the viewer.
 An item of before step 66 names its agent by its id where users.db knew
 the label's agent (`migrations._v66_label_agent`: Gamma AI, a connection of
 the actor's by its display name, a computer the actor's channel announced
@@ -656,7 +666,7 @@ whose comments answer 404 or 403 has none, and `readable` turns false. The
 threads fold into
 `threadsByBlock` and `countByBlock` (open threads per block). Both Maps
 keep their identity while they read the same (`keepIfSame`), and a refetch
-that changed nothing keeps every thread object (`keepThreads`), so it
+that changed nothing keeps every thread object (`keepEach`), so it
 re-renders no row. The reader's own writes show at once. A new comment gets
 its id here (`makeId`, a block id's shape), so a retried request is
 answered as stored; `add` resolves that id once stored (false when
@@ -727,9 +737,10 @@ reply field keeps the thread's full width. A comment shows its author's avatar (
 a person's initial, an agent's `AgentAvatar`, its kind's icon on a neutral
 disc: Gamma AI's sparkles, a computer agent's bot, a connection's link),
 name (an agent's followed by "on TIM-PC, for
-tim", `agentFor`, and the whole of it in the title, `authorTitle`: "Written
-by Codex on TIM-PC, for tim", a connection's "Written by Claude Code with
-tim's connection"), time and text rendered as a note is (`BlockMarkdown`
+bob", `agentFor`, the person only when it is not the viewer, and the whole
+of it in the title, `authorTitle`: "Written by Codex on TIM-PC, for bob", a
+connection's "Written by Claude Code with tim's connection", whoever
+reads it), time and text rendered as a note is (`BlockMarkdown`
 with `blockId="comment:<id>"`, so math, @people chips and `[[links]]` work,
 a link to a block outside the page getting its label from App's reference
 cache, which `onFetchRefs` fills when the threads arrive; the
@@ -760,7 +771,8 @@ in to comment" (the share's sign-in gate) in place of the fields.
 send button. It has a note's typing aids, from the modules a note row
 uses: `[[links]]`, @people and date chips, inline marks and math drawn in
 place (App's MentionContext as `mentions`, `labelsFor(text)` as
-`refLabels`). The pickers read App's `links` (`pages`, the open page as
+`refLabels`), and a note's formatting, the selection toolbar and Ctrl+B,
+I, K and the rest (`formatting`, [ui-design.md](ui-design.md#the-selection-toolbar)). The pickers read App's `links` (`pages`, the open page as
 `rootId`, `lookupBlock`, `refCache`, `onCacheRef`), handed through the
 popover.
 
@@ -797,8 +809,9 @@ sends, as in the chat. Shift+Enter breaks the line as in a note,
 continuing a list or a quote (`mdLines.enterPlan`) outside a code fence or
 `$$…$$`. On an on-screen keyboard Return breaks the line and the button
 sends; Ctrl/⌘+Enter sends on either, for a tablet's keyboard. An edit's
-Save follows the same rule. While a picker, the "/" menu or the completion is open, it takes
-↑ ↓ Enter Tab and Escape first. The field keeps its own undo history
+Save follows the same rule. Escape puts a shown selection toolbar away
+first. While a picker, the "/" menu or the completion is open, it takes
+↑ ↓ Enter Tab and Escape next. The field keeps its own undo history
 (`ownHistory`), so Ctrl/⌘+Z stays out of the page's block history, and F2
 stays with it too. The history starts afresh when the field's text is set
 from outside (emptied on sending, put back when a send fails), so an undo

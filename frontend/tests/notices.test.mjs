@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { summarizeNotices, dotTone, noticeText, noticeAction, NOTICE_MESSAGES } from "../src/app/notices.js";
+import { summarizeNotices, dotTone, noticeText, noticeAction, noticeTarget, NOTICE_MESSAGES } from "../src/app/notices.js";
+import { resolveSettingsPane, settingsIntent, settingsSection } from "../src/settings/settingsNavigation.js";
 
 test("nothing to see: no tone, no panes, nowhere to jump", () => {
   assert.deepEqual(summarizeNotices([]), { tone: "", panes: {}, firstPane: null });
@@ -49,6 +50,29 @@ test("each notice's action names what its pane does, with a plain fallback", () 
   assert.equal(noticeAction({ id: "backup-failed" }), "Review backups");
   assert.equal(noticeAction({ id: "zotero-conflicts" }), "Resolve the conflicts");
   assert.equal(noticeAction({ id: "something-else" }), "Open settings");
+});
+
+test("a notice about one section lands on it, in the pane its dot is on; the others open their pane", () => {
+  for (const [id, entry, label] of [["log-errors", "server-log", "Log"], ["db-damage", "databases", "Check databases"], ["update", "updates", "Latest version"]]) {
+    const target = noticeTarget({ id, pane: "server" });
+    assert.equal(target, entry, id);
+    assert.equal(resolveSettingsPane(target), "server", `${id} opens the pane its dot is on`);
+    assert.equal(settingsSection(target), label, `${id} lands on ${label}`);
+  }
+  for (const [id, pane, entry, label] of [["storage", "account", "storage", "Storage"], ["cloud-link", "account", "cloud", "Gamma Cloud"],
+    ["cloud-sync-choice", "account", "cloud", "Gamma Cloud"], ["publish-conflicts", "account", "publishing", "Publishing"],
+    ["cloud-setup", "users", "cloud-setup", "Sign in with Gamma Cloud"], ["join-requests", "users", "join-requests", "Waiting to join"],
+    ["reports", "users", "reports", "Reports"], ["backup-failed", "backups", "backup-tasks", "Automatic backups"],
+    ["mirror-conflicts", "workspaces", "synced-workspaces", "Your workspaces"], ["zotero-conflicts", "workspaces", "synced-workspaces", "Your workspaces"]]) {
+    const target = noticeTarget({ id, pane });
+    assert.equal(target, entry, id);
+    assert.equal(resolveSettingsPane(target), pane, `${id} opens the pane its dot is on`);
+    assert.equal(settingsSection(target), label, `${id} lands on ${label}`);
+  }
+  assert.deepEqual(settingsIntent("reports"), { shown: "open" }, "the reports open on the open ones");
+  assert.deepEqual(settingsIntent("server-log"), { level: "error" }, "the log opens at its errors");
+  assert.equal(settingsIntent("databases"), undefined);
+  assert.deepEqual(settingsIntent("synced-workspaces"), { kind: "synced" }, "a clone's or a link's conflicts open the list at its synced rows");
 });
 
 // Every string literal among the arguments of the server's notice(...) calls

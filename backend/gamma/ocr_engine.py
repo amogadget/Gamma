@@ -1,7 +1,7 @@
-"""The text recognition engine: Tesseract 5.5 through tesserocr, whose wheels
+"""The OCR engine: Tesseract 5.5 through tesserocr, whose wheels
 carry libtesseract and Leptonica, with the fast models for English, French
 and German (``LANGS``) in backend/tessdata (``config.tessdata_dir``; the
-folder's README names their source and hashes). gamma/pdf_ocr.py runs it on
+folder's README names their source and hashes). gamma/ocr_run.py runs it on
 the pictures of a stored PDF's scanned pages; docs/research/ocr.md, "Stage
 2", measured it against the other engines.
 
@@ -68,11 +68,11 @@ _tag: tuple = ((), "")       # (the models' path, sizes and times; their tag): m
 # Why this server reads no text itself, the cheap checks' findings: plain
 # sentences without paths. Each but the missing models leaves the reading to
 # the window that asks (``capability``).
-IN_WINDOW = "This server does not read text itself: the pages are read in the window that asks."
-OLD_MACOS = "Text recognition needs macOS 15 or later."
-NO_MODULE = "The text recognition engine is not installed on this server."
-NO_MODELS = "The text recognition models are missing on this server."
-TURNED_OFF = "Text recognition is turned off on this server."
+IN_WINDOW = "This server does not run OCR itself: the pages are read in the window that asks."
+OLD_MACOS = "OCR needs macOS 15 or later."
+NO_MODULE = "The OCR engine is not installed on this server."
+NO_MODELS = "The OCR models are missing on this server."
+TURNED_OFF = "OCR is turned off on this server."
 
 
 def _tesserocr():
@@ -277,10 +277,10 @@ def _try_engine(path) -> str:
         return ""
     except ImportError as e:
         log.warning(f"[ocr] the engine does not load: {e}")
-        return "The text recognition engine does not load on this server."
+        return "The OCR engine does not load on this server."
     except (OSError, RuntimeError) as e:
         log.warning(f"[ocr] the engine does not start: {e}")
-        return "The text recognition engine does not start on this server."
+        return "The OCR engine does not start on this server."
 
 
 def engine() -> str:

@@ -177,7 +177,7 @@ export async function textBoxScenarios({ server, browser, alice, bob, makePdf, s
   };
   const hand = (scope = ".pdfInkBar") => page.click(`${scope} button[aria-label='Hand']`);
 
-  await step("text box: on a PDF page the Text tool makes a box; its bold, two-line text is the block's content", async () => {
+  await step("text box: on a PDF page the Text tool makes a box; its bold, two-line text is the block's content; selected text has the note's toolbar", async () => {
     const pdf = makePdf([["A page to type on", "with some text"]]);
     const up = await account.upload("/api/uploads", pdf, "boxes.pdf", "application/pdf");
     const created = await account.api(`/api/blocks/by-doc/${up.doc_id}`, { method: "POST", body: { default_title: "Box paper", source_url: up.source_url } });
@@ -194,6 +194,14 @@ export async function textBoxScenarios({ server, browser, alice, bob, makePdf, s
     await typeInBox(page);
     assertEq((await page.$$(".blockEditorCm")).length, 1, "one editor open: the box's");
     assert(await page.$('[data-page="1"] .textBox.editing .cmStrong'), "the bold word is bold while typing");
+    // The note's selection toolbar over selected text: a press on it is no
+    // press away from the box, and Ctrl+B takes its Bold off again.
+    const typed = () => page.locator(".textBox.editing .cm-content").evaluate((el) => el.cmTile.root.view.state.doc.toString());
+    for (let i = 0; i < 4; i++) await page.keyboard.press("Shift+ArrowLeft");
+    await page.locator('.selTools [data-command="block.bold"]').click();
+    await until(async () => (await typed()) === "Hello **bold**\nsecond **line**", { what: "the toolbar's Bold" });
+    await page.keyboard.press("ControlOrMeta+b");
+    await until(async () => (await typed()) === TEXT, { what: "Ctrl+B takes it off" });
     await shot("textbox-editing");
     await hand(); // a click outside the box commits it
     await page.waitForSelector('[data-page="1"] .textBox:not(.editing) strong', { timeout: 5000 });

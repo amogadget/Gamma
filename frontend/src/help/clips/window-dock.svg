@@ -1,0 +1,129 @@
+<svg viewBox="0 0 320 200" xmlns="http://www.w3.org/2000/svg" focusable="false" data-len="7" data-beats="1.25 2.55 4.2" aria-label="Chat dragged by its title to dock under Notes, then folded to a bar by a double-click">
+  <!-- Arrange the windows by their titles (App.jsx startWindowDock,
+       dockPreviewRect, renderSlotGroup; shared/ui/Widgets.jsx DockWindow,
+       DockBar; docs/dev/ui-design.md "Drag" and "Fold"). Chat is docked on
+       the left, the paper in the middle, Notes alone on the right. The
+       pointer presses Chat's title and drags: the window itself stays put
+       while the dock's drop preview (.dockPreview) shows where it would
+       land, first Chat's own place, then, once the pointer is in the right
+       half between a third and two thirds of the height, the lower half of
+       the right column (the slot halved for a window after Notes). On the
+       drop the layout reflows: Chat leaves the left, Notes' foot rises to
+       half the column, the paper glides left into the room, and Chat opens
+       from the seam under Notes. Then a double-click on Chat's title folds
+       it to its bar: a folded window after the open one keeps its side, so
+       the bar settles at the column's foot and Notes takes the room. The
+       pointer comes to rest in the paper's free margin. Beats: 1.25 the
+       press on the title, 2.55 the drop, 4.2 the double-click. The accent
+       is the drop preview. -->
+
+  <!-- the paper's place: the part beside Chat, the part Chat leaves -->
+  <path class="m-well" d="M100 12H210a6 6 0 0 1 6 6V182a6 6 0 0 1-6 6H100" />
+  <path class="m-well m-light" style="--m-at: 2.6" d="M102 188H18a6 6 0 0 1-6-6V18a6 6 0 0 1 6-6H102" />
+
+  <!-- Chat on the left, until the drop -->
+  <g class="m-leave" style="--m-at: 2.6">
+    <rect class="m-card" x="12" y="12" width="84" height="176" rx="6" />
+    <path class="m-glyph" d="M19 19h.01M22 19h.01M19 22h.01M22 22h.01M19 25h.01M22 25h.01" />
+    <text class="m-label" x="28" y="26">Chat</text>
+    <path class="m-glyph" d="M82 19l5 5M87 19l-5 5" />
+    <path class="m-rule" d="M12 32H96" />
+    <rect class="m-chip" x="50" y="40" width="40" height="14" rx="6" />
+    <rect class="m-line" x="56" y="45" width="26" height="4" rx="2" />
+    <rect class="m-line-dim" x="20" y="64" width="64" height="4" rx="2" />
+    <rect class="m-line-dim" x="20" y="72" width="56" height="4" rx="2" />
+    <rect class="m-line-dim" x="20" y="80" width="60" height="4" rx="2" />
+    <rect class="m-line-dim" x="20" y="88" width="36" height="4" rx="2" />
+    <path class="m-rule" d="M12 160H96" />
+    <rect class="m-well" x="18" y="168" width="72" height="14" rx="6" />
+    <rect class="m-line-dim" x="24" y="173" width="24" height="4" rx="2" />
+  </g>
+
+  <!-- the paper: narrow beside Chat, then in the middle of the wider room -->
+  <g class="m-move" style="--m-at: 2.8; --m-dx: 44; --m-dy: 0">
+    <g transform="translate(66 36)">
+      <rect class="m-card" x="0" y="0" width="96" height="128" rx="2" />
+      <rect class="m-line" x="10" y="12" width="52" height="6" rx="3" />
+      <rect class="m-line-dim" x="10" y="22" width="36" height="4" rx="2" />
+      <rect class="m-line-dim" x="10" y="34" width="76" height="4" rx="2" />
+      <rect class="m-line-dim" x="10" y="42" width="72" height="4" rx="2" />
+      <rect class="m-line-dim" x="10" y="50" width="76" height="4" rx="2" />
+      <rect class="m-line-dim" x="10" y="58" width="48" height="4" rx="2" />
+      <rect class="m-well" x="10" y="68" width="40" height="28" rx="2" />
+      <path class="m-glyph" d="M14 90L22 82L29 85L37 75L46 79" />
+      <rect class="m-line-dim" x="56" y="70" width="30" height="4" rx="2" />
+      <rect class="m-line-dim" x="56" y="78" width="26" height="4" rx="2" />
+      <rect class="m-line-dim" x="56" y="86" width="30" height="4" rx="2" />
+      <rect class="m-line-dim" x="10" y="104" width="76" height="4" rx="2" />
+      <rect class="m-line-dim" x="10" y="112" width="60" height="4" rx="2" />
+    </g>
+  </g>
+
+  <!-- Notes: its top half stays; its foot is the whole column at first,
+       rises to half on the drop, and comes down again as Chat folds -->
+  <rect class="m-card" x="220" y="12" width="88" height="86" rx="6" />
+  <g class="m-fold" style="--m-at: 2.6">
+    <path class="m-card" d="M220 90V182a6 6 0 0 0 6 6H302a6 6 0 0 0 6-6V90" />
+  </g>
+  <path class="m-card m-grow-y" style="--m-at: 4.5" d="M220 90V158a6 6 0 0 0 6 6H302a6 6 0 0 0 6-6V90" />
+  <path class="m-glyph" d="M227 19h.01M230 19h.01M227 22h.01M230 22h.01M227 25h.01M230 25h.01" />
+  <text class="m-label" x="236" y="26">Notes</text>
+  <path class="m-glyph" d="M294 19l5 5M299 19l-5 5" />
+  <path class="m-rule" d="M220 32H308" />
+  <rect class="m-line-dim" x="232" y="42" width="64" height="4" rx="2" />
+  <rect class="m-line-dim" x="232" y="50" width="48" height="4" rx="2" />
+  <rect class="m-line-dim" x="240" y="62" width="52" height="4" rx="2" />
+  <rect class="m-line-dim" x="240" y="70" width="36" height="4" rx="2" />
+  <rect class="m-line-dim" x="232" y="82" width="56" height="4" rx="2" />
+
+  <!-- Chat under Notes, drawn where its bar ends up at the foot and
+       carried there from its open place, 66 up: it opens from the seam on
+       the drop, then on the fold its body folds into the title strip as the
+       strip comes down, and the bar swells once it has landed -->
+  <g class="m-move" style="--m-at: 4.5; --m-dx: 0; --m-dy: -66">
+    <g class="m-pulse" style="--m-at: 5.1">
+      <g class="m-grow-y" style="--m-at: 2.95">
+        <rect class="m-card" x="220" y="168" width="88" height="20" rx="6" />
+        <g class="m-fold" style="--m-at: 4.52">
+          <path class="m-card" d="M220 182V248a6 6 0 0 0 6 6H302a6 6 0 0 0 6-6V182" />
+          <path class="m-rule" d="M220 188H308" />
+          <g class="m-appear" style="--m-at: 3.45">
+            <rect class="m-chip" x="260" y="194" width="40" height="14" rx="6" />
+            <rect class="m-line" x="266" y="199" width="26" height="4" rx="2" />
+            <rect class="m-line-dim" x="228" y="214" width="64" height="4" rx="2" />
+            <rect class="m-line-dim" x="228" y="222" width="48" height="4" rx="2" />
+            <rect class="m-well" x="228" y="234" width="72" height="14" rx="6" />
+            <rect class="m-line-dim" x="234" y="239" width="24" height="4" rx="2" />
+          </g>
+        </g>
+        <path class="m-glyph" d="M227 175h.01M230 175h.01M227 178h.01M230 178h.01M227 181h.01M230 181h.01" />
+        <text class="m-label" x="236" y="182">Chat</text>
+        <path class="m-glyph" d="M294 175l5 5M299 175l-5 5" />
+      </g>
+    </g>
+  </g>
+
+  <!-- the drop preview: Chat's own place as the drag starts, then the
+       lower half of the right column -->
+  <g class="m-leave" style="--m-at: 1.9">
+    <rect class="m-zone m-light" style="--m-at: 1.47" x="12" y="12" width="84" height="176" rx="6" />
+  </g>
+  <g class="m-leave" style="--m-at: 2.6">
+    <rect class="m-zone m-light" style="--m-at: 1.9" x="220" y="100" width="88" height="88" rx="6" />
+  </g>
+
+  <!-- the hand: to Chat's title, the drag to the right column, the
+       double-click on the title there, then aside into the paper's margin -->
+  <circle class="m-ripple m-press" style="--m-at: 1.25" cx="64" cy="24" r="7" />
+  <circle class="m-ripple m-press" style="--m-at: 4.2" cx="272" cy="114" r="7" />
+  <circle class="m-ripple m-press" style="--m-at: 4.42" cx="272" cy="114" r="7" />
+  <g class="m-move" style="--m-at: 5.2; --m-dx: 244; --m-dy: 4">
+    <g class="m-move" style="--m-at: 1.45; --m-dx: -208; --m-dy: -90">
+      <g class="m-move" style="--m-at: 0.25; --m-dx: 86; --m-dy: 152">
+        <g transform="translate(26.4 108.4) scale(0.8)">
+          <path class="m-pointer" d="M2 2 L2 20 L7 15.5 L10.5 23 L14 21.5 L10.5 14 L17 14 Z" />
+        </g>
+      </g>
+    </g>
+  </g>
+</svg>

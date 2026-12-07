@@ -54,6 +54,8 @@ import { makeChordDetector } from "./fingerChords.js";
 import { INK_COLORS, colorName, pickerColors, swatchCss, swatchMarker } from "../shared/model/palette.js";
 import { usePalette } from "../shared/ui/paletteContext.js";
 import * as inkStore from "./inkStore";
+import { strokeDiff } from "./inkReview.js";
+import { CHANGE_STATES, useChangesOf } from "../chat/noteReview.js";
 import * as playback from "../replay/playback.js";
 import { compressedClock } from "../replay/clock.js";
 import { frameOf, groupInScope, useGroupFrame } from "../replay/useFrame.js";
@@ -69,6 +71,24 @@ import { t, T } from "../shared/i18n/i18n.js";
 // every colour, a custom one included, is named after the nearest of the
 // palette module's reference colours.
 export const inkColorName = (hex) => t(colorName(hex) || T("Custom color"));
+
+// A preset's name in words, the colour and the kind: "Blue pen", "Red
+// ballpoint pen", "Green brush pen", "Black pencil", "Pink highlighter" —
+// what its button, the Hidden tools menu and the strip's pills call it
+// (markup/MarkupToolbar.jsx), and the strip's keys and Settings →
+// Handwriting, which do not load the strip. The line is not named. The
+// stored brush is still `monoline`, a word that never shows.
+export function inkToolName(preset) {
+  const color = inkColorName(preset.color);
+  if (preset.kind === "highlighter") return t("{color} highlighter", { color });
+  const brush = brushValue(preset.brush);
+  if (brush === "monoline") return t("{color} ballpoint pen", { color });
+  if (brush === "brush") return t("{color} brush pen", { color });
+  if (brush === "pencil") return t("{color} pencil", { color });
+  if (brush === "calligraphy") return t("{color} calligraphy pen", { color });
+  return t("{color} pen", { color });
+}
+
 const inkKindName = (kind) => (kind === "highlighter" ? t("Highlighter") : t("Pen"));
 
 // Re-render when any draft or file changes.
@@ -86,11 +106,14 @@ export const ERASER_SIZES = [5, 9, 16];
 // move band and its open editor (markup/TextBoxLayer.jsx), a selected
 // picture, its handles and its crop (markup/PictureLayer.jsx: a picture
 // placed while a pen is armed moves before the pen writes over it), and the
-// comment cards beside a PDF page (comments/CommentMargin.jsx). The ruler's
-// band is the pointer's kind's: a pen about to write writes along it, any
-// other pointer moves it (writesOnBand).
+// page's own controls (PAGE_CONTROLS, which the Text tool leaves alone too:
+// markup/TextBoxLayer.jsx): the comment cards beside a PDF page
+// (comments/CommentMargin.jsx), and the buttons of the suggestions on it
+// (markup/ReviewLayer.jsx). The ruler's band is the pointer's kind's: a pen
+// about to write writes along it, any other pointer moves it (writesOnBand).
 const BESIDE_PAGE = ".commentMargin";
-const NOT_INK = `.inkEditMenu, .inkTransformHandle, .inkRulerKnob, .inkRulerEnd, .inkZoomBand, .inkZoomResize, .textBoxWidth, .textBoxBand, .textBox.editing, .pagePicture.selected, .pictureCrop, ${BESIDE_PAGE}`;
+export const PAGE_CONTROLS = `${BESIDE_PAGE}, .reviewTag`;
+const NOT_INK = `.inkEditMenu, .inkTransformHandle, .inkRulerKnob, .inkRulerEnd, .inkZoomBand, .inkZoomResize, .textBoxWidth, .textBoxBand, .textBox.editing, .pagePicture.selected, .pictureCrop, ${PAGE_CONTROLS}`;
 // What a pen's press decides by (the rule in one place): a tool armed is
 // what it uses. With none, its eraser end (buttons 32) or barrel (2) erases
 // where a pen may ink (`penInk`), as the pen's own eraser (BARREL, no tool
@@ -219,6 +242,81 @@ function wireChords() {
 // Drawings already checked for what this build cannot show (inkFeatures);
 // a drawing is told of once, through onInkFeatures.
 const featured = new WeakSet();
+
+// --- what a suggestion did to a drawing -----------------------------------------
+// A change of a group's strokes (chat/noteReview.js: a change whose first
+// step is a `props` one, naming the file the group was drawn onto before
+// it, `before.ink_url`), against the group as drawn now (`ink`):
+// inkReview.js strokeDiff's {added, erased, box}; null for a change that
+// made the group (all of it is new, framed whole: markup/ReviewLayer.jsx),
+// one that changed no stroke, and while the file before loads (inkStore
+// fetches it, and its arrival draws the layer again). Worked out once per
+// drawing and file.
+const NO_STROKES = { strokes: [] };
+const inkDiffs = new WeakMap();
+export function inkChangeOf(change, ink) {
+  const first = change?.steps?.[0];
+  const url = first?.kind === "props" ? first.revert?.before?.ink_url : undefined;
+  if (typeof url !== "string" || !ink?.strokes) return null;
+  const before = url ? inkStore.fileOf(url) : NO_STROKES;
+  if (!before) {
+    inkStore.loadInk(url);
+    return null;
+  }
+  const known = inkDiffs.get(ink)?.get(url);
+  if (known !== undefined) return known;
+  const diff = strokeDiff(before, ink);
+  inkDiffs.set(ink, (inkDiffs.get(ink) || new Map()).set(url, diff));
+  return diff;
+}
+
+// The suggestions on a surface's groups (`groups`, {id, ink}) that changed
+// their strokes, while the surface draws its page's review (`on`):
+// [{id, ink, added, erased}], what each added or changed tinted over its
+// group in the green of what was added, and what it erased faded beneath
+// it in the red of what went (InkReview). The change shown from a reply's
+// row is drawn alike.
+const NO_IDS = [];
+function useInkReview(groups, on) {
+  const changes = useChangesOf(on ? groups.map((g) => g.id) : NO_IDS);
+  const out = [];
+  changes.forEach((change, i) => {
+    if (!change || (change.state !== CHANGE_STATES.OPEN && !change.shown)) return;
+    const diff = inkChangeOf(change, groups[i].ink);
+    if (diff) out.push({ id: groups[i].id, ink: groups[i].ink, added: diff.added, erased: diff.erased });
+  });
+  return out;
+}
+
+// One kind of those strokes in the ink plane, recoloured whole by a filter
+// whose colour is the stylesheet's (markup.css .inkReviewFlood), so a pen's
+// outline, a highlighter's line and a pencil's grain all read in it: the
+// erased (`kind` "erased", which also holds both filters) under the plane's
+// strokes, so what is left of a stroke the eraser cut covers its kept part,
+// and the added over them. Drawn as the plane draws its groups (`hide` a
+// selection being dragged or reshaped, `lazy` a dense group's).
+function InkReview({ id, kind, reviewed, hide, lazy }) {
+  if (!reviewed.length) return null;
+  return (
+    <>
+      {kind === "erased" ? (
+        <defs>
+          {["added", "erased"].map((k) => (
+            <filter key={k} id={`${id}-${k}`} colorInterpolationFilters="sRGB">
+              <feFlood className={`inkReviewFlood ${k}`} />
+              <feComposite in2="SourceAlpha" operator="in" />
+            </filter>
+          ))}
+        </defs>
+      ) : null}
+      {reviewed.map((r) => (r[kind].length ? (
+        <g key={r.id} className="inkReview" data-review-ink={r.id} filter={`url(#${id}-${kind})`}>
+          <Strokes ink={{ strokes: r[kind] }} hide={hide} lazy={lazy.has(r.id)} />
+        </g>
+      ) : null))}
+    </>
+  );
+}
 
 // --- the pencil's grain --------------------------------------------------------
 // A pencil stroke is filled with its colour's grain (grain.js): one
@@ -925,7 +1023,8 @@ export function InkLayer({ pageNumber, wrapRef, width, height, blocks, pictures,
   onFingerScroll, onUndoGesture, onHoldStatus, onInkFeatures, onInkLive, onHaptic, onRuler,
   chrome = true, zoom = null, onZoom, onZoomStroke, view = false }) {
   useInkVersion();
-  const canComment = !!usePageTools()?.ink?.canComment && typeof pageNumber === "number";
+  const pageTools = usePageTools();
+  const canComment = !!pageTools?.ink?.canComment && typeof pageNumber === "number";
   const canvasRef = useRef(null);
   const wetRef = useRef(null);
   const washRef = useRef(null);
@@ -971,6 +1070,8 @@ export function InkLayer({ pageNumber, wrapRef, width, height, blocks, pictures,
     groups.push({ id: b.id, ink });
   }
   const grain = useGrain(groups.map((g) => g.ink));
+  // the strokes the page's suggestions here gained and lost, drawn over their groups
+  const reviewed = useInkReview(groups, !!pageTools?.review);
   // The pictures a highlighter multiplies into ("a highlighter over a
   // picture" above), and the prefix of the ids its planes' masks and groups take.
   const overId = "inkOver-" + useId().replace(/[^A-Za-z0-9_-]/g, "");
@@ -1950,8 +2051,9 @@ export function InkLayer({ pageNumber, wrapRef, width, height, blocks, pictures,
     const onTouch = (e) => {
       const L = live.current;
       if (!L.width || !(L.tool || L.penInk || drawing)) return;
-      // a Pencil on a comment card scrolls and presses it, as a finger does
-      if (!drawing && e.target.closest?.(BESIDE_PAGE)) return;
+      // a Pencil on a comment card, or on a suggestion's buttons,
+      // scrolls and presses it, as a finger does
+      if (!drawing && e.target.closest?.(PAGE_CONTROLS)) return;
       const pencil = Array.from(e.changedTouches).some((t) =>
         t.touchType === "stylus" || (!t.touchType && drawing?.pointerType === "pen"));
       // While the pen is down, direct contacts are palms, not pan/pinch.
@@ -2068,6 +2170,13 @@ export function InkLayer({ pageNumber, wrapRef, width, height, blocks, pictures,
   // while a stroke of it is on the page.
   const groupPlanes = new Map(groups.map((g) => [g.id, new Set(g.ink.strokes.map(strokePlane))]));
   const planes = PLANES.filter((plane) => plane === INK_PLANE || groups.some((g) => groupPlanes.get(g.id).has(plane)));
+  // The suggestions' strokes follow their groups as the plane draws them:
+  // none for a group off the view on a dense page, nor while a replay draws
+  // a group as it stood (they come back once it ends); a dragged or
+  // reshaped selection's left out where the plane leaves it out.
+  const reviewIn = reviewed.filter((r) => !(shown && !shown.has(r.id))
+    && !(frame && frame.mode !== "static" && groupInScope(replay, r.id, r.ink, pageNumber)));
+  const reviewView = { id: `${overId}-review`, reviewed: reviewIn, hide: dragging || reshaped ? selectedIds : null, lazy };
   return (
     <GrainContext.Provider value={grain.fill}>
       {/* An SVG per plane, bottom to top, each holding every group's strokes of it. A highlighter
@@ -2114,7 +2223,9 @@ export function InkLayer({ pageNumber, wrapRef, width, height, blocks, pictures,
               viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none">
               {plane === INK_PLANE ? grain.defs : null}
               {over ? <PictureMasks id={over} pictures={shownPictures} /> : null}
+              {plane === INK_PLANE ? <InkReview kind="erased" {...reviewView} /> : null}
               {over ? <g mask={`url(#${over}-page)`}><g id={over}>{strokes}</g></g> : strokes}
+              {plane === INK_PLANE ? <InkReview kind="added" {...reviewView} /> : null}
               {plane === INK_PLANE && selBox ? (
                 <rect className="inkSelRect" data-ink-selection="true"
                   transform={previewTransform}

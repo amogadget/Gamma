@@ -1,0 +1,182 @@
+<svg viewBox="0 0 320 200" xmlns="http://www.w3.org/2000/svg" focusable="false" data-len="9.6" data-beats="1 1.95 3.95 6.1 6.75" aria-label="Typing /note in a note adds a sheet of paper; writing near its bottom adds the next one">
+  <!-- A sheet among the notes, and the next one as you write. A page of
+       notes in the viewer's place (the notes view): its title and an empty
+       note where /note is typed. The slash menu opens under it with
+       Handwritten note first (its NotebookPenIcon), then Link to note and
+       Embed note (slashCommands.js filterSlashCommands: the command's own
+       name, tier 0, then a word of the label, tier 2; Callout, a keyword
+       match at tier 3, comes after them, below the fold). Picked, the empty
+       note becomes the sheet (/note in a block with nothing else in it), a
+       blank A4 sheet as wide as the notes (drawn 60 by 84, so the whole
+       sheet and the top of the next fit the view and nothing scrolls), its
+       number at the bottom right (.nbSheetNo). Its tools sit on the block's
+       own line at the top right (.noteSheetBar, anchored right): the pen,
+       the paper, the notebook view; a plus under the paper's end
+       (.noteSheetFoot). The pen is pressed (ctx.onPen, openInkTools): the
+       markup strip opens at the top of the notes (App.jsx notesInkStrip,
+       .notesInkDock: centred, in the list's flow, so the notes move down by
+       its height), its pen the tool in hand, Undo and Redo at its end
+       (MarkupToolbar.jsx pdfInkHistory, after the end rule), both disabled
+       until there is a stroke (canUndo, canRedo: the stroke history), and
+       the sheet's pen is lit (ctx.inkOpen, modeActive). A line is written
+       at the top of the sheet: Undo comes on, and the sheet's replay button
+       joins its tools before the notebook view, the pen and paper moving
+       left to make room. A line is written in the sheet's bottom quarter,
+       which adds the next sheet right after it, with the same paper
+       (notebook.js wantsSheetAfter: the stroke's bottom past three quarters
+       of the last sheet's height; insertSheetAfter); its pen comes lit too,
+       since the strip is open for the page, and it has no replay (no
+       strokes). The new sheet swells once; the app selects nothing and
+       scrolls nothing. The pointer steps aside into the empty right of the
+       page. Beats: 1 /note typed, 1.95 Handwritten note, 3.95 the pen, 6.1
+       writing near the bottom, 6.75 the next sheet. The accent is the lit
+       pens (.ctlBtn.modeActive: the accent glyph on bg-active, drawn as an
+       m-chip) and the strip's pen in hand. -->
+
+  <!-- the page in the viewer's place -->
+  <rect class="m-well" x="12" y="12" width="296" height="176" rx="6" />
+
+  <!-- the page's notes, moved down 20 by the strip opening above them -->
+  <g class="m-move" style="--m-at: 4; --m-dx: 0; --m-dy: -20">
+    <rect class="m-line" x="112" y="36" width="44" height="6" rx="3" />
+    <g class="m-leave" style="--m-at: 2.07">
+      <text class="m-code m-type" style="--m-at: 0.5; --m-dur: 0.5" x="112" y="58">/note</text>
+    </g>
+
+    <!-- the sheet, opening down from its note's line, its number at the
+         bottom right -->
+    <g transform="translate(112 62)">
+      <g class="m-grow-y" style="--m-at: 2.4">
+        <rect class="m-shadow" x="0" y="2" width="60" height="84" rx="2" />
+        <rect class="m-card" x="0" y="0" width="60" height="84" rx="2" />
+        <path class="m-glyph" d="M54 74v6M52.6 75.4l1.4-1.4" />
+      </g>
+    </g>
+    <!-- its tools on the note's line: pen (pressed, then lit while the
+         strip is open), paper, then replay once it has strokes, which moves
+         the two left; notebook view; the plus under the sheet -->
+    <g class="m-move" style="--m-at: 5.15; --m-dx: 14; --m-dy: 0">
+      <rect class="m-chip m-light" style="--m-at: 4" x="112" y="46" width="16" height="16" rx="4" />
+      <g class="m-appear" style="--m-at: 3">
+        <path class="m-glyph" d="M124.6 49.4a1 1 0 0 0-2-2L115.9 54.1L115 57L117.9 56.1Z" />
+        <rect class="m-glyph" x="132" y="48.5" width="8" height="9" rx="1" />
+        <path class="m-glyph" d="M134 51h4M134 53h4M134 55h4" />
+      </g>
+      <path class="m-glyph-on m-light" style="--m-at: 4" d="M124.6 49.4a1 1 0 0 0-2-2L115.9 54.1L115 57L117.9 56.1Z" />
+    </g>
+    <g class="m-appear" style="--m-at: 5.15">
+      <path class="m-glyph" d="M146 49.5L152.5 53L146 56.5Z" />
+    </g>
+    <g class="m-appear" style="--m-at: 3">
+      <rect class="m-glyph" x="160" y="48" width="8" height="10" rx="1" />
+      <path class="m-glyph" d="M166 48v10M159 50h2M159 52h2M159 54h2M159 56h2" />
+      <path class="m-glyph" d="M165 148v6M162 151h6" />
+    </g>
+
+    <!-- the pen: a line at the top of the sheet, then one in its bottom
+         quarter -->
+    <path class="m-ink m-draw m-quick" pathLength="1" style="--m-at: 4.65" d="M116 78c1.68 0 3.6 -5.7 2.88 -5.7c-0.72 0 -1.74 5.7 -0.12 5.7c1.68 0 2.82 -2.64 2.16 -2.64c-0.66 0 -0.9 2.64 0.78 2.64c0.6 0 1.8 -2.7 2.16 -2.7c0.36 0 0.12 2.7 0.78 2.7c1.68 0 2.82 -2.64 2.16 -2.64c-0.66 0 -0.9 2.64 0.78 2.64c0.6 0 1.8 -2.7 2.16 -2.7c0.36 0 0.12 2.7 0.78 2.7c0.9 0.48 1.86 0.48 3 0c1.68 0 2.82 -2.64 2.16 -2.64c-0.66 0 -0.9 2.64 0.78 2.64c1.68 0 3.6 -5.7 2.88 -5.7c-0.72 0 -1.74 5.7 -0.12 5.7c1.68 0 1.14 3.96 0.48 3.96c-0.72 0 0.84 -3.96 2.52 -3.96c0.9 0.48 1.86 0.48 3 0c0.6 0 1.8 -2.7 2.16 -2.7c0.36 0 0.12 2.7 0.78 2.7c1.68 0 2.82 -2.64 2.16 -2.64c-0.66 0 -0.9 2.64 0.78 2.64c1.68 0 3.6 -5.7 2.88 -5.7c-0.72 0 -1.74 5.7 -0.12 5.7" />
+    <path class="m-ink m-draw m-quick" pathLength="1" style="--m-at: 6.1" d="M116 138c0.6 0 1.8 -2.7 2.16 -2.7c0.36 0 0.12 2.7 0.78 2.7c1.68 0 2.82 -2.64 2.16 -2.64c-0.66 0 -0.9 2.64 0.78 2.64c1.68 0 3.6 -5.7 2.88 -5.7c-0.72 0 -1.74 5.7 -0.12 5.7c1.68 0 1.14 3.96 0.48 3.96c-0.72 0 0.84 -3.96 2.52 -3.96c0.9 0.48 1.86 0.48 3 0c1.68 0 2.82 -2.64 2.16 -2.64c-0.66 0 -0.9 2.64 0.78 2.64c0.6 0 1.8 -2.7 2.16 -2.7c0.36 0 0.12 2.7 0.78 2.7c1.68 0 3.6 -5.7 2.88 -5.7c-0.72 0 -1.74 5.7 -0.12 5.7c1.68 0 2.82 -2.64 2.16 -2.64c-0.66 0 -0.9 2.64 0.78 2.64c0.6 0 1.8 -2.7 2.16 -2.7c0.36 0 0.12 2.7 0.78 2.7c0.9 0.48 1.86 0.48 3 0c0.6 0 1.8 -2.7 2.16 -2.7c0.36 0 0.12 2.7 0.78 2.7c1.68 0 2.82 -2.64 2.16 -2.64c-0.66 0 -0.9 2.64 0.78 2.64" />
+
+    <!-- the next sheet, right after it, its top in view under its own
+         tools: pen (lit: the strip is open for the page), paper, notebook
+         view. The whole new block swells once when it is in -->
+    <g class="m-pulse" style="--m-at: 7.5">
+      <g transform="translate(112 172)">
+        <g class="m-grow-y" style="--m-at: 6.75">
+          <path class="m-card" d="M0 16V2a2 2 0 0 1 2-2h56a2 2 0 0 1 2 2v14" />
+        </g>
+      </g>
+      <g class="m-appear" style="--m-at: 7">
+        <rect class="m-chip" x="126" y="156" width="16" height="16" rx="4" />
+        <path class="m-glyph-on" d="M138.6 159.4a1 1 0 0 0-2-2L129.9 164.1L129 167L131.9 166.1Z" />
+        <rect class="m-glyph" x="146" y="158.5" width="8" height="9" rx="1" />
+        <path class="m-glyph" d="M148 161h4M148 163h4M148 165h4" />
+        <rect class="m-glyph" x="160" y="158" width="8" height="10" rx="1" />
+        <path class="m-glyph" d="M166 158v10M159 160h2M159 162h2M159 164h2M159 166h2" />
+      </g>
+    </g>
+  </g>
+
+  <!-- the markup strip, opened by the sheet's pen at the top of the notes
+       (MarkupToolbar.jsx): a pen (in hand) and a highlighter, the eraser,
+       the lasso, Text, Picture, the hand, More and close, then the end rule
+       and Undo, Redo (dim while disabled; Undo on after the first stroke) -->
+  <g transform="translate(35.2 3.2) scale(0.8)">
+    <g class="m-appear" style="--m-at: 4.2">
+      <rect class="m-shadow" x="46" y="18" width="180" height="20" rx="6" />
+      <rect class="m-card" x="46" y="16" width="180" height="20" rx="6" />
+      <rect class="m-chip" x="48" y="18" width="16" height="16" rx="4" />
+      <path class="m-glyph-on" d="M60.6 21.4a1 1 0 0 0-2-2L51.9 26.1L51 29L53.9 28.1Z" />
+      <path class="m-glyph" d="M67 27l6-6 2.5 2.5-6 6h-2.5zM65 32h10" />
+      <path class="m-rule" d="M80 20v12" />
+      <path class="m-glyph" d="M85 28l5-5 3.5 3.5-5 5h-3.5zM87.5 25.5l3.5 3.5" />
+      <ellipse class="m-glyph" cx="103" cy="24.5" rx="5" ry="3.5" />
+      <path class="m-glyph" d="M100 27.5c-1 1.5 0 3.5 1.5 3" />
+      <path class="m-glyph" d="M113 22.5v-1h8v1M117 21.5v9M115.5 30.5h3" />
+      <rect class="m-glyph" x="127" y="21" width="10" height="10" rx="1.5" />
+      <path class="m-glyph" d="M128 29.5l3-3 2 2 2-2 2 2" />
+      <path class="m-rule" d="M142 20v12" />
+      <path class="m-glyph" d="M149 31c-2 0-3-2-3-4v-2M149 31h4c1.5 0 2.5-1.5 2.5-3v-5M149 25v-4M152 25v-5M155.5 25v-2" />
+      <path class="m-rule" d="M160 20v12" />
+      <path class="m-glyph" d="M166 26h.01M170 26h.01M174 26h.01" />
+      <path class="m-glyph" d="M180 22l7 7M187 22l-7 7" />
+      <path class="m-rule" d="M192 20v12" />
+      <g class="m-dim" style="--m-at: 0.25">
+        <path class="m-glyph" d="M200.5 22l-2.5 2.5 2.5 2.5M198 24.5h5a3 3 0 0 1 0 6" />
+        <path class="m-glyph" d="M217.5 22l2.5 2.5-2.5 2.5M220 24.5h-5a3 3 0 0 0 0 6" />
+      </g>
+      <path class="m-glyph m-light" style="--m-at: 5.15" d="M200.5 22l-2.5 2.5 2.5 2.5M198 24.5h5a3 3 0 0 1 0 6" />
+    </g>
+  </g>
+
+  <!-- the slash menu under /note: Handwritten note (its row the chosen
+       one), then Link to note and Embed note; the keys' hint at its foot -->
+  <g class="m-leave" style="--m-at: 2.07">
+    <g transform="translate(112 46)">
+      <g class="m-pop" style="--m-at: 1.1">
+        <rect class="m-shadow" x="0" y="3" width="184" height="90" rx="6" />
+        <rect class="m-card" x="0" y="0" width="184" height="90" rx="6" />
+        <rect class="m-well" x="4" y="4" width="176" height="24" rx="4" />
+        <path class="m-glyph" d="M14.7 8H11a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1v-3.7M9 10h2M9 12h2M9 14h2M9 16h2" />
+        <path class="m-glyph" d="M18.689 9.813a.5 .5 0 1 0-1.502-1.502l-2.505 2.506a1 1 0 0 0-.253.427l-.4185 1.435a.25 .25 0 0 0 .31.31l1.435-.4185a1 1 0 0 0 .427-.253z" />
+        <text class="m-label" x="26" y="16">Handwritten note</text>
+        <text class="m-code" x="136" y="16">/note</text>
+        <rect class="m-line-dim" x="26" y="20" width="90" height="4" rx="2" />
+        <path class="m-glyph" d="M13 38.5a2.5 2.5 0 0 0 3.77.27l1.5-1.5a2.5 2.5 0 0 0-3.535-3.535l-.86.855M15 37.5a2.5 2.5 0 0 0-3.77-.27l-1.5 1.5a2.5 2.5 0 0 0 3.535 3.535l.855-.855" />
+        <rect class="m-line-dim" x="26" y="33" width="48" height="4" rx="2" />
+        <rect class="m-line-dim" x="26" y="41" width="80" height="4" rx="2" />
+        <path class="m-glyph" d="M9.5 52h9M11.5 56h5M9.5 60h6" />
+        <rect class="m-glyph" x="9.5" y="54" width="9" height="4" rx="1" />
+        <rect class="m-line-dim" x="26" y="51" width="44" height="4" rx="2" />
+        <rect class="m-line-dim" x="26" y="59" width="84" height="4" rx="2" />
+        <path class="m-rule" d="M6 72H178" />
+        <rect class="m-line-dim" x="10" y="78" width="120" height="4" rx="2" />
+      </g>
+    </g>
+  </g>
+
+  <!-- the hand: in, Handwritten note, the pen, the top line, the line near
+       the bottom, aside -->
+  <circle class="m-ripple m-press" style="--m-at: 1.95" cx="286" cy="64" r="7" />
+  <circle class="m-ripple m-press" style="--m-at: 3.95" cx="139" cy="38" r="7" />
+  <g class="m-move" style="--m-at: 8.1; --m-dx: -102; --m-dy: -2">
+    <g class="m-move" style="--m-at: 6.1; --m-dx: -38; --m-dy: 0">
+      <g class="m-move" style="--m-at: 5.4; --m-dx: 38; --m-dy: -60">
+        <g class="m-move" style="--m-at: 4.65; --m-dx: -38; --m-dy: 0">
+          <g class="m-move" style="--m-at: 4.1; --m-dx: 23; --m-dy: -40">
+            <g class="m-move" style="--m-at: 3; --m-dx: 147; --m-dy: 26">
+              <g class="m-move" style="--m-at: 1.2; --m-dx: -36; --m-dy: 86">
+                <g class="m-move" style="--m-at: 0.3; --m-dx: 38; --m-dy: 34">
+                  <g transform="translate(254.4 138.4) scale(0.8)">
+                    <path class="m-pointer" d="M2 2 L2 20 L7 15.5 L10.5 23 L14 21.5 L10.5 14 L17 14 Z" />
+                  </g>
+                </g>
+              </g>
+            </g>
+          </g>
+        </g>
+      </g>
+    </g>
+  </g>
+</svg>

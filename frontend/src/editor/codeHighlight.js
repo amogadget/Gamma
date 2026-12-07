@@ -2,18 +2,44 @@
 // mainstream languages) that falls back to escaped plain text for unknown or
 // missing languages, and the code card's copy button (shared by the editor
 // widget and the rendered view). The fence scanner is fences.js.
-import hljs from "highlight.js/lib/common";
+//
+// highlight.js loads on first use, a chunk of its own off the first screen
+// (docs/dev/frontend-refactor.md "Lazy boundaries"), as Mermaid and the
+// citation engine do: a fence that names a language asks for it, shows as
+// plain text meanwhile (the unknown language's fallback) and colours in
+// place once it lands — the React consumers re-render through
+// useCodeHighlightReady, the editor's code card refills its own code. App
+// preloads it with a deep-linked page's tree and once the library is idle.
+// A failed load is not kept: the next fence asks again.
+import { useSyncExternalStore } from "react";
+import { escapeHtml } from "../shared/lib/format.js";
 import { copyText } from "../shared/lib/utils";
 
-const escapeHtml = (s) => s
-  .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+let hljs = null;
+let pending = null;
+const listeners = new Set();
+export function loadCodeHighlight() {
+  pending ||= import("highlight.js/lib/common").then((m) => {
+    hljs = m.default;
+    for (const listener of listeners) listener();
+    return hljs;
+  }, (err) => { pending = null; throw err; });
+  return pending;
+}
+export const preloadCodeHighlight = () => { loadCodeHighlight().catch(() => {}); };
+export const codeHighlightReady = () => hljs !== null;
+const subscribe = (listener) => { listeners.add(listener); return () => listeners.delete(listener); };
+// Whether the highlighter is in, for a memo that should colour once it is.
+export const useCodeHighlightReady = () => useSyncExternalStore(subscribe, codeHighlightReady);
 
 // HTML for a code string: hljs token spans when the language is known,
 // escaped plain text otherwise (no auto-detection — wrong guesses look
-// worse than no colors, and Obsidian/GitHub behave the same way).
+// worse than no colors, and Obsidian/GitHub behave the same way), and
+// while the highlighter is still on its way.
 export function highlightCode(code, lang) {
   const language = (lang || "").split(/\s/)[0].toLowerCase();
-  if (language && hljs.getLanguage(language)) {
+  if (language && !hljs) preloadCodeHighlight();
+  if (language && hljs?.getLanguage(language)) {
     try {
       return hljs.highlight(code, { language, ignoreIllegals: true }).value;
     } catch (_) { /* fall through to plain */ }

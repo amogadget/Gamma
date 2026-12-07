@@ -12,7 +12,7 @@ The rest of MCP is test_mcp.py's."""
 import pytest
 
 from conftest import account_of, doc_props, login, make_page, make_user, thread_on, workspace_of
-from gamma import agents, ai_permissions, integrations, storage
+from gamma import agent_changes, agents, ai_permissions, integrations, storage
 from gamma.ai_tools.registry import agent_tools, approval_preview, run_agent_tool
 from gamma.db import connect_pages_db
 from gamma.documents.model import stored_name
@@ -400,3 +400,23 @@ def test_an_area_highlight_and_a_comment_on_an_area(tim):
     assert _threads(tim, pdf)[action["thread_id"]]["block_id"] == action["block_id"]
     again, act = _run("comment", asked)
     assert act["error"] and "moments ago" in again
+
+
+def test_a_highlight_can_be_undone_and_is_a_suggestion_in_reviewing(tim):
+    """The highlight made records what undoing it needs, as a new note does
+    (gamma/agent_changes.py): in Reviewing its journal row is a suggestion,
+    and rejecting it takes the highlight away."""
+    pdf = tim.pages["pdf"]
+    args = {"page_id": pdf, "quote": "second sentence on page 2", "pdf_page": 2, "color": "green"}
+    scope = _chat(journal={"source": "chat", "token": ""}, reviewing=True)
+    text, action = run_agent_tool(workspace_of(USER), scope, "highlight", args)
+    assert not action.get("error"), text
+    assert action["change_state"] == "open"
+    revert = action["revert"]
+    assert (revert["parent"], revert["after"]) == (pdf, "")
+    assert revert["props"]["quote"] == "second sentence on page 2"
+    change = agent_changes.find(workspace_of(USER), action["change_id"])
+    assert (change["kind"], change["state"]) == ("create", "open")
+    agent_changes.undo(workspace_of(USER), change, actor=account_of(USER))
+    with connect_pages_db(workspace_of(USER)) as conn:
+        assert conn.execute("SELECT 1 FROM unified_blocks WHERE id = ?", (action["block_id"],)).fetchone() is None

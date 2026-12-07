@@ -1,0 +1,130 @@
+/* Settings → Account & sync (SettingsAccount.jsx): the profile head and the
+   storage breakdown. Lazy, with the Settings chunk. */
+
+/* The profile head, a card of one media row on the pane's column: the
+   rail card's initial avatar (a media mark, on S1), the name with its
+   tags and one line on how the account signs in (on S2m), an admin's way
+   to Users ending on E1, or, in a narrow pane, under the text, where it
+   reads as a link of the name's (its text on the name's edge). The name
+   takes the tile value's size (17/24/600), not a row label's: it is the
+   pane's subject, which the rail card and every list row of a person
+   otherwise repeat at 14. The pane head's gap stands above it, a
+   section's below. */
+.acctProfile {
+  display: grid;
+  grid-template-columns: var(--layout-media) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-4) var(--layout-gutter);
+  flex-shrink: 0;
+  min-height: var(--layout-row);
+  margin: 0;
+  padding: var(--space-4) calc(var(--layout-inset) - 1px);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  background: var(--bg-block);
+}
+.acctAvatar {
+  width: var(--layout-media);
+  height: var(--layout-media);
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: var(--accent-bg);
+  color: var(--accent);
+  font-size: var(--fs-md);
+  font-weight: 600;
+  line-height: 1;
+}
+.acctProfileText { display: flex; flex-direction: column; min-width: 0; }
+/* the tags carry their own space before them (.uiTag) */
+.acctName { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-1) 0; min-width: 0; }
+.acctNameText {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-lg);
+  font-weight: 600;
+  line-height: var(--lh-value);
+  color: var(--text-primary);
+}
+.acctProfileText > .acctLine { font-size: var(--fs-xs); line-height: var(--lh-caption); overflow-wrap: anywhere; }
+/* a frameless link: its words end on E1, past its padding and 1 px edge
+   (as a ghost row control's, settings.css) */
+.acctManage { position: relative; inset-inline-end: calc(-1 * (var(--space-5) + 1px)); }
+@container settings-pane (max-width: 32rem) {
+  /* back by the button's padding and its 1 px edge */
+  .acctManage { grid-column: 2; justify-self: start; inset-inline: calc(-1 * (var(--space-5) + 1px)) auto; }
+}
+
+/* StorageBreakdown, a block in the Storage card: the used / quota line,
+   one bar of a slice per part over the quota's whole (with no quota, only
+   where it splits two parts or more), and the legend under it, each part
+   a data line that leads to its workspace. Its slices take the usage
+   chart's series colours, which a swatch keys in the line's icon slot (on
+   S1, the name on S2, as a card row's words); a part with no slice keeps
+   the slot blank, and with no bar (`noBar`) the slot goes and the names
+   start on S1. A line that is a button fills on hover from the card's
+   edge to its edge, as a list's row in a card would; its lines are
+   written from the tokens, so a button (zoomed) and a plain line stand
+   alike at any interface size. */
+.storageBreakdown { display: flex; flex-direction: column; gap: var(--space-4); }
+.storageHead { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-4); }
+.storageUsed { font-size: var(--fs-md); line-height: var(--lh-label); font-weight: 600; color: var(--text-primary); font-variant-numeric: tabular-nums; }
+.storagePct { font-size: var(--fs-xs); line-height: var(--lh-caption); color: var(--text-hint); font-variant-numeric: tabular-nums; }
+.storageBreakdown.warn .storagePct { color: var(--warn-text); }
+.storageBreakdown.full .storagePct { color: var(--danger); }
+.storageBar {
+  display: flex;
+  height: calc(8px * var(--ui-scale, 1));
+  border-radius: var(--radius-full);
+  background: var(--bg-active);
+  overflow: hidden;
+}
+.storageSeg {
+  flex: none;
+  min-width: 3px;
+  background: var(--slice);
+  transition: width var(--dur-slow) var(--ease-out);
+}
+.storageSeg + .storageSeg { border-inline-start: 1px solid var(--bg-block); }
+.storageBreakdown [data-tone="0"] { --slice: var(--accent); }
+.storageBreakdown [data-tone="1"] { --slice: var(--callout-tip); }
+.storageBreakdown [data-tone="2"] { --slice: var(--callout-important); }
+.storageBreakdown [data-tone="3"] { --slice: var(--callout-warning); }
+.storageBreakdown [data-tone="4"] { --slice: var(--callout-quote); }
+.storageBreakdown [data-tone="rest"] { --slice: var(--text-dim); }
+.storageLegend { display: flex; flex-direction: column; margin: 0 calc(-1 * var(--set-pad-x)); padding: 0; list-style: none; }
+.storageItem {
+  display: grid;
+  grid-template-columns: var(--layout-icon) minmax(0, 1fr) auto var(--glyph-sm);
+  align-items: center;
+  column-gap: var(--layout-gutter);
+  width: 100%;
+  min-height: var(--layout-row-data);
+  padding: 0 calc(var(--layout-inset) - 1px);
+  border: none;
+  border-radius: 0;
+  background: none;
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-label);
+  text-align: start;
+}
+.storageBreakdown.noBar .storageItem { grid-template-columns: minmax(0, 1fr) auto var(--glyph-sm); }
+button.storageItem { cursor: pointer; transition: background-color var(--dur-fast); }
+button.storageItem:hover { background: var(--bg-hover); }
+button.storageItem:focus-visible { outline-offset: -2px; } /* the ring inside the card's edge, as a row's that fills its list */
+.storageSwatch { width: 10px; height: 10px; border-radius: 2px; background: var(--slice); }
+/* a part with no slice: the slot stays, unpainted (a box still, which the
+   grid probe measures as the line's first column, as a timeline's blank day) */
+.storageSwatch[data-tone="empty"] { background: none; }
+.storageName { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.storageSize { font-size: var(--fs-xs); color: var(--text-hint); font-variant-numeric: tabular-nums; }
+button.storageItem:hover .storageSize { color: var(--text-secondary); } /* on the fill, a step brighter */
+.storageGo { color: var(--text-dim); transition: color var(--dur-fast); }
+button.storageItem:is(:hover, :focus-visible) .storageGo { color: var(--text-secondary); }
+.storageNote { margin: 0; }

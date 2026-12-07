@@ -1,0 +1,11 @@
+<svg viewBox="0 0 60 20" xmlns="http://www.w3.org/2000/svg" focusable="false">
+  <!-- clip-parts/key.svg. Key caps (m-key with its letters in m-code over it): 20 tall, the text
+       at x + 6, the cap 6 wider than its text on each side: Ctrl 36, K 18.
+       Place one with a parent g transform; press it with m-pulse on its g. -->
+  <g>
+    <rect class="m-key" x="0" y="0" width="36" height="20" rx="4" />
+    <text class="m-code" x="6" y="14">Ctrl</text>
+    <rect class="m-key" x="42" y="0" width="18" height="20" rx="4" />
+    <text class="m-code" x="48" y="14">K</text>
+  </g>
+</svg>

@@ -1,0 +1,26 @@
+<svg viewBox="0 0 128 176" xmlns="http://www.w3.org/2000/svg" focusable="false">
+  <!-- clip-parts/chat-panel.svg. The Chat window (chat/): its header, a question in the accent bubble on
+       the right, the answer in a card on the left, and the composer at the
+       foot: the + button, the field with its placeholder, the send button.
+       128 × 176. Place it with a parent g transform="translate(x y)"; type a
+       question into the field with m-type on a bar. -->
+  <g>
+    <rect class="m-card" x="0" y="0" width="128" height="176" rx="6" />
+    <path class="m-glyph" d="M7 7h.01M10 7h.01M7 10h.01M10 10h.01M7 13h.01M10 13h.01" />
+    <text class="m-label" x="16" y="14">Chat</text>
+    <path class="m-rule" d="M0 20H128" />
+    <rect class="m-chip-on" x="40" y="30" width="80" height="20" rx="8" />
+    <rect class="m-line" x="48" y="38" width="60" height="4" rx="2" />
+    <rect class="m-chip" x="8" y="60" width="112" height="44" rx="6" />
+    <rect class="m-line-dim" x="16" y="70" width="92" height="4" rx="2" />
+    <rect class="m-line-dim" x="16" y="78" width="96" height="4" rx="2" />
+    <rect class="m-line-dim" x="16" y="86" width="56" height="4" rx="2" />
+    <path class="m-rule" d="M0 144H128" />
+    <circle class="m-chip" cx="16" cy="160" r="8" />
+    <path class="m-glyph" d="M12.5 160h7M16 156.5v7" />
+    <rect class="m-well" x="28" y="150" width="72" height="20" rx="6" />
+    <rect class="m-line-dim" x="36" y="158" width="32" height="4" rx="2" />
+    <circle class="m-chip-on" cx="112" cy="160" r="8" />
+    <path class="m-glyph-on" d="M112 164v-8M108.5 159.5l3.5-3.5 3.5 3.5" />
+  </g>
+</svg>

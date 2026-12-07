@@ -43,7 +43,7 @@ from the repository root; the MCP connection still needs separate setup.
 To remove Gamma from Claude Code, run `claude mcp remove gamma --scope user`
 and, if you installed the plugin, `claude plugin uninstall gamma@gamma-local
 --scope user` and `claude plugin marketplace remove gamma-local`. Then
-disconnect Claude Code under **Connected assistants** in Gamma.
+disconnect Claude Code under **Connections** in Gamma.
 
 The plugin layout follows the [Claude Code plugin reference](https://code.claude.com/docs/en/plugins-reference);
 connection setup follows the [Claude Code MCP guide](https://code.claude.com/docs/en/mcp).
@@ -70,7 +70,7 @@ remove Gamma, quit DeepSeek Harness and run the command under **Remove Gamma
 from DeepSeek Harness** in the same tab: it runs the setup script with
 `-Remove` (`--remove` on macOS / Linux), which takes the plugin out of every
 profile that has it and deletes `~/.dsh/gamma.json`. Then disconnect DeepSeek
-Harness under **Connected assistants** in Gamma. For
+Harness under **Connections** in Gamma. For
 local development with dsh 0.1.7 or later, add this directory itself:
 `dsh plugin --profile web add ./plugins/gamma`. Details:
 [the integration guide](../../docs/dev/mcp.md#deepseek-harness).
@@ -110,7 +110,7 @@ The IDE extension can use the direct MCP connection without the plugin.
 To remove Gamma from Codex, run `codex mcp remove gamma`,
 `codex plugin remove gamma@gamma-local` and
 `codex plugin marketplace remove gamma-local`, then disconnect Codex under
-**Connected assistants** in Gamma.
+**Connections** in Gamma.
 
 Paste a Gamma page or share link with your question. The assistant uses
 `read_gamma_link` to resolve and read it. Copy the page URL directly from your

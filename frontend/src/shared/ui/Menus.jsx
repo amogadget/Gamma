@@ -47,13 +47,15 @@ const SUB_TOP_NUDGE = -4;
 // from a control at the bottom of the window, e.g. the chat composer's).
 // flipY / bounds: the other side to open on when its own has no room, and
 // the band it stays in (placeFloating, placement.js).
+// minWidth: the least width it takes, in px (a field-wide trigger's own,
+// so its menu is never narrower than the field it drops from).
 // ignoreRef: element whose pointerdowns must NOT dismiss the menu — the
 // dropdown trigger, so its own click can toggle instead of fighting the
 // outside-pointerdown dismissal.
 // Other props go to the surface (MenuScope): its name, `aria-label` or
 // `aria-labelledby` (the control that opens it), and `role="none"` for a
 // surface that is not a menu (a toolbar, a listbox).
-function ContextMenu({ x, y, onClose, className = "", anchorRight = false, anchorBottom = false, flipY, bounds, ignoreRef, children, ...rest }) {
+function ContextMenu({ x, y, onClose, className = "", anchorRight = false, anchorBottom = false, flipY, bounds, minWidth, ignoreRef, children, ...rest }) {
   const ref = useRef(null);
   const parent = useContext(NestCtx);
   const nested = useRef(new Set());
@@ -100,7 +102,7 @@ function ContextMenu({ x, y, onClose, className = "", anchorRight = false, ancho
       ref={leaveRef}
       {...rest}
       className={`ctxMenu ${className}`}
-      style={pos ? { left: pos.left, top: pos.top, transformOrigin: growFrom(x, y, pos) } : { left: x, top: y, visibility: "hidden" }}
+      style={pos ? { left: pos.left, top: pos.top, minWidth, transformOrigin: growFrom(x, y, pos) } : { left: x, top: y, minWidth, visibility: "hidden" }}
       onContextMenu={(e) => e.preventDefault()}
     >
       <NestCtx.Provider value={nest}>{children}</NestCtx.Provider>
@@ -183,6 +185,20 @@ function MenuButton({ open, label = t("Actions"), className = "", ...rest }) {
 // lets the group under it be named by it.
 function MenuLabel({ id, children }) {
   return <div className="ctxMenuLabel" id={id}>{children}</div>;
+}
+
+// A MenuLabel over the rows it heads, which a group named by it holds, so a
+// screen reader says the heading with each of them: a MenuSelect's heading
+// and sections, an ActionMenu's `{heading}`, the Copy as ▸ flyout's
+// formats and styles.
+function MenuGroup({ label, children }) {
+  const id = useId();
+  return (
+    <>
+      <MenuLabel id={id}>{label}</MenuLabel>
+      <div role="group" aria-labelledby={id}>{children}</div>
+    </>
+  );
 }
 
 // A thin rule between a menu's groups of rows.
@@ -312,9 +328,11 @@ function useMenuTrigger({ side = "below" } = {}) {
 // ActionMenu are the two shapes built on it.
 // `up` opens the menu above the trigger (y is then the menu's bottom edge),
 // `start` lines it up with the trigger's left edge rather than its right
-// (a trigger at a bar's start).
-function useDropdown(up = false, start = false) {
-  const [menu, setMenu] = useState(null); // {x (the edge it lines up with), y, flipY (menuAnchor's)}
+// (a trigger at a bar's start). `block`: a field-wide trigger, whose menu
+// opens from its start edge, as a field's list does, and is at least as
+// wide as it (`minWidth`), not a fixed width hanging from its far end.
+function useDropdown(up = false, start = false, block = false) {
+  const [menu, setMenu] = useState(null); // {x (the edge it lines up with), y, flipY (menuAnchor's), minWidth}
   const triggerRef = useRef(null);
   const close = () => setMenu(null);
   const triggerProps = {
@@ -322,20 +340,38 @@ function useDropdown(up = false, start = false) {
     onClick: () => {
       if (menu) { close(); return; }
       const r = triggerRef.current.getBoundingClientRect();
-      setMenu({ ...menuAnchor(r, { side: up ? "above" : "below" }), x: start ? r.left : r.right });
+      const minWidth = block ? Math.min(r.width, window.innerWidth - 16) : undefined;
+      setMenu({ ...menuAnchor(r, { side: up ? "above" : "below" }), x: start || block ? r.left : r.right, minWidth });
     },
   };
   return [menu, close, triggerProps, triggerRef];
 }
 
-// An action row of a dropdown's menu ({icon, label, title, onClick, danger,
-// disabled}): ActionMenu's items and MenuSelect's `actions`, closing the
-// menu as it acts.
-const actionRow = (close) => ({ icon, label: lab, title, onClick, danger, disabled: off }) => (
-  <MenuItem key={lab} icon={icon} title={t(title)} danger={danger} disabled={off} onClick={() => { close(); onClick(); }}>
-    {t(lab)}
-  </MenuItem>
-);
+// The action rows of a dropdown's menu ({icon, label, title, onClick,
+// danger, disabled}): ActionMenu's items and MenuSelect's `actions`, each
+// closing the menu as it acts. An item that is `{heading}` alone heads the
+// rows after it, up to the next one, as a MenuGroup (the share popover's
+// Copy as: Formats, Cite keys).
+function actionRows(items, close) {
+  const out = [];
+  let group = null;
+  for (const { heading, icon, label: lab, title, onClick, danger, disabled: off } of items) {
+    if (heading) {
+      group = { heading, rows: [] };
+      out.push(group);
+      continue;
+    }
+    const row = (
+      <MenuItem key={lab} icon={icon} title={t(title)} danger={danger} disabled={off} onClick={() => { close(); onClick(); }}>
+        {t(lab)}
+      </MenuItem>
+    );
+    if (group) group.rows.push(row);
+    else out.push(row);
+  }
+  return out.map((x) => (React.isValidElement(x) ? x
+    : <MenuGroup key={`heading:${x.heading}`} label={t(x.heading)}>{x.rows}</MenuGroup>));
+}
 
 // A <select> replacement: options are [value, label] pairs; the menu marks
 // the current one with a check. `block` stretches the trigger into a field.
@@ -343,9 +379,9 @@ const actionRow = (close) => ({ icon, label: lab, title, onClick, danger, disabl
 // pill and the menu items lead with the glyph (same look as ActionMenu items).
 // A fourth element is the row's `trailing` node, after its label as a
 // MenuItem's (a hint such as the chat picker's "offline"), and a fifth the
-// row's title; such a row stays pickable. The labels go through `t()`
-// unless they are `names` (data: a folder's name, which a catalog key of
-// the same spelling would translate).
+// row's title; such a row stays pickable. The labels, the sections' too, go
+// through `t()` unless they are `names` (data: a folder's name, which a
+// catalog key of the same spelling would translate).
 // `icon` collapses the trigger to that fixed glyph + chevron (no value label) —
 // the current choice rides in the tooltip instead. `iconOnly` also removes the
 // chevron for especially tight toolbars. `display` replaces the trigger's
@@ -357,18 +393,22 @@ const actionRow = (close) => ({ icon, label: lab, title, onClick, danger, disabl
 // sentence, shows the main options' choice and takes none, the sentence
 // the title of each row (where a conversation's agent works, once it
 // began). `actions` (ActionMenu's items) end the menu, after a rule, as
-// plain rows (the composer's folder chip's Add folder…). `up` opens above the trigger, `start` from its left edge.
+// plain rows (the composer's folder chip's Add folder…). `up` opens above the trigger, `start` from its left edge;
+// a `block` trigger's menu opens from its left edge too, at least as wide as it.
 // `disabled` greys the trigger out and keeps the menu shut.
 // `ghost` draws the trigger as a `uiBtn ghost` (no frame until hover), for a
-// choice inside a line of text. `listbox(at)` opens a listbox of the
+// choice inside a line of text. `listbox(at)` opens a surface of the
 // caller's own in place of the options, `at` its ContextMenu's placement
-// and dismissal ({x, y, anchorRight, anchorBottom, flipY, onClose,
-// ignoreRef}): a list the options can't be (the task model menu's search
-// over every connection's models), under the same trigger.
+// and dismissal ({x, y, anchorRight, anchorBottom, flipY, minWidth,
+// onClose, ignoreRef}): a list the options can't be (the task model menu's search
+// over every connection's models), under the same trigger; `popup` names
+// what it is for the trigger's aria-haspopup ("listbox", or "dialog" for a
+// panel of several controls: the chat's model chip).
 function MenuSelect({ value, onChange, options, label, block, icon: TriggerIcon, iconOnly = false,
   display, heading, sections = [], actions = [], locked = "", names = false, up = false, start = false, disabled = false,
-  ghost = false, listbox = null }) {
-  const [menu, close, triggerProps, triggerRef] = useDropdown(up, start);
+  ghost = false, listbox = null, popup = "listbox" }) {
+  const [menu, close, triggerProps, triggerRef] = useDropdown(up, start, !!block);
+  const fromStart = start || !!block;
   const id = useId(); // the trigger's: it names the menu
   const say = names ? String : t;
   const current = options.find(([v]) => v === value) || options[0];
@@ -385,11 +425,27 @@ function MenuSelect({ value, onChange, options, label, block, icon: TriggerIcon,
     </button>
   );
   // A menu holding more than one choice keeps each one's radios in a group
-  // named by its heading, so each has its own checked row.
-  const choices = (headingId, rows) => (headingId ? <div role="group" aria-labelledby={headingId}>{rows}</div> : rows);
+  // named by its heading (MenuGroup), so each has its own checked row.
+  const mainRows = () => options.map((option) => choice(option, option[0] === value, onChange,
+    locked ? { title: locked } : null, say));
+  // A menu longer than it can show opens on the choice: the first checked
+  // row in its middle (a style far down its class).
+  const opened = !!menu && !listbox;
+  useEffect(() => {
+    if (!opened) return undefined;
+    const frame = requestAnimationFrame(() => {
+      const list = document.querySelector(`.ctxMenu[aria-labelledby="${CSS.escape(id)}"]`);
+      const row = list?.querySelector('[aria-checked="true"]');
+      if (!row || list.scrollHeight <= list.clientHeight) return;
+      let top = 0;
+      for (let el = row; el && el !== list; el = el.offsetParent) top += el.offsetTop;
+      list.scrollTop = top - (list.clientHeight - row.offsetHeight) / 2;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [opened]);
   return (
     <>
-      <button type="button" id={id} aria-haspopup={listbox ? "listbox" : "menu"} aria-expanded={!!menu}
+      <button type="button" id={id} aria-haspopup={listbox ? popup : "menu"} aria-expanded={!!menu}
         className={`uiBtn sm uiSelectBtn ${block ? "block" : ""} ${ghost ? "ghost" : ""} ${TriggerIcon && iconOnly ? "iconSq" : ""}`}
         aria-label={title} title={title} disabled={disabled} {...triggerProps}>
         {TriggerIcon ? (
@@ -402,21 +458,18 @@ function MenuSelect({ value, onChange, options, label, block, icon: TriggerIcon,
         )}
         {!iconOnly ? <ChevronDownIcon size={14} className="uiSelectChev" /> : null}
       </button>
-      {menu && listbox ? listbox({ x: menu.x, y: menu.y, anchorRight: !start, anchorBottom: up, flipY: menu.flipY, onClose: close, ignoreRef: triggerRef })
+      {menu && listbox ? listbox({ x: menu.x, y: menu.y, anchorRight: !fromStart, anchorBottom: up, flipY: menu.flipY, minWidth: menu.minWidth, onClose: close, ignoreRef: triggerRef })
         : menu ? (
-        <ContextMenu x={menu.x} y={menu.y} anchorRight={!start} anchorBottom={up} onClose={close} ignoreRef={triggerRef}
+        <ContextMenu x={menu.x} y={menu.y} anchorRight={!fromStart} anchorBottom={up} minWidth={menu.minWidth} onClose={close} ignoreRef={triggerRef}
           className="uiSelectMenu" aria-labelledby={id}>
-          {heading ? <MenuLabel id={`${id}-0`}>{heading}</MenuLabel> : null}
-          {choices(heading ? `${id}-0` : null, options.map((option) => choice(option, option[0] === value, onChange,
-            locked ? { title: locked } : null, say)))}
-          {sections.map((section, i) => (
-            <React.Fragment key={section.label}>
-              <MenuLabel id={`${id}-${i + 1}`}>{section.label}</MenuLabel>
-              {choices(`${id}-${i + 1}`, section.options.map((option) => choice(option, option[0] === section.value, section.onChange)))}
-            </React.Fragment>
+          {heading ? <MenuGroup label={heading}>{mainRows()}</MenuGroup> : mainRows()}
+          {sections.map((section) => (
+            <MenuGroup key={section.label} label={section.label}>
+              {section.options.map((option) => choice(option, option[0] === section.value, section.onChange, null, say))}
+            </MenuGroup>
           ))}
           {actions.length ? <MenuDivider /> : null}
-          {actions.map(actionRow(close))}
+          {actionRows(actions, close)}
         </ContextMenu>
       ) : null}
     </>
@@ -425,8 +478,9 @@ function MenuSelect({ value, onChange, options, label, block, icon: TriggerIcon,
 
 // A button that opens a small action menu (the Users rows' Export / Import,
 // a clone row's "more"). items: [{icon, label, title, onClick, danger?,
-// disabled?}]; `iconOnly` makes the trigger a square icon button whose
-// label is its tooltip.
+// disabled?}], a {heading} among them labelling the rows after it;
+// `iconOnly` makes the trigger a square icon button whose label is its
+// tooltip.
 function ActionMenu({ label, icon: Icon, items, disabled, iconOnly = false }) {
   const [menu, close, triggerProps, triggerRef] = useDropdown();
   const id = useId(); // the trigger's: it names the menu
@@ -440,11 +494,11 @@ function ActionMenu({ label, icon: Icon, items, disabled, iconOnly = false }) {
       </button>
       {menu ? (
         <ContextMenu x={menu.x} y={menu.y} anchorRight onClose={close} ignoreRef={triggerRef} aria-labelledby={id}>
-          {items.map(actionRow(close))}
+          {actionRows(items, close)}
         </ContextMenu>
       ) : null}
     </>
   );
 }
 
-export { ContextMenu, useMenuTrigger, MenuScope, MenuItem, MenuButton, MenuLabel, MenuDivider, menuGroups, SubMenuItem, MenuSelect, ActionMenu, useInMenu };
+export { ContextMenu, useMenuTrigger, MenuScope, MenuItem, MenuButton, MenuLabel, MenuGroup, MenuDivider, menuGroups, SubMenuItem, MenuSelect, ActionMenu, useInMenu };

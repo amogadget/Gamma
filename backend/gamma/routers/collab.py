@@ -16,7 +16,7 @@ from fastapi.responses import JSONResponse
 
 from .. import collab, version
 from ..auth import (ANONYMOUS_NAME, SESSION_COOKIE, actor_of, is_link_visitor, link_name, link_ratelimit,
-                    note_share_miss, require_ws_writer, requested_ws, resolve_ws, session_lookup,
+                    note_share_miss, person_of, require_ws_writer, requested_ws, resolve_ws, session_lookup,
                     share_lookup, share_scope, share_via, workspace_access, writer_client)
 from ..blocks_store import is_op_page
 from ..db import connect_pages_db
@@ -45,15 +45,21 @@ def _scope_page(request: Request, ws: str, page_id: str):
 @router.post("/pages/{page_id}/ops")
 def post_ops(page_id: str, payload: OpsRequest, request: Request):
     """Apply a batch of block ops to a page: ``{client, batch?, ops,
-    cursor?}`` → ``{seq, at, ops, ink_conflicts?}`` with the ops as applied
-    (positions the server had to re-key carry their final value) and each
-    ink merge's report by block. ``cursor`` (``{block, anchor, head}``, the
-    writer's caret in the text after the batch) is fanned out with the
-    batch and stored as the writer's presence. A batch id already applied
-    for this client gets the same answer again (without reports), nothing
-    re-applied. A refused batch: ``{detail, missing?, conflict?, index?}``
-    (gamma/ops.py ``OpError``; ``locked``, a 403: the work-folder rule
-    keeps that op's file or folder to its vault). ``client`` is the writer's
+    cursor?}`` → ``{seq, at, ops, ink_conflicts?, changes?}`` with the ops
+    as applied (positions the server had to re-key carry their final value),
+    each ink merge's report by block and, for a person's batch
+    (``auth.person_of``), the suggestions it made, updated, dropped or
+    closed (gamma/change_tracking.py; ``{rows, dropped, closed}``, as the
+    fan-out carries them to the page's editors). ``cursor`` (``{block,
+    anchor, head}``, the writer's caret in the text after the batch) is
+    fanned out with the batch and stored as the writer's presence. A batch
+    id already applied for this client gets the same answer again (without
+    reports), nothing re-applied. A refused batch: ``{detail, missing?,
+    conflict?, index?}`` (gamma/ops.py ``OpError``; ``locked``, a 403: the
+    work-folder rule keeps that op's file or folder to its vault;
+    ``untrackable``, a 403: in Reviewing, a change too large to keep as a
+    suggestion), or 423 ``page_reading`` for a page the writer set to
+    Reading (gamma/page_reading.py), the whole batch. ``client`` is the writer's
     as ``auth.writer_client`` takes it: the vault's and the mirror's names
     only from an integration token. A workspace editor or an edit share. Sync
     def, like every endpoint that touches a database: the batch may wait on
@@ -71,7 +77,7 @@ def post_ops(page_id: str, payload: OpsRequest, request: Request):
     try:
         result = commit_ops(ws, page_id, client_ops(ops, client), actor=actor_of(request), client=client,
                             share_scoped=scope is not None, cursor=cursor, batch_id=payload.batch[:64],
-                            via=share_via(request))
+                            via=share_via(request), person=person_of(request, client))
     except OpError as e:
         body = {"detail": e.detail, **({"missing": e.missing} if e.missing else {}),
                 **({"conflict": e.conflict, "index": e.index} if e.conflict else {})}
@@ -79,6 +85,8 @@ def post_ops(page_id: str, payload: OpsRequest, request: Request):
     out = {"seq": result["seq"], "at": result["at"], "ops": result["ops"]}
     if "ink_conflicts" in result:  # each ink merge's {clean, lost_ours, returned} by block (handwriting.md "Two writers")
         out["ink_conflicts"] = result["ink_conflicts"]
+    if "changes" in result:  # the writer's suggestions the batch made, updated, dropped or closed (gamma/change_tracking.py)
+        out["changes"] = result["changes"]
     return out
 
 

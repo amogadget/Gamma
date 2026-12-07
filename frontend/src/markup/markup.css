@@ -99,6 +99,7 @@
 .textBoxText :is(ul, ol) { padding-left: 1.5em; }
 .textBoxText ul { list-style-type: disc; }
 .textBoxText li:has(> .mdTaskCheckbox) { list-style: none; }
+/* ui-allow inherit-size: a checkbox input, which the control reset does not zoom */
 .textBoxText .mdTaskCheckbox { font-size: inherit; width: 0.9em; height: 0.9em; margin: 0 0.3em 0 -1.2em; vertical-align: -0.1em; }
 .textBoxText blockquote { font-style: italic; }
 .textBoxText :is(code, pre) { font-family: "Courier New", Courier, "Liberation Mono", monospace; font-size: 1em; } /* ds-allow: the PDF export's Courier (text_boxes.md) */
@@ -145,6 +146,7 @@
 .textBox:not(.auto) .mdImg:not([width]) { width: 100%; height: auto; }
 /* The block editor in the box's own type, not the notes'. */
 .textBoxEditor.blockEditorCm { min-height: 0; }
+/* ui-allow inherit-size: CodeMirror's scroller, not a control */
 .textBoxEditor.blockEditorCm .cm-scroller { font-size: inherit; line-height: inherit; }
 .textBoxEditor.blockEditorCm .cm-content { color: inherit; caret-color: currentColor; }
 .textBoxEditor.blockEditorCm .cm-line.cmHeadLine { line-height: inherit; }
@@ -273,3 +275,46 @@
   font-size: var(--fs-xs);
   cursor: default;
 }
+
+/* --- The page's suggestions on a surface (markup/ReviewLayer.jsx) --------- */
+/* Over the ink, a placed block that is a suggestion, or whose change the
+   chat shows, framed solid in the green of what was added, with its
+   buttons by the frame in screen pixels; only the buttons take the
+   pointer. The frame's place (inline: its left, top, width and height) is
+   the page's. Where a change moved or resized the block, a dashed frame
+   stays where it was; one deleted is a dashed frame in the red of what
+   went at its old place, a drawing's strokes faded in it. */
+.reviewLayer {
+  position: absolute;
+  inset: 0;
+  z-index: 7;
+  pointer-events: none;
+}
+.reviewObjectFrame {
+  position: absolute;
+  border: 1.5px solid var(--ok);
+  border-radius: var(--radius-xs);
+  background: color-mix(in srgb, var(--ok) 6%, transparent);
+  pointer-events: none;
+}
+.reviewObjectFrame.was { border-style: dashed; border-color: color-mix(in srgb, var(--ok) 60%, transparent); background: none; }
+.reviewObjectFrame.gone { border-style: dashed; border-color: var(--danger); background: var(--danger-bg); }
+.reviewGoneInk { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; opacity: 0.35; pointer-events: none; }
+/* The strokes a suggestion changed in a drawing (ink/InkLayer.jsx
+   InkReview), drawn again over it in one colour each: those it added or
+   changed in the green of what was added, those it erased faded in the
+   red of what went. */
+.inkReviewFlood.added { flood-color: var(--ok); flood-opacity: 0.55; }
+.inkReviewFlood.erased { flood-color: var(--danger); flood-opacity: 0.3; }
+/* The buttons, placed by ReviewLayer inside its page; the tag's padding is
+   the gap to the frame above or below it, and passes the pointer through.
+   Their pill (app.css .reviewBtns) floats over the page. */
+.reviewTag {
+  position: absolute;
+  width: max-content;
+  max-width: min(30rem, 100%);
+  padding: var(--space-1) 0;
+  pointer-events: none;
+}
+.reviewTagBox { display: flex; pointer-events: auto; }
+.reviewTagBox > .reviewBtns { margin: 0; box-shadow: var(--shadow-2); }

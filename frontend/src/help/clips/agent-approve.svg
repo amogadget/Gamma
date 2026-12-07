@@ -1,0 +1,139 @@
+<svg viewBox="0 0 320 200" xmlns="http://www.w3.org/2000/svg" focusable="false" data-len="5.7" data-beats="0.4 1 2.3 4.25" aria-label="Asked to file three pages, the chat asks on a card; Allow once moves them into the folder">
+  <!-- The library agent asks first (docs/user_guide/user_guide.md "The
+       library agent"; chat/ApprovalCard.jsx, ApprovalShell.jsx,
+       chat/approvals.js, ai_tools/organizing.py _move_line). On the left the
+       library in its list view: the folder Project, holding 2 pages (the count
+       column), and three pages at the library's root. In Chat a request
+       lands (to file them into Project), and the reply stops at an approval
+       card (.chatApproval: accent edge and tint): its caption with the
+       shield (Approval needed and the permission), its head (Move 3 pages
+       to Project), the box with one line per page (the three titles, as wide as
+       in the library), then the answers, wrapped as a dock-wide chat wraps
+       them (.chatApprovalActions is flex-wrap): Allow once (primary) on the
+       first row, Allow in this chat and Always allow (plain buttons, their
+       words as bars) on the second, Don't allow left out for width. Nothing
+       has moved yet. Allow once is pressed: the answers give way to the
+       card's status (Allowed. Gamma AI goes on), so the card closes up to
+       its shorter height, and it goes quiet (.chatApproval.sent); the three
+       pages go into Project one after another, its count turns from 2 to 5 and
+       the folder row swells; under the reply its changes (ChangesCard: the
+       head, Changed in your library, over the row) show the move with its
+       frameless undo. The question's bubble and the changes' edge (accent
+       in the app) are drawn neutral, so the accent is the ask: the card
+       while it waits and its Allow once. The pointer rests in the library's
+       emptied space.
+       Beats: 0.4 the request, 1 the card, 2.3 Allow once, 4.25 the change
+       listed with its undo. -->
+
+  <!-- the library: its list, the folder Project and three pages at the root -->
+  <rect class="m-card" x="12" y="12" width="128" height="176" rx="6" />
+  <text class="m-label" x="24" y="26">Library</text>
+  <path class="m-rule" d="M12 32H140" />
+  <g class="m-pulse" style="--m-at: 3.5">
+    <path class="m-glyph" d="M20 45a1 1 0 0 1 1-1h3.5l1.5 1.5h5a1 1 0 0 1 1 1V52a1 1 0 0 1-1 1H21a1 1 0 0 1-1-1Z" />
+    <text class="m-label" x="40" y="54">Project</text>
+    <text class="m-label-dim m-leave" style="--m-at: 3.25" x="120" y="54">2</text>
+    <text class="m-label m-light" style="--m-at: 3.3" x="120" y="54">5</text>
+  </g>
+  <!-- each page drawn where it ends, just under the folder's row, and
+       carried there from its own row as it fades into the folder -->
+  <g class="m-leave" style="--m-at: 2.6">
+    <g class="m-move" style="--m-at: 2.6; --m-dx: 0; --m-dy: 12">
+      <path class="m-glyph" d="M24 56h6l3 3v9h-9Z" />
+      <rect class="m-line-dim" x="40" y="60" width="60" height="4" rx="2" />
+    </g>
+  </g>
+  <g class="m-leave" style="--m-at: 2.7">
+    <g class="m-move" style="--m-at: 2.7; --m-dx: 0; --m-dy: 36">
+      <path class="m-glyph" d="M24 56h6l3 3v9h-9Z" />
+      <rect class="m-line-dim" x="40" y="60" width="72" height="4" rx="2" />
+    </g>
+  </g>
+  <g class="m-leave" style="--m-at: 2.8">
+    <g class="m-move" style="--m-at: 2.8; --m-dx: 0; --m-dy: 60">
+      <path class="m-glyph" d="M24 56h6l3 3v9h-9Z" />
+      <rect class="m-line-dim" x="40" y="60" width="52" height="4" rx="2" />
+    </g>
+  </g>
+
+  <!-- Chat: its header, the request -->
+  <rect class="m-card" x="148" y="12" width="160" height="176" rx="6" />
+  <path class="m-glyph" d="M155 19h.01M158 19h.01M155 22h.01M158 22h.01M155 25h.01M158 25h.01" />
+  <text class="m-label" x="164" y="26">Chat</text>
+  <path class="m-glyph" d="M296 19l5 5M301 19l-5 5" />
+  <path class="m-rule" d="M148 32H308" />
+  <g class="m-appear" style="--m-at: 0.4">
+    <rect class="m-well" x="220" y="36" width="80" height="16" rx="8" />
+    <rect class="m-line" x="228" y="42" width="56" height="4" rx="2" />
+  </g>
+
+  <!-- the approval card: it opens downward, waits with its answers on two
+       rows, then closes up to the status and goes quiet -->
+  <g transform="translate(156 56)">
+    <g class="m-grow-y" style="--m-at: 1">
+      <rect class="m-card m-light" style="--m-at: 2.45" x="0" y="0" width="144" height="76" rx="6" />
+      <g class="m-leave" style="--m-at: 2.45">
+        <rect class="m-card" x="0" y="0" width="144" height="100" rx="6" />
+        <rect class="m-chip-on" x="0" y="0" width="144" height="100" rx="6" />
+      </g>
+      <path class="m-glyph-on" d="M12 5l4 1.5v3c0 2.5-1.8 4.3-4 5-2.2-.7-4-2.5-4-5v-3Z" />
+      <rect class="m-line-dim" x="20" y="8" width="64" height="4" rx="2" />
+      <path class="m-glyph-on" d="M8 19a1 1 0 0 1 1-1h3l1.5 1.5H18a1 1 0 0 1 1 1V25a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1Z" />
+      <rect class="m-line" x="24" y="20" width="76" height="4" rx="2" />
+      <rect class="m-card" x="8" y="28" width="128" height="28" rx="3" />
+      <rect class="m-line-dim" x="16" y="32" width="60" height="4" rx="2" />
+      <rect class="m-line-dim" x="16" y="40" width="72" height="4" rx="2" />
+      <rect class="m-line-dim" x="16" y="48" width="52" height="4" rx="2" />
+    </g>
+  </g>
+  <!-- its answers, then its status once one is given -->
+  <g class="m-leave" style="--m-at: 2.45">
+    <g transform="translate(156 56)">
+      <g class="m-grow-y" style="--m-at: 1">
+        <rect class="m-chip-on" x="8" y="60" width="92" height="16" rx="6" />
+        <text class="m-label-on" x="16" y="72">Allow once</text>
+        <rect class="m-chip" x="8" y="80" width="64" height="16" rx="6" />
+        <rect class="m-line-dim" x="16" y="86" width="38" height="4" rx="2" />
+        <rect class="m-chip" x="76" y="80" width="52" height="16" rx="6" />
+        <rect class="m-line-dim" x="84" y="86" width="32" height="4" rx="2" />
+      </g>
+    </g>
+  </g>
+  <rect class="m-line-dim m-light" style="--m-at: 2.55" x="164" y="120" width="64" height="4" rx="2" />
+
+  <!-- under the reply, its changes: the edge, the head (Changed in your
+       library), the move with its undo -->
+  <g class="m-appear" style="--m-at: 4.25">
+    <path class="m-rule" d="M160 136V160" />
+    <rect class="m-line-dim" x="168" y="140" width="76" height="4" rx="2" />
+    <path class="m-glyph" d="M168 151a1 1 0 0 1 1-1h3l1.5 1.5H178a1 1 0 0 1 1 1V157a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1Z" />
+    <rect class="m-line-dim" x="184" y="152" width="64" height="4" rx="2" />
+    <path class="m-glyph" d="M287.5 148l-3.5 3.5 3.5 3.5M284 151.5h7.5a4.25 4.25 0 0 1 0 8.5" />
+  </g>
+
+  <!-- the composer: +, the field with its placeholder, Send (neutral, so
+       the accent is only the ask) -->
+  <path class="m-rule" d="M148 163H308" />
+  <circle class="m-chip" cx="164" cy="176" r="8" />
+  <path class="m-glyph" d="M160.5 176h7M164 172.5v7" />
+  <rect class="m-well" x="176" y="167" width="104" height="18" rx="6" />
+  <rect class="m-line-dim" x="184" y="174" width="32" height="4" rx="2" />
+  <circle class="m-chip" cx="292" cy="176" r="8" />
+  <path class="m-glyph" d="M292 180v-8M288.5 175.5l3.5-3.5 3.5 3.5" />
+
+  <!-- the hand: into the card's free corner, right of its second row of
+       answers, to Allow once (beside its words), then aside -->
+  <g class="m-leave" style="--m-at: 2.45">
+    <circle class="m-halo m-light" style="--m-at: 2.05" cx="244" cy="124" r="9" />
+  </g>
+  <circle class="m-ripple m-press" style="--m-at: 2.3" cx="244" cy="124" r="7" />
+  <g class="m-move" style="--m-at: 3.6; --m-dx: 172; --m-dy: -28">
+    <g class="m-move" style="--m-at: 1.6; --m-dx: 46; --m-dy: 14">
+      <g class="m-move" style="--m-at: 0.3; --m-dx: 26; --m-dy: 14">
+        <g transform="translate(70.4 150.4) scale(0.8)">
+          <path class="m-pointer" d="M2 2 L2 20 L7 15.5 L10.5 23 L14 21.5 L10.5 14 L17 14 Z" />
+        </g>
+      </g>
+    </g>
+  </g>
+</svg>

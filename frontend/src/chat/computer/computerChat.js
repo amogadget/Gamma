@@ -47,6 +47,7 @@ import { T, t } from "../../shared/i18n/i18n.js";
 import { agentWorking, sinceText } from "../../vault/vaultState.js";
 import { GAMMA, agentChoice, agentLabel } from "../agents.js";
 import { stepsSummary, toolWords } from "../agentSteps.js";
+import { skillsOf } from "../skills.js";
 
 // How long a message may be (the server's cap).
 export const TEXT_MAX = 20000;
@@ -110,12 +111,12 @@ const passages = (selections) =>
 // agent picked, the model, effort and speed, none sent when it is the
 // agent's default, and where a conversation that begins works (`dir`: an
 // offered directory's id, "" for one of its own; null, not sent, for the
-// conversation's own), and the skill the message runs (`skill`: {id, name,
-// args}, chat/skills.js splitSkill; its text is then the arguments).
-export function turnBody(id, bucket, text, selections = [], choice = null, skill = null) {
+// conversation's own), and the skills the message runs (`skills`: [{id,
+// name, args}], chat/skills.js skillsIn; its text keeps their mentions).
+export function turnBody(id, bucket, text, selections = [], choice = null, skills = []) {
   return {
     id, bucket, text: String(text || "").trim(), selections: passages(selections),
-    ...(skill ? { skill } : {}),
+    ...(skills?.length ? { skills } : {}),
     ...(choice?.agent ? { agent: choice.agent } : {}),
     ...(choice?.model ? { model: choice.model } : {}), ...(choice?.effort ? { effort: choice.effort } : {}),
     ...(choice?.speed ? { speed: choice.speed } : {}),
@@ -156,9 +157,9 @@ export function lastEnded(conversation) {
 // choice for it in this tab (`picked`), else what its newest turn ran with
 // (the agent's message keeps `model`, `effort` and `speed`, null for the
 // default; one from before it kept them says nothing), each kept only
-// while the agent still lists it; "" is the agent's default. `shown` is
-// the model the chip names: the one chosen, else the agent's default, else
-// its first.
+// while the agent still lists it, but for Flex, which the chat no longer
+// picks; "" is the agent's default. `shown` is the model the chip names:
+// the one chosen, else the agent's default, else its first.
 export function modelChoice(models, conversation = null, picked = null) {
   const listed = models || [];
   const ran = (conversation?.messages || []).findLast((m) => m.role === "agent"
@@ -167,13 +168,9 @@ export function modelChoice(models, conversation = null, picked = null) {
   const model = listed.some((m) => m.id === said?.model) ? said.model : "";
   const shown = listed.find((m) => m.id === model) || listed.find((m) => m.default) || listed[0] || null;
   const effort = said?.effort && (shown?.efforts || []).includes(said.effort) ? said.effort : "";
-  const speed = said?.speed && (shown?.speeds || []).includes(said.speed) ? said.speed : "";
+  const speed = said?.speed && said.speed !== "flex" && (shown?.speeds || []).includes(said.speed) ? said.speed : "";
   return { model, effort, speed, shown };
 }
-
-// What the model chip reads: the model's name and the effort chosen
-// ("GPT-5.5 · high").
-export const modelDisplay = (choice) => [choice?.shown?.label || choice?.shown?.id || "", choice?.effort || ""].filter(Boolean).join(" · ");
 
 // Whether the strip's menu offers Continue in a terminal: the server says
 // the conversation has a session a terminal can continue (`info.session`),
@@ -327,14 +324,16 @@ export function turnChanges(message) {
 }
 
 // The person's message a failed turn answered, what Retry sends again
-// ({text, selections, skill}: `skill` null for a message that ran none);
-// null when there is none or the turn is not the conversation's newest.
+// ({text, selections, skills}, chat/skills.js skillsOf: one from before
+// several reads with its mention); null when there is none or the turn is
+// not the conversation's newest.
 export function retryOf(conversation, message) {
   const messages = conversation?.messages || [];
   const at = messages.indexOf(message);
   const asked = at > 0 ? messages[at - 1] : null;
-  if (message?.state !== "failed" || at !== messages.length - 1 || asked?.role !== "user" || !(asked.text || asked.skill)) return null;
-  return { text: asked.text || "", selections: asked.selections || [], skill: asked.skill || null };
+  const { skills, text } = skillsOf(asked);
+  if (message?.state !== "failed" || at !== messages.length - 1 || asked?.role !== "user" || !text.trim()) return null;
+  return { text, selections: asked.selections || [], skills };
 }
 
 // How a turn ended, when it did not answer: the reason it failed (the
@@ -446,8 +445,8 @@ export function workPlace(info, conversation, dirs = [], picked = null, used = [
   return { pick, value, options: known ? options : [...options, [value, text]], text };
 }
 
-// The composer chip's hint on an agent of its menu that cannot answer now
-// (chat/AgentChip.jsx): {text, problem, title}, "offline" for another
+// The agent picker's hint on an agent of its menu that cannot answer now
+// (chat/AgentPicker.jsx): {text, problem, title}, "offline" for another
 // computer that is away, "not ready" (amber: `problem`) for an agent with a
 // problem, the whole of it as the row's title; null for one that can. The
 // row stays pickable: the chat then says why.
@@ -611,8 +610,8 @@ export function stripLine(info, live = null, now = new Date()) {
 // is not known to be unable to run (the server refuses the rest, with its
 // reason). Another computer that is away takes none: the server queues
 // nothing for it.
-export function canSend(info, conversation, text, skill = null) {
-  return (!!String(text || "").trim() || !!skill) && !liveTurn(conversation) && !info?.turn && !info?.paused
+export function canSend(info, conversation, text) {
+  return !!String(text || "").trim() && !liveTurn(conversation) && !info?.turn && !info?.paused
     && info?.ready !== false && !awayFrom(info);
 }
 
@@ -677,7 +676,8 @@ export function shownMessages(conversation, info) {
   const vault = info?.dir?.kind === "vault";
   return (conversation?.messages || []).flatMap((m) => {
     if (m.role === "user") {
-      return [{ id: m.id, role: "user", text: m.text || "", passages: passagesOf(m.selections), ...(m.skill ? { skill: m.skill } : {}) }];
+      const { skills, text } = skillsOf(m);
+      return [{ id: m.id, role: "user", text, passages: passagesOf(m.selections), ...(skills.length ? { skills } : {}) }];
     }
     const live = isLive(m);
     const by = m.label || label;

@@ -1,7 +1,29 @@
 import { readFile } from "node:fs/promises";
 import http from "node:http";
-import { Account, FAKE_AI_MODELS, aiModelsAnswer, fakeAiModels, guideProgress, live, wanted } from "../harness.mjs";
+import { Account, FAKE_AI_MODELS, aiModelsAnswer, arrived, fakeAiModels, guideProgress, live, wanted } from "../harness.mjs";
 import { TOURS } from "../../../src/guide/tours/index.js";
+
+// The chat's place as its reader sees it, put in the page (so a frame's
+// callback can read it too): window.chatPlace() is the row at the top of
+// the view (its data-msg-idx), how far into it the view starts, and whether
+// it is drawn (a row far from the view stands empty: ChatTranscript);
+// window.chatSettled() is whether every row within a view of it is drawn.
+export const chatProbes = (page) => page.evaluate(() => {
+  const box = () => document.querySelector(".chatMessages");
+  window.chatPlace = () => {
+    const top = box().getBoundingClientRect().top;
+    const at = [...box().querySelectorAll(".chatBubbleRow")].find((r) => r.getBoundingClientRect().bottom > top);
+    return { idx: at.dataset.msgIdx, offset: top - at.getBoundingClientRect().top, drawn: at.childElementCount > 0 };
+  };
+  window.chatSettled = () => {
+    const view = box().getBoundingClientRect();
+    return [...box().querySelectorAll(".chatBubbleRow")].every((r) => {
+      const at = r.getBoundingClientRect();
+      return at.bottom < view.top - view.height || at.top > view.bottom + view.height || r.childElementCount > 0;
+    });
+  };
+});
+
 export async function chatNavigationScenarios(env) {
   const { server, browser, alice, bob, makePdf, step, until, assert, assertEq, assertNoProblems, openPage, flags } = env;
   if (!wanted("chat navigation")) return;
@@ -917,13 +939,15 @@ export async function chatNavigationScenarios(env) {
     const chatPage = await admin.api("/api/pages", { method: "POST", body: { title: "Refused network" } });
     const ctx = await admin.context(browser);
     const page = await openPage(ctx, `${server.base}/?ws=${admin.ws}&page=${chatPage.id}`);
-    const proxyPane = page.locator('.settingsPane .setHead[data-setting="Network proxy"]');
+    // Server, at its Network proxy section (the `proxy` entry point).
+    const proxyPane = page.locator('.settingsPane .setSection[data-setting="Network proxy"]');
     try {
-      // The login check: the strip names the network, and Fix… opens Network proxy.
+      // The login check: the strip names the network, and Fix… opens Server at Network proxy.
       const strip = page.locator(".chatHealthStrip", { hasText: "OpenAI refused this server's network" });
       await strip.waitFor();
       await strip.getByRole("button", { name: "Fix…" }).click();
       await proxyPane.waitFor();
+      await until(() => proxyPane.evaluate((el) => el === document.activeElement), { what: "the jump to land on Network proxy" });
       await page.keyboard.press("Escape");
       await proxyPane.waitFor({ state: "detached" });
       // A chat: the card says the key is kept, and its fix is the proxy.
@@ -1078,7 +1102,7 @@ export async function chatNavigationScenarios(env) {
     } finally { await ctx.close(); }
   });
 
-  await step("chat navigation: the effort and speed menus offer the model's own levels, the nearest effort is sent, and a reply names them", async () => {
+  await step("chat navigation: the model chip's effort slider offers the model's own levels and its Fast button a model that has it, the nearest effort is sent, and a reply names them", async () => {
     await alice.api("/api/chats/home", { method: "PUT", body: { messages: [] } });
     // One page load per model: its levels and speed tiers (the provider's
     // listing, models.dev or the wire itself, pinned by the backend tests)
@@ -1108,15 +1132,38 @@ export async function chatNavigationScenarios(env) {
       return { ctx, page };
     };
     const chip = (page) => page.locator(".chatModelChip .uiSelectBtn");
-    // The speed shows as a glyph, not a word: the chip's text names the model
-    // and effort, the glyph and the tooltip the tier.
+    // What the chip reads: the model, then its effort.
+    const reads = (page, want, what) => until(async () =>
+      (await chip(page).locator(".chatModelText, .chatModelEffort").allInnerTexts()).join(" ") === want, { what });
+    // The speed shows as a glyph, not a word: the glyph and the tooltip the tier.
     const chipSpeed = async (page) => [await chip(page).locator(".chatSpeedGlyph").count(),
       await chip(page).getAttribute("title")];
-    // The choices' own words: a model row's connection after its name, and
-    // the menu's "All models…" row, are not choices of these sections.
-    const menuItems = (page) => page.locator(".uiSelectMenu [role=menuitemradio] .ctxMenuText").allInnerTexts();
-    // Until model-info answers, the menu offers the generic levels: wait for the model's own.
-    const menuShows = (page, want, what) => until(async () => (await menuItems(page)).join() === want, { what });
+    const panel = (page) => page.locator(".modelPanel");
+    const effort = (page) => panel(page).getByRole("slider", { name: "Reasoning effort", exact: true });
+    const fast = (page) => panel(page).getByRole("button", { name: "Fast", exact: true });
+    const reset = (page) => panel(page).getByRole("button", { name: "Reset to default", exact: true });
+    const says = (page, stop) => until(async () => (await effort(page).getAttribute("aria-valuetext")) === stop, { what: `the slider on ${stop}` });
+    // Where stop `i` of `n` is: half a thumb (the control's height) in from the ends.
+    const stopAt = async (page, i, n) => {
+      const box = await effort(page).boundingBox();
+      return [box.x + box.height / 2 + (box.width - box.height) * i / (n - 1), box.y + box.height / 2];
+    };
+    // The slider's stops, each pressed: it says the stop, and its thumb
+    // glides there. Until model-info answers it has the generic levels: wait
+    // for the model's own.
+    const pressStops = async (page, stops) => {
+      await arrived(panel(page));
+      await until(async () => (await effort(page).getAttribute("max")) === String(stops.length - 1), { what: "the model's own levels" });
+      for (const [i, stop] of stops.entries()) {
+        const at = await stopAt(page, i, stops.length);
+        await page.mouse.click(...at);
+        await says(page, stop);
+        await until(async () => {
+          const thumb = await panel(page).locator(".stopSliderThumb").boundingBox();
+          return thumb && Math.abs(thumb.x + thumb.width / 2 - at[0]) < 1;
+        }, { what: `the thumb on ${stop}` });
+      }
+    };
     // The pick is an account preference: wait for it to reach the profile
     // before the next page load reads it.
     const saved = (effort) => until(async () => ((await alice.api("/api/prefs/profile")).value?.chatEffort || "") === effort,
@@ -1132,11 +1179,27 @@ export async function chatNavigationScenarios(env) {
     let { ctx, page } = await load(["low", "medium", "high", "xhigh"]);
     try {
       await chip(page).click();
-      await menuShows(page, "model,Default,low,medium,high,xhigh", "the model's own levels");
-      await page.locator(".uiSelectMenu .ctxMenuItem", { hasText: "xhigh" }).click();
-      await until(async () => (await chip(page).innerText()) === "model · xhigh", { what: "the chip names the effort" });
+      // nothing picked: a bare track, and the first stop can be pressed like any other
+      await says(page, "Default");
+      assertEq(await panel(page).locator(".stopSliderThumb").count(), 0, "no thumb with no effort picked");
+      assertEq(await reset(page).isDisabled(), true, "nothing to reset");
+      await pressStops(page, ["Low", "Medium", "High", "Extra high"]);
+      // dragged from one stop to another, and the keys
+      await page.mouse.move(...await stopAt(page, 3, 4));
+      await page.mouse.down();
+      await page.mouse.move(...await stopAt(page, 1, 4), { steps: 8 });
+      await page.mouse.up();
+      await says(page, "Medium");
+      await effort(page).press("Home");
+      await says(page, "Low");
+      await effort(page).press("ArrowRight");
+      await says(page, "Medium");
+      await effort(page).press("End");
+      await reads(page, "model Extra high", "the chip names the effort, the panel still open");
+      await page.keyboard.press("Escape");
+      await panel(page).waitFor({ state: "detached" });
       assertEq((await send(page)).join(), "xhigh,", "the effort, and no speed tier to ask for");
-      await page.locator(".chatMsgModel", { hasText: "model · xhigh" }).waitFor();
+      await page.locator(".chatMsgModel", { hasText: "model · Extra high" }).waitFor();
       await saved("xhigh");
       assertNoProblems(page);
     } finally { await ctx.close(); }
@@ -1145,42 +1208,41 @@ export async function chatNavigationScenarios(env) {
     await alice.api("/api/chats/home", { method: "PUT", body: { messages: [] } });
     ({ ctx, page } = await load(["low", "medium", "high"]));
     try {
-      await until(async () => (await chip(page).innerText()) === "model · high", { what: "the nearest level" });
+      await reads(page, "model High", "the nearest level");
       assertEq((await send(page)).join(), "high,");
-      await page.locator(".chatMsgModel", { hasText: "model · high" }).waitFor();
+      await page.locator(".chatMsgModel", { hasText: "model · High" }).waitFor();
       await chip(page).click();
-      await page.locator(".uiSelectMenu .ctxMenuItem", { hasText: "Default" }).click();
-      await until(async () => (await chip(page).innerText()) === "model", { what: "Default leaves the effort out" });
+      await reset(page).click();
+      await reads(page, "model", "Reset leaves the effort out");
       await saved("");
       assertNoProblems(page);
     } finally { await ctx.close(); }
 
-    // A model with no effort control and no speed tiers: neither section.
+    // A model with no effort control and no speed tiers: the models alone.
     ({ ctx, page } = await load([]));
     try {
       await chip(page).click();
-      await menuShows(page, "model", "no effort levels to offer");
-      assertEq(await page.locator(".uiSelectMenu", { hasText: "Reasoning effort" }).count(), 0);
-      assertEq(await page.locator(".uiSelectMenu", { hasText: "Speed" }).count(), 0);
+      await panel(page).locator(".modelPanelList .modelMenuName", { hasText: "model" }).waitFor();
+      assertEq(await effort(page).count() + await fast(page).count(), 0, "neither knob");
       assertNoProblems(page);
     } finally { await ctx.close(); }
 
-    // A model whose provider sells service tiers: the Speed section offers
-    // its own, the pick rides on the request and the reply names it.
+    // A model whose provider sells a faster route: the Fast button turns it
+    // on, it rides on the request and the reply shows it.
     await alice.api("/api/chats/home", { method: "PUT", body: { messages: [] } });
     ({ ctx, page } = await load(["low", "high"], ["flex", "fast"]));
     try {
       await chip(page).click();
-      await menuShows(page, "model,Default,low,high,Default,flex,fast", "effort then speed");
-      await page.locator(".uiSelectMenu .ctxMenuItem", { hasText: "fast" }).click();
+      await fast(page).click();
       await until(async () => (await chipSpeed(page)).join() === "1,Model, reasoning effort and speed (fast)",
         { what: "the chip carries the speed glyph" });
-      // Both knobs at once: the words are the model and effort, then the glyph.
-      await chip(page).click();
-      await page.locator(".uiSelectMenu .ctxMenuItem", { hasText: "high" }).click();
-      await until(async () => (await chip(page).innerText()) === "model · high", { what: "the chip names both" });
+      assertEq(await fast(page).getAttribute("aria-pressed"), "true", "Fast is on");
+      // Both knobs in one visit: the words are the model and effort, then the glyph.
+      await effort(page).press("End");
+      await reads(page, "model High", "the chip names both");
+      await page.keyboard.press("Escape");
       assertEq((await send(page)).join(), "high,fast");
-      const foot = page.locator(".chatMsgModel", { hasText: "model · high" });
+      const foot = page.locator(".chatMsgModel", { hasText: "model · High" });
       await foot.waitFor();
       assertEq(await foot.locator(".chatSpeedGlyph").count(), 1, "the reply's foot carries the glyph too");
       await until(async () => ((await alice.api("/api/prefs/profile")).value?.chatSpeed || "") === "fast",
@@ -1194,7 +1256,9 @@ export async function chatNavigationScenarios(env) {
     try {
       await until(async () => (await chipSpeed(page)).join() === "0,Model, reasoning effort and speed",
         { what: "no speed to ask for" });
-      assertEq(await page.locator(".uiSelectMenu", { hasText: "Speed" }).count(), 0);
+      await chip(page).click();
+      await effort(page).waitFor();
+      assertEq(await fast(page).count(), 0, "no Fast button");
       assertNoProblems(page);
     } finally { await ctx.close(); }
 
@@ -1202,9 +1266,8 @@ export async function chatNavigationScenarios(env) {
     try {
       await until(async () => (await chipSpeed(page))[0] === 1, { what: "the kept speed" });
       await chip(page).click();
-      // The second "Default" is the Speed section's (effort's comes first).
-      await page.locator(".uiSelectMenu .ctxMenuItem", { hasText: "Default" }).last().click();
-      await until(async () => (await chipSpeed(page))[0] === 0, { what: "Default drops the speed" });
+      await fast(page).click();
+      await until(async () => (await chipSpeed(page))[0] === 0, { what: "Fast off drops the speed" });
       // Saved before the page closes: the groups after this one on the worker share alice.
       await until(async () => ((await alice.api("/api/prefs/profile")).value?.chatSpeed || "") === "",
         { what: "the profile drops the speed" });
@@ -1216,10 +1279,10 @@ export async function chatNavigationScenarios(env) {
   });
 
   // Two connections (docs/dev/ai.md "Models for each task"): every
-  // connection's models serve the chat. The chip lists the model in use and
-  // the favorites; "All models…" opens the menu of every connection's,
-  // grouped by connection (ai/ModelMenu.jsx), and a pick there is the
-  // account's chat model (PUT /api/ai/models/roles, whose rules are
+  // connection's models serve the chat. The chip's panel lists the model in
+  // use and the favorites; its "All models…" turns it into the menu of every
+  // connection's, grouped by connection (ai/ModelMenu.jsx), and a pick there
+  // is the account's chat model (PUT /api/ai/models/roles, whose rules are
   // backend/tests/test_ai_model_roles.py's), which the next message names.
   await step("chat navigation: All models… lists every connection's models by connection; a pick from another connection is the account's chat model and the next message's", async () => {
     await alice.api("/api/chats/home", { method: "PUT", body: { messages: [] } });
@@ -1265,9 +1328,9 @@ export async function chatNavigationScenarios(env) {
       const chip = page.locator(".chatModelChip .uiSelectBtn");
       await until(async () => (await chip.innerText()) === "one", { what: "the chip on the chat model, the first offered" });
       await chip.click();
-      assertEq((await page.locator(".uiSelectMenu [role=menuitemradio] .ctxMenuText").allInnerTexts()).join(), "one",
-        "the quick list: the model in use, no favorites yet");
-      await page.locator(".uiSelectMenu").getByRole("menuitem", { name: "All models…", exact: true }).click();
+      const panel = page.locator(".modelPanel");
+      assertEq((await panel.locator(".modelMenuName").allInnerTexts()).join(), "one", "the panel: the model in use, no chat models yet");
+      await panel.getByRole("button", { name: "All models…", exact: true }).click();
       const all = page.getByRole("listbox", { name: "All models", exact: true });
       await all.waitFor();
       const groups = await all.getByRole("group").evaluateAll((els) => els.map((g) =>
@@ -1352,7 +1415,8 @@ export async function chatNavigationScenarios(env) {
       assert((await chip.getAttribute("title")).includes(reason), "the chip names the reason");
       assert((await input.getAttribute("placeholder")).startsWith("Ask… "), "the plain chat's placeholder");
       await page.locator(".chatModelChip .uiSelectBtn").click();
-      assertEq(await page.locator(".uiSelectMenu [role=menuitemradio] .ctxMenuText").first().innerText(), "model · no tools");
+      await page.locator(".modelPanelPick").click();
+      assertEq(await page.locator(".modelPanelList .modelMenuName").first().innerText(), "model · no tools");
       await page.keyboard.press("Escape");
       await chip.click();
       await until(() => !!checked, { what: "the check posted" });
@@ -1542,7 +1606,7 @@ export async function chatNavigationScenarios(env) {
       // The pill says which limit and where to lift it.
       await pill("Stopped at the tool-round limit").click();
       await note("used its 32 tool rounds").waitFor();
-      assert((await note("used its 32 tool rounds").innerText()).includes("Settings / AI / Tool usage / Tool limits"),
+      assert((await note("used its 32 tool rounds").innerText()).includes("Settings / AI / Tools & permissions / Tool rounds"),
         "the pill names where the limit is set");
 
       // The chat never speaks in the user's name by itself, nor over a draft.
@@ -1915,6 +1979,7 @@ export async function chatNavigationScenarios(env) {
       // 2. The conversation's grant rides along; a read set to ask is declined.
       await page.locator('[title^="Chat settings"]').click();
       const popover = page.locator(".chatSettingsPop");
+      await popover.getByRole("button", { name: /^Each tool/ }).click();
       await popover.getByRole("button", { name: "Fetch documents", exact: true }).click();
       await page.locator(".uiSelectMenu").getByRole("menuitemradio", { name: "Ask", exact: true }).click();
       await page.locator('[title^="Chat settings"]').click();
@@ -1977,149 +2042,346 @@ export async function chatNavigationScenarios(env) {
     }
   });
 
-  await step("chat navigation: the AI's note edits show in their notes as tracked changes — one waiting on its card answered there with the card's answers, one that ran without asking a record to hide or revert", async () => {
-    const notesPage = await alice.api("/api/pages", { method: "POST", body: { title: "Tracked page" } });
-    const one = await alice.api("/api/blocks", { method: "POST", body: { parent_id: notesPage.id, content: "The cavity has a Q of 1e6." } });
-    const two = await alice.api("/api/blocks", { method: "POST", body: { parent_id: notesPage.id, content: "Energy $E = mc$ here.", before: one.position } });
-    // The guide's hint on the first AI change drawn in a note (docs/dev/onboarding.md): every other guide settled, so it is the load's one offer.
-    const { value: profile } = await alice.api("/api/prefs/profile");
-    const settled = Object.fromEntries(Object.values(TOURS).filter((t) => t.id !== "note-review").map((t) => [t.id, { state: "dismissed", version: t.version }]));
-    await alice.api("/api/prefs/profile", { method: "PATCH", body: { set: { tourProgress: settled, suggestTours: true } } });
-    const ctx = await alice.context(browser, { suggestTours: true });
-    await fakeAiModels(ctx);
-    await ctx.addInitScript(() => {
-      localStorage.setItem("gamma-ai-login-check", "off");
-      window.chatBodies = [];
-      window.approvalAnswers = [];
-      const fetch = window.fetch.bind(window);
-      window.fetch = (input, init) => {
-        const url = String(input);
-        if (url.endsWith("/api/ai/chat")) {
-          window.chatBodies.push(JSON.parse(init.body));
-          return Promise.resolve(new Response(new ReadableStream({
-            start(controller) {
-              window.chatStream = {
-                push: (event) => controller.enqueue(new TextEncoder().encode(JSON.stringify(event) + "\n")),
-                finish: () => controller.close(),
-              };
-            },
-          }), { headers: { "Content-Type": "application/x-ndjson" } }));
-        }
-        if (url.includes("/api/ai/approvals/")) {
-          window.approvalAnswers.push({ id: decodeURIComponent(url.split("/").pop()), ...JSON.parse(init.body) });
-          return Promise.resolve(new Response(JSON.stringify({ ok: true }), { headers: { "Content-Type": "application/json" } }));
-        }
-        return fetch(input, init);
-      };
-    });
-    const page = await openPage(ctx, `${server.base}/?ws=${alice.ws}&page=${notesPage.id}`);
-    const push = (event) => page.evaluate((e) => window.chatStream.push(e), event);
-    const input = page.getByRole("combobox", { name: "Message AI" });
-    const row = (block) => page.locator(`.blockRowWrap[data-block-id="${block.id}"]`);
-    const noteText = (block) => alice.api(`/api/blocks/${block.id}`).then((b) => b.content);
-    // What the agent's edit_block call wrote, and the action it reported.
-    const edited = async (block, before, after, extra = {}) => {
-      await alice.api(`/api/blocks/${block.id}`, { method: "PUT", body: { content: after } });
-      return { action: { kind: "edit", tool: "edit_block", mode: "replace", page_id: notesPage.id, block_id: block.id,
-        title: "Tracked page", summary: "Edited a note in “Tracked page”", args: { block_id: block.id },
-        result: `ok — block [${block.id}] updated`, revert: { before, after }, ...extra } };
-    };
-    const send = async (text, n) => {
-      await input.fill(text);
-      await input.press("Enter");
-      await until(() => page.evaluate((count) => window.chatBodies.length === count && !!window.chatStream, n), { what: `message ${n} is sent` });
-    };
-    const finish = async (text) => {
-      await page.evaluate((delta) => { window.chatStream.push({ delta }); window.chatStream.finish(); window.chatStream = null; }, text);
-      await until(async () => !(await page.getByRole("button", { name: "Stop generating", exact: true }).count()), { what: "the reply ends" });
+  // The review steps' account: its Editing / Reviewing mode and its chat model are its own. Made once.
+  let reviewer = null;
+  async function reviewAccount() {
+    if (!reviewer) {
+      await server.manage("create-user", "cn-reviewer", "cn-reviewer-pw");
+      reviewer = await new Account(server, "cn-reviewer", "cn-reviewer-pw").login();
+    }
+    return reviewer;
+  }
+  // A browser on one of the review account's pages once `ready` (a selector) shows, its chat answered through
+  // the server by a scripted stand-in model (scriptedModel), so the server's own rules decide what asks:
+  // `say(text, calls, answer)` sends a message whose turn makes `calls` ([name, args], one after the other's
+  // answer) and then answers `answer`; `answered(answer)` waits for that answer; `text(id)` reads a note.
+  async function reviewChat(pageId, ready, { suggestTours = false } = {}) {
+    const me = await reviewAccount();
+    const model = await scriptedModel();
+    const provider = (await me.api("/api/ai/providers", { method: "POST", body: { protocol: "openai",
+      name: "Stand-in model", api_key: "e2e-review-only", base_url: model.base, models: "review-model" } }))
+      .providers.find((p) => p.base_url === model.base);
+    const ctx = await me.context(browser, { suggestTours });
+    const close = async () => {
+      await ctx.close();
+      await me.api(`/api/ai/providers/${provider.id}`, { method: "DELETE" });
+      await me.api("/api/prefs/ai-review", { method: "PUT", body: { value: false } });
+      await me.api(`/api/chats/${pageId}`, { method: "PUT", body: { messages: [] } });
+      await model.close();
     };
     try {
+      await ctx.addInitScript(() => localStorage.setItem("gamma-ai-login-check", "off"));
+      const page = await openPage(ctx, `${server.base}/?ws=${me.ws}&page=${pageId}`);
+      await page.locator(ready).first().waitFor();
+      if (!(await page.locator(".dockWindow:has(.chatPanel)").count())) {
+        await page.getByRole("button", { name: "View", exact: true }).click();
+        await page.locator(".menuPopover .ctxMenuItem", { hasText: "AI Chat" }).click();
+        await page.keyboard.press("Escape");
+      }
+      const input = page.getByRole("combobox", { name: "Message AI" });
       await input.waitFor();
-      await page.waitForLoadState("networkidle");
-      await send("Tighten both notes", 1);
+      const say = async (text, calls, answer) => {
+        model.turn(calls, answer);
+        await input.fill(text);
+        await input.press("Enter");
+      };
+      const answered = (answer) => page.locator(".chatBubble.ai", { hasText: answer }).waitFor({ timeout: 15000 });
+      const text = async (id) => (await me.api(`/api/blocks/${id}`)).content;
+      return { me, model, page, say, answered, text, close };
+    } catch (err) {
+      await close();
+      throw err;
+    }
+  }
 
-      // 1. An edit that ran without asking: struck out where the old words stood, the new ones tinted, the formula set whole.
-      await push(await edited(one, "The cavity has a Q of 1e6.", "The cavity had a Q of 1e6."));
-      await row(one).locator(".mdDiffView del.mdDiff", { hasText: "has" }).waitFor();
-      assertEq(await row(one).locator(".mdDiffView ins.mdDiff").innerText(), "had");
-      await row(one).locator(".noteReviewBar", { hasText: "Edited by AI" }).waitFor();
-      await page.waitForSelector('[data-guide-offer="note-review"] .guideCard');
-      assertEq(await row(one).locator('[data-guide="notes.review"][data-guide-active]').count(), 1, "the hint points at the note's bar");
-      await page.getByRole("button", { name: "Got it", exact: true }).click();
-      assertEq(await guideProgress(page, "alice", "note-review"), "done");
-      await push(await edited(two, "Energy $E = mc$ here.", "Energy $E = mc^2$ here."));
-      await row(two).locator(".mdDiffView del.mdDiff .katex").waitFor();
-      await row(two).locator(".mdDiffView ins.mdDiff .katex").waitFor();
-      assertEq(await row(two).locator(".katex-error").count(), 0, "both formulas set");
-      if (flags.keep) await page.locator(".blockList").screenshot({ path: `${server.dir}/tracked-changes.png`, animations: "disabled" });
-      // A record, nothing waits on it: no Keep. Two changes on the page: each bar offers Hide all.
-      // Revert waits for the reply, as its row does.
-      assertEq(await row(one).getByRole("button", { name: "Keep", exact: true }).count(), 0, "nothing to approve");
-      assertEq(await row(one).getByRole("button", { name: "Hide all", exact: true }).count(), 1);
-      assert(await row(two).getByRole("button", { name: "Revert", exact: true }).isDisabled(), "no revert while the reply streams");
-      await finish("Tightened both.");
-      await until(() => row(two).getByRole("button", { name: "Revert", exact: true }).isEnabled(), { what: "Revert once the reply ended" });
-
-      // 2. Hide: the note shows its text as it is now.
-      await row(one).getByRole("button", { name: "Hide", exact: true }).click();
-      await until(async () => !(await row(one).locator(".mdDiffView").count()), { what: "a hidden change no longer shows" });
-      assertEq((await row(one).locator(".blockRendered").innerText()).trim(), "The cavity had a Q of 1e6.");
-      assertEq(await row(two).getByRole("button", { name: "Hide all", exact: true }).count(), 0, "one change left: no Hide all");
-      // Its link in the chat draws it again, and opens it.
-      const changeRows = page.locator(".chatChanges", { hasText: "Changed in your notes" }).locator(".chatChange");
-      await changeRows.nth(0).locator(".chatChangeLink").click();
-      await row(one).locator(".mdDiffView del.mdDiff", { hasText: "has" }).waitFor();
-      await row(one).getByRole("button", { name: "Hide", exact: true }).click();
-      await until(async () => !(await row(one).locator(".mdDiffView").count()), { what: "hidden again" });
-
-      // 3. Revert: taken back on the server like the reply's row, which shows it reverted.
-      await row(two).getByRole("button", { name: "Revert", exact: true }).click();
-      await until(async () => (await noteText(two)) === "Energy $E = mc$ here.", { what: "the edit is reverted" });
-      await until(async () => !(await row(two).locator(".mdDiffView, .noteReviewBar").count()), { what: "a reverted change no longer shows" });
-      const changes = page.locator(".chatChanges", { hasText: "Changed in your notes" });
-      await changes.locator(".chatChange.reverted").waitFor();
-      assertEq(await changes.locator(".chatChange.reverted").count(), 1, "only the reverted one is marked");
-      const marked = await until(async () => {
-        const chat = await alice.api(`/api/chats/${notesPage.id}`);
-        const marks = chat.messages.find((m) => m.role === "ai")?.actions?.map((a) => !!a.reverted) || [];
-        return JSON.stringify(marks) === JSON.stringify([false, true]) && marks;
-      }, { what: "the revert from the note is saved on its action, as a row's is" });
-      assert(marked, "saved");
-
-      // 4. An edit waiting on its card: drawn in its note against what it says now, answered there with the
-      //    card's four answers; Allow in this chat is the card's, and is not asked about again.
-      await send("Round the Q up", 2);
-      await push({ step: { id: "c-t1", tool: "edit_block", args: { block_id: one.id, mode: "patch" } } });
-      await push({ approval: { id: "t1", call_id: "c-t1", tool: "edit_block", perm: "block_edit", timeout: 600,
-        args: { block_id: one.id, mode: "patch" },
-        preview: { page_id: notesPage.id, title: "Tracked page", block_id: one.id, mode: "patch",
-          diff: [["ctx", "The cavity had a Q of "], ["del", "1e6."], ["ins", "2e6."]], text: "The cavity had a Q of 2e6." } } });
+  await step("chat navigation: in Editing a note edit waits on its card and lands as written, no diff in the note; its row in the reply shows the diff there, until × or Esc hides it", async () => {
+    const me = await reviewAccount();
+    const notesPage = await me.api("/api/pages", { method: "POST", body: { title: "Editing page" } });
+    const note = await me.api("/api/blocks", { method: "POST", body: { parent_id: notesPage.id, content: "The cavity has a Q of 1e6." } });
+    const row = `.blockRowWrap[data-block-id="${note.id}"]`;
+    const chat = await reviewChat(notesPage.id, row);
+    const { page } = chat;
+    const diff = page.locator(`${row} .mdDiffView`);
+    const rendered = async () => (await page.locator(`${row} .blockRendered`).innerText()).trim();
+    try {
+      assertEq((await page.locator(".reviewModeBtn").innerText()).trim(), "Editing", "Editing by default");
+      await chat.say("Tighten the note", [["edit_block", { block_id: note.id, mode: "patch", find: "has", content: "had" }]],
+        "Tightened it.");
       const card = page.locator(".chatApproval");
-      await card.waitFor();
-      await row(one).locator(".mdDiffView ins.mdDiff", { hasText: "2e6." }).waitFor();
-      assertEq(await row(one).locator(".mdDiffView del.mdDiff").innerText(), "1e6.");
-      const asking = row(one).locator(".noteReviewBar", { hasText: "Waiting for your approval" });
-      assertEq(JSON.stringify(await asking.getByRole("button").allInnerTexts()),
-        JSON.stringify(["Allow once", "Allow in this chat", "Always allow", "Don't allow"]), "the card's answers");
-      await asking.getByRole("button", { name: "Allow in this chat", exact: true }).click();
-      await card.getByText("Allowed. Gamma AI goes on…").waitFor();
-      assertEq(JSON.stringify(await page.evaluate(() => window.approvalAnswers)), JSON.stringify([{ id: "t1", decision: "chat" }]));
-      await until(async () => !(await row(one).locator(".noteReviewBar").count()), { what: "the answered card leaves its note" });
-      // Allowed after the user saw it: when it lands it is not marked again.
-      await push(await edited(one, "The cavity had a Q of 1e6.", "The cavity had a Q of 2e6.", { mode: "patch", approval: "chat" }));
-      await until(async () => (await row(one).locator(".blockRendered").innerText()).trim() === "The cavity had a Q of 2e6.",
-        { what: "the allowed edit lands" });
-      assertEq(await row(one).locator(".mdDiffView").count(), 0, "an edit allowed on its card is not shown again");
-      // The chat's later edits run without a card: each lands as a record.
-      await push(await edited(two, "Energy $E = mc$ here.", "Energy $E = mc^2$ here."));
-      await row(two).locator(".noteReviewBar", { hasText: "Edited by AI" }).getByRole("button", { name: "Hide", exact: true }).waitFor();
-      await finish("Rounded it.");
-      await page.getByRole("button", { name: "Allowed in this chat: Edit note blocks. Ask again", exact: true }).waitFor();
+      await card.getByRole("button", { name: "Allow once", exact: true }).click({ timeout: 15000 });
+      // (the card's answered line shows only until the reply ends, which here is at once: the approval step reads it)
+      await chat.answered("Tightened it.");
+      await until(async () => (await rendered()) === "The cavity had a Q of 1e6.", { what: "the allowed edit lands" });
+      assertEq(await diff.count(), 0, "allowed on its card, it is drawn as written");
+      assertEq(await page.locator(`${row} .reviewBtns`).count(), 0, "nothing left to decide");
+      const change = page.locator(".chatChanges", { hasText: "Changed in your notes" }).locator(".chatChange");
+      assertEq(await change.locator(".chatChangeTag").count(), 0, "it stands: no suggestion");
+      // Its row shows it where it landed: struck where the old word stood, the new one tinted; × hides it.
+      await change.locator(".chatChangeLink").click();
+      await page.locator(`${row} .mdDiffView del.mdDiff`, { hasText: "has" }).waitFor();
+      assertEq(await page.locator(`${row} .mdDiffView ins.mdDiff`).innerText(), "had");
+      if (flags.keep) await page.locator(".blockList").screenshot({ path: `${server.dir}/shown-change.png`, animations: "disabled" });
+      await page.locator(row).getByRole("button", { name: "Hide the change", exact: true }).click();
+      await until(async () => !(await diff.count()), { what: "× hides it" });
+      assertEq(await rendered(), "The cavity had a Q of 1e6.");
+      // and again: Esc hides it, and so does a press outside it
+      await change.locator(".chatChangeLink").click();
+      await diff.waitFor();
+      await page.keyboard.press("Escape");
+      await until(async () => !(await diff.count()), { what: "Esc hides it" });
+      await change.locator(".chatChangeLink").click();
+      await diff.waitFor();
+      await page.getByRole("combobox", { name: "Message AI" }).click();
+      await until(async () => !(await diff.count()), { what: "a press outside it hides it" });
+      assertEq(await chat.text(note.id), "The cavity had a Q of 1e6.", "showing a change changes nothing");
       assertNoProblems(page);
     } finally {
-      await ctx.close();
-      await alice.api("/api/prefs/profile", { method: "PUT", body: { value: profile || {} } });
-      await alice.api(`/api/chats/${notesPage.id}`, { method: "PUT", body: { messages: [] } });
+      await chat.close();
+    }
+  });
+
+  await step("chat navigation: in Reviewing, chosen in the page header's menu, the chat's note changes are made without a card and stay suggestions where they landed, through a reload, until ✓ or ✗ — a deleted note struck at its place; the menu counts them, steps to them (a deleted note under a folded one unfolded for), each flashing, accepts or rejects them all", async () => {
+    const me = await reviewAccount();
+    const notesPage = await me.api("/api/pages", { method: "POST", body: { title: "Reviewing page" } });
+    const add = (content, prev, extra = {}) => me.api("/api/blocks", { method: "POST",
+      body: { parent_id: notesPage.id, content, ...(prev ? { before: prev.position } : {}), ...extra } });
+    const a = await add("Alpha has a typo.");
+    // folded, over a note the chat deletes
+    const b = await add("Beta note to tidy.", a, { properties: { collapsed: true } });
+    const c = await add("Gamma note to drop.", b);
+    const d = await me.api("/api/blocks", { method: "POST", body: { parent_id: b.id, content: "Delta under beta." } });
+    // The guide's hint on the first suggestion (docs/dev/onboarding.md): every other guide settled, so it is the load's one offer.
+    const settled = Object.fromEntries(Object.values(TOURS).filter((t) => t.id !== "note-review")
+      .map((t) => [t.id, { state: "dismissed", version: t.version }]));
+    await me.api("/api/prefs/profile", { method: "PATCH", body: { set: { tourProgress: settled, suggestTours: true } } });
+    const chat = await reviewChat(notesPage.id, `.blockRowWrap[data-block-id="${c.id}"]`, { suggestTours: true });
+    const { page } = chat;
+    const row = (block) => page.locator(`.blockRowWrap[data-block-id="${block.id}"]`);
+    const inserted = (block, words) => row(block).locator(".mdDiffView ins.mdDiff", { hasText: words });
+    const rendered = async (block) => (await row(block).locator(".blockRendered").innerText()).trim();
+    const struck = page.locator(`.aiDeletedWrap[data-deleted-id="${c.id}"]`);
+    const struckUnder = page.locator(`.aiDeletedWrap[data-deleted-id="${d.id}"]`);
+    // a row a step of the menu landed on flashes, as a landing does (App's flashingId)
+    const flashed = (where) => where.locator(".blockRow.landed").waitFor({ timeout: 5000 });
+    const accept = (where) => where.getByRole("button", { name: "Accept", exact: true });
+    const reject = (where) => where.getByRole("button", { name: "Reject", exact: true });
+    const buttons = page.locator(".blockList .reviewBtns");
+    const mode = page.locator(".reviewModeBtn");
+    const menu = page.getByRole("menu", { name: "Reviewing" });
+    const fromMenu = async (name) => {
+      if (!(await menu.count())) await mode.click();
+      await menu.getByRole("menuitem", { name, exact: true }).click();
+    };
+    // the row a step of the menu landed on: the notes' focused row, as a jump to a note leaves it
+    const focused = (block) => row(block).locator(".blockRow.focused").count();
+    try {
+      // The header's button: Editing, and Reviewing from its menu, the account's.
+      await mode.click();
+      await page.getByRole("menuitemradio", { name: /^Reviewing/ }).click();
+      await until(async () => (await me.api("/api/prefs/ai-review")).value === true, { what: "Reviewing is the account's" });
+      assertEq((await mode.innerText()).trim(), "Reviewing");
+
+      // 1. Two edits and two deletions: made at once with no card, each drawn where it landed with ✓ and ✗,
+      //    the deleted note struck through at the place it had (the one under the folded note out of sight);
+      //    the reply's rows say they are suggestions.
+      await chat.say("Tidy my notes", [
+        ["edit_block", { block_id: a.id, mode: "patch", find: "has", content: "had" }],
+        ["edit_block", { block_id: b.id, mode: "patch", find: "to tidy", content: "tidied" }],
+        ["delete_block", { block_id: c.id }],
+        ["delete_block", { block_id: d.id }],
+      ], "Tidied them.");
+      await chat.answered("Tidied them.");
+      assertEq(await page.locator(".chatApproval").count(), 0, "nothing asked");
+      await row(a).locator(".mdDiffView del.mdDiff", { hasText: "has" }).waitFor();
+      assertEq(await row(a).locator(".mdDiffView ins.mdDiff").innerText(), "had");
+      await inserted(b, "tidied").waitFor();
+      await struck.waitFor();
+      assertEq((await struck.locator(".aiDeletedText").innerText()).trim(), "Gamma note to drop.");
+      assertEq(await struck.evaluate((el) => el.previousElementSibling?.getAttribute("data-block-id")), b.id, "struck where it stood");
+      assertEq(await buttons.count(), 3, "each in sight with its ✓ and ✗");
+      assertEq(await struckUnder.count(), 0, "the note deleted under the folded one is folded away with it");
+      const who = await accept(row(a)).getAttribute("title");
+      assert(who.includes("Gamma AI") && !who.includes("cn-reviewer"), `its ✓ names the agent, not the viewer: ${who}`);
+      await page.waitForSelector('[data-guide-offer="note-review"] .guideCard');
+      assertEq(await page.locator('[data-guide="notes.review"][data-guide-active]').count(), 1, "the hint points at a suggestion's buttons");
+      await page.getByRole("button", { name: "Got it", exact: true }).click();
+      assertEq(await guideProgress(page, "cn-reviewer", "note-review"), "done");
+      const rows = page.locator(".chatChanges", { hasText: "Changed in your notes" }).locator(".chatChange");
+      await until(async () => (await rows.filter({ hasText: "Suggestion" }).count()) === 4, { what: "the reply's rows are suggestions" });
+      if (flags.keep) await page.locator(".blockList").screenshot({ path: `${server.dir}/suggestions.png`, animations: "disabled" });
+
+      // 2. A reload draws them again, as the journal holds them; the menu counts them and steps through them in
+      //    the page's order, each row it lands on flashing; the deleted note under the folded one is reached, its
+      //    parent unfolded for it.
+      await page.reload();
+      await inserted(a, "had").waitFor();
+      await inserted(b, "tidied").waitFor();
+      await struck.waitFor();
+      assertEq(await struckUnder.count(), 0, "folded again after the reload");
+      await mode.click();
+      await menu.getByText("4 suggestions on this page", { exact: true }).waitFor();
+      if (flags.keep) await page.screenshot({ path: `${server.dir}/review-menu.png`, animations: "disabled" });
+      await fromMenu("Next suggestion");
+      await until(async () => (await focused(a)) === 1 && !(await focused(b)), { what: "Next lands on the first" });
+      await flashed(row(a));
+      await fromMenu("Next suggestion");
+      await until(async () => (await focused(b)) === 1, { what: "and then the second" });
+      await flashed(row(b));
+      await fromMenu("Next suggestion");
+      await flashed(struckUnder);
+      assertEq((await struckUnder.locator(".aiDeletedText").innerText()).trim(), "Delta under beta.");
+      await until(() => struckUnder.evaluate((el) => {
+        const r = el.getBoundingClientRect(), list = el.closest(".blockList").getBoundingClientRect();
+        return r.top >= list.top && r.bottom <= list.bottom;
+      }), { what: "the struck row under the unfolded note scrolled into view" });
+      await page.keyboard.press("Escape");
+
+      // 3. ✓ keeps an edit as written, and its row in the reply with it; ✗ takes one back; ✗ on the struck note
+      //    puts it back.
+      await accept(row(a)).click();
+      await until(async () => !(await row(a).locator(".mdDiffView, .reviewBtns").count()), { what: "accepted, it is drawn as written" });
+      assertEq(await rendered(a), "Alpha had a typo.");
+      assertEq(await chat.text(a.id), "Alpha had a typo.");
+      await until(async () => (await rows.filter({ hasText: "Suggestion" }).count()) === 3, { what: "its row in the reply is decided too" });
+      await reject(row(b)).click();
+      await until(async () => (await chat.text(b.id)) === "Beta note to tidy.", { what: "rejected, the edit is taken back" });
+      await until(async () => !(await row(b).locator(".mdDiffView, .reviewBtns").count()) && (await rendered(b)) === "Beta note to tidy.",
+        { what: "and drawn no more" });
+      await reject(struck).click();
+      await until(async () => !(await struck.count()) && (await row(c).count()) === 1, { what: "the deleted note is back" });
+      assertEq(await rendered(c), "Gamma note to drop.");
+      await reject(struckUnder).click();
+      await until(async () => !(await struckUnder.count()) && (await row(d).count()) === 1, { what: "and the one under the other" });
+      assertEq(await buttons.count(), 0, "nothing left to decide");
+
+      // 4. Accept all keeps the page's suggestions; Reject all takes them back.
+      await chat.say("Once more", [
+        ["edit_block", { block_id: a.id, mode: "patch", find: "typo", content: "slip" }],
+        ["edit_block", { block_id: b.id, mode: "patch", find: "to tidy", content: "tidied" }],
+      ], "Changed both.");
+      await chat.answered("Changed both.");
+      await inserted(a, "slip").waitFor();
+      await inserted(b, "tidied").waitFor();
+      await mode.click();
+      await menu.getByText("2 suggestions on this page", { exact: true }).waitFor();
+      await fromMenu("Accept all");
+      await until(async () => !(await buttons.count()), { what: "Accept all decides them" });
+      assertEq(JSON.stringify([await chat.text(a.id), await chat.text(b.id)]), JSON.stringify(["Alpha had a slip.", "Beta note tidied."]));
+      await mode.click();
+      await menu.getByRole("menuitemradio", { name: /^Editing/ }).waitFor();
+      assertEq(await menu.getByRole("menuitem", { name: "Accept all", exact: true }).count(), 0, "none left to count");
+      await page.keyboard.press("Escape");
+      await chat.say("And again", [
+        ["edit_block", { block_id: a.id, mode: "patch", find: "slip", content: "flaw" }],
+        ["edit_block", { block_id: b.id, mode: "patch", find: "tidied", content: "tidied up" }],
+      ], "Changed them again.");
+      await chat.answered("Changed them again.");
+      await inserted(a, "flaw").waitFor();
+      await inserted(b, "up").waitFor();
+      await fromMenu("Reject all");
+      await until(async () => !(await buttons.count()), { what: "Reject all decides them" });
+      await until(async () => JSON.stringify([await chat.text(a.id), await chat.text(b.id)])
+        === JSON.stringify(["Alpha had a slip.", "Beta note tidied."]), { what: "Reject all takes them back" });
+
+      // Back to Editing from the menu.
+      await mode.click();
+      await page.getByRole("menuitemradio", { name: /^Editing/ }).click();
+      await until(async () => (await me.api("/api/prefs/ai-review")).value === false, { what: "Editing again" });
+      assertNoProblems(page);
+    } finally {
+      await chat.close();
+      await me.api("/api/prefs/profile", { method: "PATCH", body: { set: { suggestTours: false } } });
+    }
+  });
+
+  await step("chat navigation: in Reviewing Gamma AI's highlight and text box are made without a card and framed on their PDF pages with ✓ and ✗; the header's Next lands on each on its page; with the pen armed a press on them draws nothing, and ✗ takes the highlight back", async () => {
+    const me = await reviewAccount();
+    const up = await me.upload("/api/uploads", makePdf([["Reviewed paper", "page one"], ["Page two"], ["Page three", "a passage to mark"]]),
+      "reviewed.pdf", "application/pdf");
+    const paper = (await me.api(`/api/blocks/by-doc/${up.doc_id}`, { method: "POST",
+      body: { default_title: "Reviewed paper", source_url: up.source_url } })).id;
+    await me.api("/api/prefs/ai-review", { method: "PUT", body: { value: true } });
+    const chat = await reviewChat(paper, '.pdfViewer [data-page="1"] .textLayer span');
+    const { page } = chat;
+    const layer = page.locator('.pdfPageWrap[data-page="3"] .reviewLayer');
+    const marks = () => page.locator('.pdfViewer [data-page="3"] [data-hl-id]').count();
+    const strokes = () => page.locator('.pdfViewer [data-page="3"] .inkLayer path').count();
+    // whether the frame of the suggestion on PDF page `n` is in the viewer's sight
+    const inSight = (n) => page.evaluate((n) => {
+      const viewer = document.querySelector(".viewerWrap:not(.pdfHidden) .pdfViewer");
+      const frame = viewer?.querySelector(`.pdfPageWrap[data-page="${n}"] .reviewObjectFrame`);
+      if (!frame) return false;
+      const v = viewer.getBoundingClientRect(), f = frame.getBoundingClientRect();
+      return f.bottom > v.top && f.top < v.bottom;
+    }, n);
+    const mode = page.locator(".reviewModeBtn");
+    const menu = page.getByRole("menu", { name: "Reviewing" });
+    try {
+      await chat.say("Mark the passage and remark on page two", [
+        ["highlight", { page_id: paper, pdf_page: 3, quote: "a passage to mark" }],
+        ["add_text_box", { page_id: paper, pdf_page: 2, text: "A remark on page two", at: [0.1, 0.1] }],
+      ], "Marked it.");
+      await chat.answered("Marked it.");
+      assertEq(await page.locator(".chatApproval").count(), 0, "nothing asked");
+      // Next in the header's menu lands on each where it shows, on its PDF page (a page out of sight lays out
+      // its layers as it comes near, the frame with them).
+      await page.locator(".viewerWrap:not(.pdfHidden) .pdfViewer").evaluate((v) => { v.scrollTop = 0; });
+      await until(async () => !(await inSight(2)) && !(await inSight(3)), { what: "the PDF at its first page" });
+      if (!(await mode.count())) {
+        await page.getByRole("button", { name: "View", exact: true }).click();
+        await page.locator(".menuPopover").getByRole("menuitemcheckbox", { name: "Notes" }).click();
+        await page.keyboard.press("Escape");
+      }
+      await mode.click();
+      await menu.getByText("2 suggestions on this page", { exact: true }).waitFor();
+      const landed = async (what) => until(async () => ((await inSight(2)) ? 2 : 0) + ((await inSight(3)) ? 3 : 0), { what });
+      await menu.getByRole("menuitem", { name: "Next suggestion", exact: true }).click();
+      const first = await landed("Next lands on the first on its PDF page");
+      assert(first === 2 || first === 3, `one of them in sight, not both: ${first}`);
+      await menu.getByRole("menuitem", { name: "Next suggestion", exact: true }).click();
+      await until(async () => (await inSight(5 - first)) && !(await inSight(first)), { what: "and Next on the other, on its page" });
+      await page.keyboard.press("Escape");
+      await layer.scrollIntoViewIfNeeded();
+      await until(async () => (await marks()) > 0, { what: "the highlight on its page" });
+      assertEq(await layer.locator(".reviewBtns").getByRole("button").count(), 2, "its ✓ and ✗ by the frame");
+      if (flags.keep) await page.screenshot({ path: `${server.dir}/suggested-highlight.png`, animations: "disabled" });
+      // With the pen armed, a press on the buttons is theirs, never a stroke.
+      await page.click("button[aria-label='Handwriting tools']");
+      await page.waitForSelector(".pdfInkBar .inkToolBtn.modeActive .inkToolInk");
+      await layer.getByRole("button", { name: "Reject", exact: true }).click();
+      await until(async () => !(await layer.locator(".reviewObjectFrame").count()) && !(await marks()),
+        { what: "rejected, the highlight goes from the page" });
+      await page.waitForTimeout(300); // (a stroke would be saved by now)
+      assertEq(await strokes(), 0, "the press drew nothing");
+      await page.click("button[aria-label='Handwriting tools']");
+      assertNoProblems(page);
+    } finally {
+      await chat.close();
+    }
+  });
+
+  await step("chat navigation: on a page its account set to Reading the chat's note edit is refused, with no card to allow it and nothing drawn", async () => {
+    const me = await reviewAccount();
+    const notesPage = await me.api("/api/pages", { method: "POST", body: { title: "Reading page" } });
+    const note = await me.api("/api/blocks", { method: "POST", body: { parent_id: notesPage.id, content: "A note only read." } });
+    await me.api(`/api/pages/${notesPage.id}/reading`, { method: "PUT", body: { on: true } });
+    const row = `.blockRowWrap[data-block-id="${note.id}"]`;
+    const chat = await reviewChat(notesPage.id, row);
+    const { page } = chat;
+    try {
+      assertEq(await page.locator(".reviewModeBtn").getAttribute("aria-label"), "Reading", "the header says Reading");
+      // In Editing this edit would wait on its card (the step above); on a Reading page nothing asks.
+      await chat.say("Fix the note", [["edit_block", { block_id: note.id, mode: "patch", find: "only read", content: "rewritten" }]],
+        "That page is set to Reading.");
+      await chat.answered("That page is set to Reading.");
+      assertEq(await page.locator(".chatApproval").count(), 0, "nothing asked");
+      assertEq(await chat.text(note.id), "A note only read.", "the note as it was");
+      assertEq(await page.locator(`${row} .mdDiffView, ${row} .reviewBtns`).count(), 0, "nothing drawn on it");
+      assertEq(await page.locator(".chatChanges").count(), 0, "the reply lists no change");
+      assertNoProblems(page);
+    } finally {
+      await chat.close();
+      await me.api(`/api/pages/${notesPage.id}/reading`, { method: "PUT", body: { on: false } });
     }
   });
 
@@ -2180,30 +2442,37 @@ export async function chatNavigationScenarios(env) {
       const changes = page.locator(".chatChanges", { hasText: "Changed in your notes · 2" });
       await changes.waitFor();
       await until(async () => !(await page.getByRole("button", { name: "Stop generating", exact: true }).count()));
-      assertEq(await changes.getByRole("button", { name: "Revert…" }).count(), 1, "two changes offer Revert…");
+      assertEq(await changes.getByRole("button", { name: "Undo…" }).count(), 1, "two changes offer Undo…");
       const rows = changes.locator(".chatChange");
       // A change nobody touched since goes back at once, on the open page too.
-      await rows.nth(0).getByRole("button", { name: "Revert this change" }).click();
-      await rows.nth(0).filter({ hasText: "Reverted" }).waitFor();
+      await rows.nth(0).getByRole("button", { name: "Undo this change" }).click();
+      await rows.nth(0).filter({ hasText: "Undone" }).waitFor();
       assertEq(await noteText(one.id), "First draft");
       await page.locator(".blockRow", { hasText: "First draft" }).filter({ hasNotText: "improved" }).waitFor();
-      assertEq(await changes.getByRole("button", { name: "Revert…" }).count(), 0, "one change left: no Revert…");
+      assertEq(await changes.getByRole("button", { name: "Undo…" }).count(), 0, "one change left: no Undo…");
       // A reverted change redoes from the same row, and reverts again.
       await rows.nth(0).getByRole("button", { name: "Redo this change" }).click();
-      await rows.nth(0).getByRole("button", { name: "Revert this change" }).waitFor();
-      assertEq(await rows.nth(0).filter({ hasText: "Reverted" }).count(), 0, "a redone change is not marked");
+      await rows.nth(0).getByRole("button", { name: "Undo this change" }).waitFor();
+      assertEq(await rows.nth(0).filter({ hasText: "Undone" }).count(), 0, "a redone change is not marked");
       assertEq(await noteText(one.id), "First draft, improved by AI");
       await page.locator(".blockRow", { hasText: "First draft, improved by AI" }).waitFor();
-      await rows.nth(0).getByRole("button", { name: "Revert this change" }).click();
+      await rows.nth(0).getByRole("button", { name: "Undo this change" }).click();
       await rows.nth(0).getByRole("button", { name: "Redo this change" }).waitFor();
       assertEq(await noteText(one.id), "First draft");
       // One the user changed since asks first and shows what forcing it does.
-      await rows.nth(1).getByRole("button", { name: "Revert this change" }).click();
+      await rows.nth(1).getByRole("button", { name: "Undo this change" }).click();
       const ask = changes.locator(".chatRevertAsk");
       await ask.filter({ hasText: "The note was changed since." }).waitFor();
       assert((await ask.locator("del").innerText()).includes("improved by me"), "the diff shows the user's words going");      assertEq(await noteText(two.id), "Second draft, improved by me", "nothing is written before the user decides");
-      await ask.getByRole("button", { name: "Revert anyway" }).click();
-      await rows.nth(1).filter({ hasText: "Reverted" }).waitFor();
+      // The page set to Reading meanwhile (from another tab): forcing is held there, and says why; lifted, it is offered again.
+      const force = ask.getByRole("button", { name: "Undo anyway" });
+      await alice.api(`/api/pages/${notesPage.id}/reading`, { method: "PUT", body: { on: true } });
+      await until(async () => (await force.isDisabled()) && (await force.getAttribute("title") || "").includes("Reading"),
+        { what: "Undo anyway held on a page set to Reading" });
+      await alice.api(`/api/pages/${notesPage.id}/reading`, { method: "PUT", body: { on: false } });
+      await until(() => force.isEnabled(), { what: "and offered again once Reading is lifted" });
+      await force.click();
+      await rows.nth(1).filter({ hasText: "Undone" }).waitFor();
       assertEq(await ask.count(), 0);
       assertEq(await noteText(two.id), "Second draft");
       // The conversation keeps the marks, and the next request tells the model.
@@ -2326,12 +2595,12 @@ export async function chatNavigationScenarios(env) {
       await until(async () => !(await page.getByRole("button", { name: "Stop generating", exact: true }).count()));
       const row = changes.locator(".chatChange");
       assertEq(await row.locator(".chatChangeText").innerText(), `Deleted the folder ${name}; its 1 page stays in your library`);
-      assertEq(await page.getByRole("button", { name: "Revert…" }).count(), 0, "one change: its row's button, no dialog");
+      assertEq(await page.getByRole("button", { name: "Undo…" }).count(), 0, "one change: its row's button, no dialog");
       await until(async () => !(await listed.count()), { what: "the reply's change reloads the listing" });
 
-      // Revert puts the folder back under its id and files its page again; redo deletes it again.
-      await row.getByRole("button", { name: "Revert this change" }).click();
-      await row.filter({ hasText: "Reverted" }).waitFor();
+      // Undo puts the folder back under its id and files its page again; redo deletes it again.
+      await row.getByRole("button", { name: "Undo this change" }).click();
+      await row.filter({ hasText: "Undone" }).waitFor();
       const back = await alice.api(`/api/blocks/${folder}`);
       assertEq(JSON.stringify([back.content, back.page_id, back.parent_id, back.position]),
         JSON.stringify([name, "folders", "folders", position]));
@@ -2339,8 +2608,8 @@ export async function chatNavigationScenarios(env) {
       await listed.first().waitFor(); // the library listing reads it again
       await savedAs(true);
       await row.getByRole("button", { name: "Redo this change" }).click();
-      await row.getByRole("button", { name: "Revert this change" }).waitFor();
-      assertEq(await row.filter({ hasText: "Reverted" }).count(), 0, "a redone change is not marked");
+      await row.getByRole("button", { name: "Undo this change" }).waitFor();
+      assertEq(await row.filter({ hasText: "Undone" }).count(), 0, "a redone change is not marked");
       assert(await gone(), "the redo deletes the folder again");
       assertEq((await filedIn()).length, 0, "and takes it off its page");
       await until(async () => !(await listed.count()), { what: "the listing loses the folder again" });
@@ -2354,7 +2623,7 @@ export async function chatNavigationScenarios(env) {
     }
   });
 
-  await step("chat navigation: Revert… takes back the ticked changes of several replies, newest first, library and notes alike, and stops at one that asks", async () => {
+  await step("chat navigation: Undo… takes back the ticked changes of several replies, newest first, library and notes alike, and stops at one that asks", async () => {
     const notesPage = await alice.api("/api/pages", { method: "POST", body: { title: "Dialog page" } });
     const note = await alice.api("/api/blocks", { method: "POST", body: { parent_id: notesPage.id, content: "Dialog draft" } });
     const renamed = await alice.api("/api/pages", { method: "POST", body: { title: "Dialog before" } });
@@ -2385,9 +2654,9 @@ export async function chatNavigationScenarios(env) {
     try {
       const latest = page.locator(".chatChanges", { hasText: "Moved Dialog doomed to Recently deleted" });
       await latest.waitFor();
-      assertEq(await page.getByRole("button", { name: "Revert…" }).count(), 2, "each reply with a change offers it");
-      await latest.getByRole("button", { name: "Revert…" }).click();
-      const dialog = page.getByRole("dialog", { name: "Revert the AI's changes" });
+      assertEq(await page.getByRole("button", { name: "Undo…" }).count(), 2, "each reply with a change offers it");
+      await latest.getByRole("button", { name: "Undo…" }).click();
+      const dialog = page.getByRole("dialog", { name: "Undo the AI's changes" });
       await dialog.waitFor();
       const boxes = dialog.locator(".revertDialogRow input[type=checkbox]");
       assertEq(await boxes.count(), 3, "every change of the conversation is listed");
@@ -2397,16 +2666,16 @@ export async function chatNavigationScenarios(env) {
         "the changes are grouped under the message that asked for them");
       if (flags.keep) await dialog.screenshot({ path: `${server.dir}/revert-dialog.png`, animations: "disabled" });
       await dialog.getByLabel("Select all").check();
-      await dialog.getByRole("button", { name: "Revert 3 changes" }).click();
+      await dialog.getByRole("button", { name: "Undo 3 changes" }).click();
       // The page deletion goes back first; the note the user rewrote stops the run and asks.
       const ask = dialog.locator(".chatRevertAsk", { hasText: "The note was changed since." });
       await ask.waitFor();
       assertEq((await alice.api(`/api/blocks/${doomed.id}`)).content, "Dialog doomed", "the deleted page is back");
       assertEq(await title(renamed.id), "Dialog after", "the run stopped before the older change");
-      assertEq(await ask.getByRole("button", { name: "Revert anyway" }).count(), 1);
+      assertEq(await ask.getByRole("button", { name: "Undo anyway" }).count(), 1);
       await ask.getByRole("button", { name: "Skip it" }).click();
-      await dialog.getByRole("button", { name: "Revert 1 change" }).click();
-      await dialog.getByText("2 changes reverted").waitFor();
+      await dialog.getByRole("button", { name: "Undo 1 change" }).click();
+      await dialog.getByText("2 changes undone").waitFor();
       assertEq(await title(renamed.id), "Dialog before");
       assertEq(await title(note.id), "Dialog draft, improved by me", "the skipped note keeps the user's words");
       const saved = await until(async () => {
@@ -2527,10 +2796,10 @@ export async function chatNavigationScenarios(env) {
         JSON.stringify(["E2E batch one", "E2E batch two", "E2E batch three"]));
       if (flags.keep) await changes.screenshot({ path: `${server.dir}/changes-batch.png`, animations: "disabled" });
 
-      // Page one was renamed by hand since: the revert puts the other two back, leaves it and says so.
+      // Page one was renamed by hand since: the undo puts the other two back, leaves it and says so.
       await rename(one, "E2E batch hand");
-      await row.getByRole("button", { name: "Revert this change" }).click();
-      await row.filter({ hasText: "Reverted" }).waitFor();
+      await row.getByRole("button", { name: "Undo this change" }).click();
+      await row.filter({ hasText: "Undone" }).waitFor();
       const note = changes.locator(".chatRevertAsk");
       await note.filter({ hasText: "1 of these pages changed since, or was deleted, and was left as it is." }).waitFor();
       assertEq(JSON.stringify(await note.getByRole("button").allInnerTexts()), JSON.stringify(["Dismiss"]), "nothing to force");
@@ -2546,10 +2815,10 @@ export async function chatNavigationScenarios(env) {
       await finish();
       await until(async () => !(await page.getByRole("button", { name: "Stop generating", exact: true }).count()));
 
-      // Redo renames the two again and leaves page one: the Reverted mark goes, and the count stays, now the redo's.
+      // Redo renames the two again and leaves page one: the Undone mark goes, and the count stays, now the redo's.
       await row.getByRole("button", { name: "Redo this change" }).click();
-      await row.getByRole("button", { name: "Revert this change" }).waitFor();
-      assertEq(await row.filter({ hasText: "Reverted" }).count(), 0, "a redone change is not marked");
+      await row.getByRole("button", { name: "Undo this change" }).waitFor();
+      assertEq(await row.filter({ hasText: "Undone" }).count(), 0, "a redone change is not marked");
       await note.filter({ hasText: "1 of these pages changed since, or was deleted, and was left as it is." }).waitFor();
       assertEq(await titles(), JSON.stringify(["E2E batch hand", "E2E batch 2", "E2E batch 3"]));
       await savedAs({ kept: 1 });
@@ -2557,16 +2826,16 @@ export async function chatNavigationScenarios(env) {
       // Every page renamed by hand since: nothing is written, the row says so and stays revertible.
       await rename(two, "E2E batch hand 2");
       await rename(three, "E2E batch hand 3");
-      await row.getByRole("button", { name: "Revert this change" }).click();
+      await row.getByRole("button", { name: "Undo this change" }).click();
       const ask = changes.locator(".chatRevertAsk", { hasText: "These 3 pages changed since, or were deleted, and were left as they are." });
       await ask.waitFor();
       assertEq(JSON.stringify(await ask.getByRole("button").allInnerTexts()), JSON.stringify(["Dismiss"]), "nothing to force");
-      assertEq(await row.filter({ hasText: "Reverted" }).count(), 0, "a revert that wrote nothing is not marked");
+      assertEq(await row.filter({ hasText: "Undone" }).count(), 0, "an undo that wrote nothing is not marked");
       assertEq(await titles(), JSON.stringify(["E2E batch hand", "E2E batch hand 2", "E2E batch hand 3"]));
       await savedAs({ kept: 1 }); // as the redo left it
       await ask.getByRole("button", { name: "Dismiss", exact: true }).click();
-      await until(async () => !(await ask.count()) && row.getByRole("button", { name: "Revert this change" }).isEnabled(),
-        { what: "the row stays revertible once the note is dismissed" });
+      await until(async () => !(await ask.count()) && row.getByRole("button", { name: "Undo this change" }).isEnabled(),
+        { what: "the row can still undo once the note is dismissed" });
       assertNoProblems(page, ["POST /api/ai/revert -> 409"]); // every page kept, answered above
     } finally {
       await ctx.close();
@@ -3062,4 +3331,192 @@ export async function chatNavigationScenarios(env) {
       }
     });
   }
+
+  // A page whose conversation is 40 questions and their answers, far longer
+  // than the chat's view.
+  async function longConversation(title) {
+    const made = await alice.api("/api/pages", { method: "POST", body: { title } });
+    const messages = [];
+    for (let k = 0; k < 40; k++) {
+      messages.push({ id: `q${k}`, role: "user", text: `Question ${k}` });
+      messages.push({ id: `a${k}`, role: "ai", text: `Answer ${k}: ${"The lattice sums $f_i$ over its velocities. ".repeat(12)}` });
+    }
+    await alice.api(`/api/chats/${made.id}`, { method: "PUT", body: { messages } });
+    return made;
+  }
+
+  await step("chat navigation: a long conversation draws the rows near its view — it opens at its end, after a tab switch too; a message scrolled to, back from being edited, found or holding the selection is drawn; a selection over rows let go takes them whole; a reply is followed as the window grows", async () => {
+    const made = await longConversation("Long conversation");
+    const other = await alice.api("/api/pages", { method: "POST", body: { title: "A short page beside it" } });
+    const ctx = await streamingContext();
+    const page = await openPage(ctx, `${server.base}/?ws=${alice.ws}&page=${made.id}`);
+    try {
+      const box = page.locator(".chatMessages");
+      const row = (k) => box.locator(`.chatBubbleRow[data-msg-idx="${k}"]`);
+      const drawn = (k) => row(k).evaluate((el) => el.childElementCount > 0);
+      const shown = () => box.evaluate((el) => ({ fromEnd: el.scrollHeight - el.scrollTop - el.clientHeight,
+        drawn: [...el.querySelectorAll(".chatBubbleRow")].filter((r) => r.childElementCount).length }));
+      const opensAtItsEnd = async (what) => {
+        await row(79).getByText("Answer 39").waitFor();
+        const opened = await shown();
+        assert(opened.fromEnd < 2, `${what}, it is at its end (${opened.fromEnd}px from it)`);
+        assert(opened.drawn < 30, `${what}, it draws the rows near its view, not all 80 (${opened.drawn})`);
+        assertEq(await drawn(0), false, `${what}, the first question, far up, stands empty`);
+      };
+      await opensAtItsEnd("opened");
+      await openFromLibrary(page, "A short page beside it");
+      await tabOf(page, "Long conversation").click();
+      await opensAtItsEnd("switched back to from another tab");
+      // A question far above where the conversation opened, edited and left:
+      // it is back, drawn, in the frame it comes back in.
+      await row(20).scrollIntoViewIfNeeded();
+      await until(() => drawn(20), { what: "the question scrolled to drawn" });
+      await row(20).hover();
+      await row(20).getByTitle("Edit and re-send (removes later messages)").click();
+      await page.locator(".chatEditBubble").waitFor();
+      const back = await page.evaluate(() => new Promise((resolve) => {
+        [...document.querySelectorAll(".chatEditBtns button")].find((b) => b.textContent === "Cancel").click();
+        requestAnimationFrame(() => resolve(document.querySelector('.chatMessages .chatBubbleRow[data-msg-idx="20"]').childElementCount > 0));
+      }));
+      assert(back, "the question edited and left is drawn in the frame it comes back in");
+      // Scrolled to the top: the first question is drawn, the last reply let go.
+      await box.evaluate((el) => { el.scrollTop = 0; });
+      await row(0).getByText("Question 0").waitFor();
+      await until(async () => !(await drawn(79)), { what: "the last reply let go" });
+      // A selection keeps its row drawn when it is scrolled far away, while
+      // the rows beside it are let go.
+      await until(() => drawn(1), { what: "the first answer drawn" });
+      await row(1).locator(".chatBubble").evaluate((el) => {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        getSelection().removeAllRanges();
+        getSelection().addRange(range);
+      });
+      await box.evaluate((el) => { el.scrollTop = el.scrollHeight; });
+      await row(79).getByText("Answer 39").waitFor();
+      await until(async () => !(await drawn(3)), { what: "the answer beside the selected one let go" });
+      assert(await drawn(1), "the selected answer is still drawn");
+      // Extended to the last answer (a Shift+click there), the selection
+      // takes the rows between, let go a moment ago, whole.
+      await page.evaluate(() => {
+        const last = document.querySelector('.chatMessages .chatBubbleRow[data-msg-idx="79"] .chatBubble');
+        getSelection().extend(last, last.childNodes.length);
+      });
+      await until(async () => (await page.evaluate(() => getSelection().toString())).includes("Answer 20"),
+        { what: "the selection takes the answers between" });
+      assert((await page.evaluate(() => getSelection().toString())).includes("Answer 0"), "and the first one still");
+      // Let go of, the selection holds no row any more.
+      await page.evaluate(() => getSelection().removeAllRanges());
+      await until(async () => !(await drawn(1)), { what: "the answer selected before let go" });
+      // Find reaches a question far up: drawn, with its outline, in the view.
+      await page.getByRole("button", { name: "Find in this conversation" }).click();
+      const find = page.getByPlaceholder("Find in chat…");
+      await find.fill("Question 7");
+      await find.press("Enter");
+      await row(14).and(page.locator(".findHit")).getByText("Question 7").waitFor();
+      await until(() => row(14).evaluate((el) => {
+        const at = el.getBoundingClientRect(), view = el.closest(".chatMessages").getBoundingClientRect();
+        return at.top >= view.top && at.bottom <= view.bottom;
+      }), { what: "the question found in the chat's view" });
+      await find.press("Escape");
+      // A question sent from there snaps back to the end, and its reply is
+      // followed, also as the window grows under it (the view clamped to the
+      // end, which is no move away from it).
+      await ask(page, "And the last one?");
+      await push(page, { delta: "The last answer. ".repeat(20) });
+      await until(async () => (await shown()).fromEnd < 2, { what: "the view at the reply's end" });
+      await page.setViewportSize({ width: 1280, height: 1000 });
+      await push(page, { delta: "Still answering. ".repeat(60) });
+      await page.evaluate(() => window.chatStream.finish());
+      await row(81).getByText("Still answering.", { exact: false }).first().waitFor();
+      await until(async () => (await shown()).fromEnd < 2, { what: "the view at the reply's end, the window grown" });
+      assertNoProblems(page);
+    } finally {
+      await ctx.close();
+      for (const p of [made, other]) await alice.api(`/api/blocks/${p.id}`, { method: "DELETE" });
+    }
+  });
+
+  await step("chat navigation: where the browser has no scroll anchoring (Safari 26 and older), rows drawn above the view leave what it shows in place", async () => {
+    const made = await longConversation("Long conversation without anchoring");
+    const ctx = await streamingContext();
+    // Safari 26's answer, and its scroller, which anchors nothing.
+    await ctx.addInitScript(() => {
+      const supports = CSS.supports.bind(CSS);
+      CSS.supports = (...args) => (args.join(" ").includes("overflow-anchor") ? false : supports(...args));
+    });
+    const page = await openPage(ctx, `${server.base}/?ws=${alice.ws}&page=${made.id}`);
+    try {
+      const box = page.locator(".chatMessages");
+      await box.locator('.chatBubbleRow[data-msg-idx="79"]').getByText("Answer 39").waitFor();
+      await box.evaluate((el) => { el.style.overflowAnchor = "none"; });
+      await chatProbes(page);
+      // Half a view up at a time, so the row at the top of the view is one
+      // already drawn, while the rows a view above it come near and are drawn.
+      let grew = 0;
+      for (let k = 0; k < 8; k++) {
+        const before = await box.evaluate((el) => {
+          el.scrollTop -= Math.round(el.clientHeight / 2);
+          return { ...window.chatPlace(), height: el.scrollHeight };
+        });
+        assert(before.drawn, `scrolled up ${k + 1} times, the row at the top is drawn`);
+        await until(() => page.evaluate(() => window.chatSettled()), { what: "the rows near the view drawn" });
+        const after = await box.evaluate((el) => ({ ...window.chatPlace(), height: el.scrollHeight }));
+        if (after.height !== before.height) grew++;
+        assert(after.idx === before.idx && Math.abs(after.offset - before.offset) <= 1,
+          `scrolled up ${k + 1} times, the view shows what it showed: ${JSON.stringify(before)} → ${JSON.stringify(after)}`);
+      }
+      assert(grew > 0, "rows above were drawn at heights other than they stood at");
+      assertNoProblems(page);
+    } finally {
+      await ctx.close();
+      await alice.api(`/api/blocks/${made.id}`, { method: "DELETE" });
+    }
+  });
+}
+
+// A chat model's API as the server reaches it (the OpenAI wire, streamed), as inkAi.mjs's drawingModel: the
+// server's tool check answered with its check tool; a turn makes the calls `turn(calls, answer)` names, each
+// once the one before is answered, then says `answer`.
+function scriptedModel() {
+  let calls = [], answer = "Done.", seq = 0;
+  const server = http.createServer((req, res) => {
+    let raw = "";
+    req.on("data", (chunk) => { raw += chunk; });
+    req.on("end", () => {
+      if (req.method !== "POST") {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        return res.end(JSON.stringify({ data: [{ id: "review-model" }] }));
+      }
+      const body = JSON.parse(raw || "{}");
+      const tools = new Set((body.tools || []).map((tool) => tool.function?.name));
+      // the calls answered since the person's last message; a user message right after a tool's answer is
+      // that answer's pictures (a placed text box is shown to the model so), not the person's
+      let done = 0;
+      (body.messages || []).forEach((m, i, all) => {
+        if (m.role === "tool") done += 1;
+        else if (m.role === "user" && all[i - 1]?.role !== "tool") done = 0;
+      });
+      const chunk = (delta, finish = null) => `data: ${JSON.stringify({ choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`;
+      const call = (name, args) => chunk({ tool_calls: [{ index: 0, id: `call-${++seq}-${name}`, type: "function",
+        function: { name, arguments: JSON.stringify(args) } }] }) + chunk({}, "tool_calls");
+      let said;
+      if (tools.has("report_ok")) said = call("report_ok", { status: "ok" });
+      else if (done < calls.length) {
+        const [name, args] = calls[done];
+        said = tools.has(name) ? call(name, args) : chunk({ content: `No ${name} offered.` }) + chunk({}, "stop");
+      } else said = chunk({ content: answer }) + chunk({}, "stop");
+      if (!body.stream) {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        return res.end(JSON.stringify({ choices: [{ index: 0, message: { role: "assistant", content: "Review" }, finish_reason: "stop" }] }));
+      }
+      res.writeHead(200, { "Content-Type": "text/event-stream" });
+      res.end(`${said}data: [DONE]\n\n`);
+    });
+  });
+  return new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve({
+    base: `http://127.0.0.1:${server.address().port}`,
+    turn: (next, said) => { calls = next; answer = said; },
+    close: () => new Promise((closed) => server.close(closed)),
+  })));
 }

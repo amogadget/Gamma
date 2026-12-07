@@ -1,0 +1,25 @@
+/* Settings › Handwriting (SettingsHandwriting.jsx), lazy with the Settings
+   chunk. Your pens: the pen editor (PenEditor.jsx), one bar in the tool
+   strip's fill and edge (app.css .pdfInkBar) set in the card rather than
+   over a page, its presets and their options the strip's own controls
+   (app.css styles them for .penEditor too): the presets from its start,
+   the hidden ones faded after a rule, and the picked one's options under
+   them; a finger dragged across the bar scrolls the pane, a held one
+   moves a preset. The bar spans the card, so picking a pen or a
+   highlighter, whose rows differ, never changes its width. Under it, a
+   caption. The two are a media block of the card (the kit's setMedia: the
+   inset all round, docs/dev/ui-design.md "Grid and alignment"). */
+.penPreview { display: flex; flex-direction: column; align-items: stretch; gap: var(--space-4); }
+.penEditor {
+  display: flex; flex-direction: column; align-items: stretch;
+  max-width: 100%; box-sizing: border-box;
+  background: var(--bg-elevated); border: 1px solid var(--border); border-radius: var(--radius-md);
+}
+.penEditor > .pdfInkRow { position: relative; justify-content: flex-start; }
+.penEditor .inkToolBtn { touch-action: pan-y; }
+.penEditor .inkToolBtn.off { opacity: 0.4; }
+.penEditor .inkToolBtn.off.modeActive { opacity: 0.7; }
+
+/* This device › Draws with: its two tiles under the words, no wider than
+   two tiles read well. */
+.drawsWithRow .setIconTiles { max-width: calc(420px * var(--ui-scale, 1)); margin: 0; }

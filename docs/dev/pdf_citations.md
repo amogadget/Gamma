@@ -16,7 +16,9 @@ highlight or a note linked to one, scrolls the PDF to the passage and
 flashes it (`landOnBlock` on the open page, `openBlock`'s `block` on
 another, both through `pendingJumpRef`). The link dialog
 (`pdf/LinkDialog.jsx`, from a selection's link button or a highlight's
-"Link to page…" / "Change link…") is a page picker
+"Link to page…" / "Change link…", which a read-only page's highlight menu
+leaves out: a viewer's, or a page set to Reading,
+[ai.md](ai.md#reading-a-page)) is a page picker
 (`library/PagePicker.jsx`): its field takes a DOI, an arXiv id or a web
 address (`isLinkInput`; `normalizeLinkInput` makes it a URL), and "Link to …"
 leads the list while it reads as one, or else searches the pages as Ctrl+P

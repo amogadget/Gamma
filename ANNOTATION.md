@@ -1,6 +1,6 @@
 # Gamma Annotation
 
-This deployment branch is based on upstream Gamma **0.4.11**, commit `b5b14e7742d8d312a3e3ea910d16eab5255095ab`. It retains Tim's provider settings and chat interface, adding the owner-scoped Claude Code connection. No annotation site data, login state, keys, provider settings, or CLI binaries are shipped.
+This deployment branch is based on upstream Gamma **0.4.16**, commit `bdf245e3b8ee2ca7d6de164224bf6e0ce1c9bc9e`. It retains Tim's provider settings and chat interface, adding the owner-scoped Claude Code connection. No annotation site data, login state, keys, provider settings, or CLI binaries are shipped.
 
 - **Claude:** official Claude Code subscription login, no API key for this experimental connector; existing account-only model picker and effort controls; streaming/stop, PNG/JPEG, native PDF and Gamma's permission-checked tools. The CLI's own shell, file tools and MCP are disabled. Gamma owns the tool executions and approval checks.
 - **Automation:** upstream release workflows are not active on this deployment branch; it does not publish upstream releases, packages, or store builds.

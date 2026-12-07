@@ -1,0 +1,138 @@
+<svg viewBox="0 0 320 200" xmlns="http://www.w3.org/2000/svg" focusable="false" data-len="9.7" data-beats="0.6 2.15 3.35 4.1 5.9 7.3" aria-label="An assistant asks before it adds notes, and its change can be undone in Settings">
+  <!-- An assistant's edit (docs/dev/mcp.md "Asking first", "Undoing a change";
+       user guide "Assistants"). Left, Claude Code's terminal: a request is
+       typed, its tool call create_block comes, and Gamma's question shows in
+       the assistant's own window (MCP elicitation, GammaMCP._ask: who wants
+       to add how many notes where, then the added lines after a +), with
+       Accept and Decline; Enter takes Accept. The change goes to Gamma over
+       the connection and the three notes land in Notes, under the notes
+       already there. Right, below, Settings › Integrations: the connection's
+       row (Claude Code, its status line under the name) and its controls as
+       ConnectionRow puts them, Choose workspaces (FoldersIcon), Changes
+       (HistoryIcon) and Disconnect (UnlinkIcon) at the right; Changes,
+       pressed, turns on (.on while open) and its changes unfold under it, the newest a kept change (TimelineDot ok) with
+       Undo; Undo takes the notes away and the change reads Undone (the
+       muted dot; its state word, CHANGE_STATES.UNDONE, where Undo stood). The accent is the assistant's change: its tool call, the
+       link, the packet and the notes it lit.
+       Beats: 0.6 the request, 2.15 Gamma's question, 3.35 Accept, 4.1 the
+       notes land, 5.9 Changes, 7.3 Undo. The pointer rests in the gap. -->
+
+  <!-- the assistant's terminal -->
+  <rect class="m-card" x="12" y="12" width="136" height="176" rx="6" />
+  <path class="m-glyph" d="M20 19l3 3-3 3M25 25h5" />
+  <text class="m-code" x="36" y="26">claude</text>
+  <path class="m-rule" d="M12 32H148" />
+  <rect class="m-well" x="16" y="36" width="128" height="148" rx="4" />
+  <path class="m-glyph" d="M20 44l4 4-4 4" />
+  <rect class="m-line-dim m-type" style="--m-at: 0.6; --m-dur: 0.9" x="30" y="46" width="100" height="4" rx="2" />
+  <g transform="translate(23 64)">
+    <circle class="m-chip-on m-pop" style="--m-at: 1.65" cx="0" cy="0" r="3" />
+  </g>
+  <text class="m-code m-appear" style="--m-at: 1.7" x="30" y="68">create_block</text>
+
+  <!-- Gamma's question, in the assistant's window -->
+  <g transform="translate(20 76)">
+    <g class="m-pop" style="--m-at: 2.15">
+      <rect class="m-card" x="0" y="0" width="120" height="86" rx="3" />
+      <rect class="m-line" x="6" y="8" width="100" height="4" rx="2" />
+      <rect class="m-line-dim" x="6" y="16" width="64" height="4" rx="2" />
+      <path class="m-glyph" d="M7 30h4M9 28v4M7 38h4M9 36v4M7 46h4M9 44v4" />
+      <rect class="m-line-dim" x="16" y="28" width="84" height="4" rx="2" />
+      <rect class="m-line-dim" x="16" y="36" width="72" height="4" rx="2" />
+      <rect class="m-line-dim" x="16" y="44" width="80" height="4" rx="2" />
+      <rect class="m-well" x="4" y="51" width="112" height="14" rx="3" />
+      <path class="m-glyph" d="M8 55l3 3-3 3" />
+      <text class="m-code" x="16" y="62">Accept</text>
+      <text class="m-code" x="16" y="78">Decline</text>
+    </g>
+  </g>
+  <!-- Enter, on Accept -->
+  <g class="m-leave" style="--m-at: 3.5">
+    <g transform="translate(92 166)">
+      <g class="m-pop" style="--m-at: 2.85">
+        <rect class="m-key" x="0" y="0" width="44" height="16" rx="3" />
+        <text class="m-code" x="6" y="12">Enter</text>
+      </g>
+    </g>
+  </g>
+  <circle class="m-ripple m-press" style="--m-at: 3.35" cx="114" cy="174" r="7" />
+
+  <!-- Gamma: the page's Notes, the three notes the change adds, three
+       blocks 12 apart under the last block (clip-parts/notes-panel.svg) -->
+  <rect class="m-card" x="188" y="12" width="120" height="88" rx="6" />
+  <path class="m-glyph" d="M195 17h.01M198 17h.01M195 20h.01M198 20h.01M195 23h.01M198 23h.01" />
+  <text class="m-label" x="204" y="26">Notes</text>
+  <path class="m-glyph" d="M292 19l5 5M297 19l-5 5" />
+  <path class="m-rule" d="M188 32H308" />
+  <rect class="m-line" x="200" y="40" width="48" height="4" rx="2" />
+  <rect class="m-line-dim" x="200" y="48" width="92" height="4" rx="2" />
+  <g class="m-leave" style="--m-at: 7.45">
+    <g transform="translate(194 56)">
+      <rect class="m-chip-on m-grow-y" style="--m-at: 4.1" x="0" y="0" width="108" height="36" rx="3" />
+    </g>
+    <rect class="m-line-dim m-appear" style="--m-at: 4.2" x="200" y="60" width="84" height="4" rx="2" />
+    <rect class="m-line-dim m-appear" style="--m-at: 4.3" x="200" y="72" width="72" height="4" rx="2" />
+    <rect class="m-line-dim m-appear" style="--m-at: 4.4" x="200" y="84" width="80" height="4" rx="2" />
+  </g>
+
+  <!-- the change going over the connection; the link leaves with the notes
+       it ended on -->
+  <g class="m-leave" style="--m-at: 7.45">
+    <path class="m-link m-draw m-quick" pathLength="1" style="--m-at: 3.5" d="M149 84H187" />
+  </g>
+  <g class="m-blink" style="--m-at: 3.65">
+    <g class="m-move" style="--m-at: 3.75; --m-dx: -30; --m-dy: 0">
+      <circle class="m-chip-on" cx="182" cy="84" r="4.5" />
+    </g>
+  </g>
+
+  <!-- Settings › Integrations: the connection, its Changes, Undo -->
+  <rect class="m-card" x="188" y="108" width="120" height="80" rx="6" />
+  <path class="m-glyph" d="M196 118a3 3 0 0 1 3-3h3M206 118a3 3 0 0 1-3 3h-3M198.5 118h5" />
+  <text class="m-label" x="212" y="122">Integrations</text>
+  <path class="m-rule" d="M188 128H308" />
+  <path class="m-glyph" d="M200 135v10M195 140h10M196.5 136.5l7 7M203.5 136.5l-7 7" />
+  <text class="m-label" x="210" y="145">Claude Code</text>
+  <rect class="m-line-dim" x="210" y="151" width="40" height="4" rx="2" />
+  <!-- its controls: Choose workspaces, Changes, Disconnect -->
+  <rect class="m-chip" x="256" y="147" width="14" height="14" rx="3" />
+  <path class="m-glyph" d="M261 150.5h2.2l1 1.2h3.3v4.8h-6.5zM259 153v5h7" />
+  <rect class="m-chip" x="272" y="147" width="14" height="14" rx="3" />
+  <rect class="m-chip-on m-light" style="--m-at: 5.9" x="272" y="147" width="14" height="14" rx="3" />
+  <path class="m-glyph" d="M275.5 154a3.5 3.5 0 1 0 1-2.5M275.5 150.5v1.8h1.8M279 152.2v1.8l1.2 0.8" />
+  <rect class="m-chip" x="288" y="147" width="14" height="14" rx="3" />
+  <path class="m-glyph" d="M293.5 152.5l-1.6 1.6a1.8 1.8 0 0 0 2.6 2.6l1.6-1.6M296.5 155.5l1.6-1.6a1.8 1.8 0 0 0-2.6-2.6l-1.6 1.6M291 150.5l1 1M299 157.5l-1-1" />
+  <!-- its changes, unfolded: the newest, applied, with Undo -->
+  <g transform="translate(192 164)">
+    <rect class="m-well m-grow-y" style="--m-at: 6" x="0" y="0" width="112" height="20" rx="3" />
+  </g>
+  <g class="m-appear" style="--m-at: 6.1">
+    <g class="m-leave" style="--m-at: 7.45">
+      <circle class="m-ok" cx="200" cy="174" r="3" />
+    </g>
+    <rect class="m-line-dim" x="208" y="172" width="24" height="4" rx="2" />
+  </g>
+  <circle class="m-line-dim m-light" style="--m-at: 7.45" cx="200" cy="174" r="3" />
+  <g class="m-appear" style="--m-at: 6.2">
+    <g class="m-leave" style="--m-at: 7.45">
+      <rect class="m-chip" x="254" y="166" width="48" height="16" rx="4" />
+      <text class="m-label" x="261" y="178">Undo</text>
+    </g>
+  </g>
+  <text class="m-label-dim m-light" style="--m-at: 7.6" x="240" y="178">Undone</text>
+
+  <!-- the hand: in, Changes, Undo, aside -->
+  <circle class="m-ripple m-press" style="--m-at: 5.9" cx="279" cy="154" r="7" />
+  <circle class="m-ripple m-press" style="--m-at: 7.3" cx="297" cy="174" r="7" />
+  <g class="m-move" style="--m-at: 8.1; --m-dx: 131; --m-dy: 24">
+    <g class="m-move" style="--m-at: 6.7; --m-dx: -18; --m-dy: -20">
+      <g class="m-move" style="--m-at: 5; --m-dx: -113; --m-dy: -4">
+        <g class="m-move" style="--m-at: 0.3; --m-dx: 6; --m-dy: 54">
+          <g transform="translate(164.4 148.4) scale(0.8)">
+            <path class="m-pointer" d="M2 2 L2 20 L7 15.5 L10.5 23 L14 21.5 L10.5 14 L17 14 Z" />
+          </g>
+        </g>
+      </g>
+    </g>
+  </g>
+</svg>

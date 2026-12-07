@@ -1,9 +1,171 @@
 import { T } from "../../shared/i18n/i18n.js";
-// Hints: one card beside a control, no dimming, "Got it" and gone. Each is
-// a triggered guide with a single step (guide/triggers.js) and never
-// appears in the Tours menu. The copy is one plain sentence with its
-// reason; `{key:…}` shows a key as caps — a command's the way this account
-// has it bound (guide/keys.js).
+// Tips (the guide engine's hints): one card beside a control, no dimming,
+// "Got it" and gone. Each is a triggered guide with a single step
+// (guide/triggers.js), never started by hand. The copy is one plain
+// sentence with its reason; `{key:…}` shows a key as caps — a command's
+// the way this account has it bound (guide/keys.js). `topic` names the
+// Help topic (help/topics/) its Learn more opens, where one fits
+// (docs/dev/onboarding.md "Tips").
+//
+// The first ones are offered at the moments the old tours were: each keeps
+// that tour's id at its version, so whoever was offered the tour gets no
+// tip. Then synced-folder, and the rest.
+
+// The third highlight of a load: where its note is, and the way back.
+export const highlights = {
+  id: "highlights",
+  version: 1,
+  hint: true,
+  topic: "highlights",
+  requires: { hasPdf: true, editable: true },
+  trigger: { event: "highlight.created", count: 3 },
+  steps: [{ id: "highlights", anchor: "pdf.highlight", placement: "bottom",
+    title: T("Click a highlight to find its note, and click the note to come back here.") }],
+};
+
+// The sixth text highlight of a load, from someone who has never turned a
+// highlighter on (docs/dev/settings.md "Text highlighters"). Retired once
+// one is turned on.
+export const highlighters = {
+  id: "highlighters",
+  version: 1,
+  hint: true,
+  topic: "highlights",
+  requires: { hasPdf: true, editable: true },
+  trigger: { event: "highlight.created", match: { kind: "text" }, count: 6, doneOn: { event: "highlighter.armed" } },
+  steps: [{ id: "highlighters", anchor: "viewer.highlighter", placement: "right",
+    title: T("Turn a highlighter on and every selection is marked at once; {key:Escape} turns it off.") }],
+};
+
+// The open PDF was replaced and left highlights to check
+// (docs/dev/highlight_relocation.md "In the web app"): the Document menu
+// holds Review. Opening a review card retires it.
+export const highlightReview = {
+  id: "highlight-review",
+  version: 1,
+  hint: true,
+  topic: "highlights",
+  requires: { highlightsToReview: true },
+  trigger: { doneOn: { event: "review.opened" } },
+  steps: [{ id: "highlight-review", anchor: "page.document",
+    title: T("Some highlights moved with the new PDF: **Review**, in this menu, checks them one by one.") }],
+};
+
+// The first AI reply that cites a passage.
+export const citations = {
+  id: "citations",
+  version: 1,
+  hint: true,
+  topic: "ai-chat",
+  trigger: { event: "chat.cited" },
+  steps: [{ id: "citations", anchor: "chat.citation", placement: "top",
+    title: T("Click a citation to open the passage it quotes, marked in the PDF.") }],
+};
+
+// A table made (/table, or a pasted spreadsheet or html table) as it first
+// renders, never one that was there. Its anchor is the
+// table just made (anchors.js, pick: "recent").
+export const tables = {
+  id: "tables",
+  version: 2,
+  hint: true,
+  topic: "notes",
+  requires: { onPage: true, editable: true },
+  trigger: { event: "table.created" },
+  steps: [{ id: "tables", anchor: "notes.table",
+    title: T("Click a cell to type in it; **+** adds a row or column, and the corner selects the whole table.") }],
+};
+
+// The eighth note of a load, with a mouse: the ⋮⋮ handle drags and opens
+// the note's menu (a finger neither drags it nor has a + beside it).
+export const notes = {
+  id: "notes",
+  version: 1,
+  hint: true,
+  topic: "notes",
+  requires: { onPage: true, editable: true, notebookView: false, touch: false },
+  trigger: { event: "block.created", count: 8 },
+  steps: [{ id: "notes", anchor: "notes.handle", placement: "left",
+    title: T("Drag ⋮⋮ to move a note, a step to the right to nest it; click ⋮⋮ for its menu.") }],
+};
+
+// The first recording stopped, its card in the notes (docs/dev/recording.md).
+// Playing it answers the card.
+export const recording = {
+  id: "recording",
+  version: 1,
+  hint: true,
+  topic: "recording",
+  requires: { editable: true },
+  trigger: { event: "recording.stopped", answeredBy: { event: "recording.played" } },
+  steps: [{ id: "recording", anchor: "recording.card", placement: "left",
+    title: T("Play brings your writing back as you made it; **Transcribe**, in its menu, writes out the words.") }],
+};
+
+// The account's first job on the server (an export, a backup, a restore,
+// an import): it outlives the dialog and the tab (docs/dev/tasks.md). On a
+// phone the tray is a row of the More sheet with no anchor of its own.
+export const tasks = {
+  id: "tasks",
+  version: 1,
+  hint: true,
+  topic: "tasks",
+  requires: { phone: false },
+  trigger: { event: "job.started" },
+  steps: [{ id: "tasks", anchor: "header.tasks", placement: "bottom",
+    title: T("This runs on the server: close the tab if you like, and pick up its file here.") }],
+};
+
+// A page or a folder got its first share link, the Share popover showing
+// the access it now has.
+export const sharing = {
+  id: "sharing",
+  version: 2,
+  hint: true,
+  topic: "sharing",
+  trigger: { event: "share.created" },
+  steps: [{ id: "sharing", anchor: "share.link", placement: "left",
+    title: T("Copy the link to send it; below it, choose who may open or edit, and **Stop sharing** turns it off.") }],
+};
+
+// The account belongs to a shared workspace: someone added it, often
+// without saying so. Opening the account menu, which lists it, answers it.
+export const workspaces = {
+  id: "workspaces",
+  version: 1,
+  hint: true,
+  topic: "workspaces",
+  requires: { sharedWorkspace: true },
+  trigger: { answeredBy: { event: "popover.opened", match: { name: "user" } } },
+  steps: [{ id: "workspaces", anchor: "header.account", placement: "bottom",
+    title: T("You were added to a shared workspace: switch to it from this menu.") }],
+};
+
+// A Notability import finished (docs/dev/import_export.md): its card in the
+// corner, the View menu that started it closed.
+export const notability = {
+  id: "notability",
+  version: 1,
+  hint: true,
+  topic: "import-export",
+  requires: { phone: false, guest: false },
+  trigger: { event: "import.finished", match: { source: "notability" } },
+  steps: [{ id: "notability", anchor: null,
+    title: T("Your Notability handwriting stays live here, and Export → **Notability** sends a page back as a .note.") }],
+};
+
+// A new synced folder's files were chosen (Choose files' first Save,
+// docs/dev/work_folders.md "The tracking dialog"); its first round follows,
+// and its page shows the listing.
+export const syncedFolder = {
+  id: "synced-folder",
+  version: 1,
+  hint: true,
+  topic: "synced-folders",
+  trigger: { event: "track.saved", match: { fresh: true } },
+  steps: [{ id: "synced-folder", anchor: "explorer.tree", placement: "top",
+    title: T("Each file you ticked is a page now, kept in step with its file on disk.") }],
+};
 
 // Version 2: Tab, not Enter, accepts a \command suggestion (October 2026),
 // so people who saw the first wording hear it again.
@@ -11,18 +173,20 @@ export const mathKeys = {
   id: "math-keys",
   version: 2,
   hint: true,
+  topic: "notes",
   trigger: { event: "math.previewed" },
   steps: [{ id: "math-keys", anchor: "editor.mathPreview", placement: "top", title: T("{key:Tab} accepts a suggestion, or jumps to the next { }; {key:\\} looks up a symbol.") }],
 };
 
 // Enter broke a line in a note that has text, on an account whose Enter
-// makes a new line (Settings → Keyboard; the default makes a note): which
+// makes a new line (Settings → Reading & editing › Notes; the default makes a note): which
 // key makes a note there is not obvious. Retired once the user has made a
 // note with the right key.
 export const newNoteKey = {
   id: "new-note-key",
   version: 1,
   hint: true,
+  topic: "notes",
   requires: { enterNewBlock: false, editable: true },
   trigger: { event: "note.lineBreak", doneOn: { event: "block.created" } },
   steps: [{ id: "new-note-key", anchor: "notes.editor", placement: "left",
@@ -30,11 +194,12 @@ export const newNoteKey = {
 };
 
 // The / menu came up: opening it is already the intent, so the hint comes
-// with it, as the Add tour comes with Add.
+// with it.
 export const slashMenu = {
   id: "slash-menu",
   version: 1,
   hint: true,
+  topic: "notes",
   trigger: { event: "slash.opened" },
   steps: [{ id: "slash-menu", anchor: "editor.slashMenu", placement: "right",
     title: T("Keep typing to filter: `/eq` for an equation, `/red` for colour.") }],
@@ -45,6 +210,7 @@ export const pasteAs = {
   id: "paste-as",
   version: 1,
   hint: true,
+  topic: "page-links",
   trigger: { event: "paste.offered" },
   steps: [{ id: "paste-as", anchor: "editor.pasteAs", placement: "right",
     title: T("Choose how it lands; a block link can become a live **Synced block**.") }],
@@ -55,6 +221,7 @@ export const mentions = {
   id: "mentions",
   version: 1,
   hint: true,
+  topic: "page-links",
   trigger: { event: "mention.opened" },
   steps: [{ id: "mentions", anchor: "editor.mentionMenu", placement: "right",
     title: T("Mention a page or a person, or type `@fri 3pm` for a reminder.") }],
@@ -67,6 +234,7 @@ export const objects = {
   id: "objects",
   version: 1,
   hint: true,
+  topic: "notes",
   requires: { editable: true, touch: false },
   trigger: { event: "object.selected" },
   steps: [{ id: "objects", anchor: "notes.object", placement: "top",
@@ -77,6 +245,7 @@ export const blockRefs = {
   id: "block-refs",
   version: 1,
   hint: true,
+  topic: "page-links",
   trigger: { event: "ref.search" },
   steps: [{ id: "block-refs", anchor: "editor.refSearch", placement: "right", title: T("Pick one to link it here; start with `![[` to embed it instead.") }],
 };
@@ -100,6 +269,7 @@ export const back = {
   id: "back",
   version: 1,
   hint: true,
+  topic: "reading",
   trigger: { event: "nav.pushed", doneOn: { event: "nav.back" } },
   steps: [{ id: "back", anchor: "header.back", placement: "bottom", title: T("Back, or {key:app.back}, returns you to the same spot.") }],
 };
@@ -111,6 +281,7 @@ export const conflicts = {
   id: "conflicts",
   version: 1,
   hint: true,
+  topic: "workspaces",
   trigger: { event: "conflict.shown" },
   steps: [{ id: "conflicts", anchor: "merge.versions", placement: "left", title: T("Nothing was lost: pick the version to keep, then Apply.") }],
 };
@@ -119,6 +290,7 @@ export const folders = {
   id: "folders",
   version: 1,
   hint: true,
+  topic: "folders-labels",
   requires: { view: "home", unfiledLibrary: true },
   trigger: {},
   steps: [{ id: "folders", anchor: "home.listing", placement: "bottom", title: T("File pages into folders: right-click one, then Move to folder.") }],
@@ -140,8 +312,9 @@ export const install = {
 // anchor away (docs/dev/ai.md, "Asking before a call").
 export const approvals = {
   id: "approvals",
-  version: 1,
+  version: 3,
   hint: true,
+  topic: "library-agent",
   trigger: { event: "approval.shown" },
   steps: [{ id: "approvals", anchor: "chat.approval", placement: "top",
     title: T("Allow once or for this chat; Don't allow can suggest another way.") }],
@@ -154,6 +327,7 @@ export const exportPage = {
   id: "export-page",
   version: 1,
   hint: true,
+  topic: "import-export",
   requires: { onPage: true, annotatedPage: true },
   trigger: { event: "popover.opened", match: { name: "menu" } },
   steps: [{ id: "export-page", anchor: "page.export", placement: "left",
@@ -166,6 +340,7 @@ export const cloneSync = {
   id: "clone-sync",
   version: 1,
   hint: true,
+  topic: "workspaces",
   requires: { clonedWorkspace: true },
   trigger: {},
   steps: [{ id: "clone-sync", anchor: "sync.pill", placement: "bottom",
@@ -182,6 +357,7 @@ export const connector = {
   id: "connector",
   version: 1,
   hint: true,
+  topic: "add-papers",
   requires: { connectorHere: false, editable: true },
   trigger: { event: "paper.fetched" },
   steps: [{ id: "connector", anchor: "header.add", placement: "bottom",
@@ -196,6 +372,7 @@ export const cloudAccount = {
   id: "cloud-account",
   version: 1,
   hint: true,
+  topic: "cloud-sync",
   requires: { cloudLinkable: true, prefsChanged: true },
   trigger: {},
   steps: [{ id: "cloud-account", anchor: "header.account", placement: "bottom",
@@ -210,6 +387,7 @@ export const windowClosed = {
   id: "window-closed",
   version: 1,
   hint: true,
+  topic: "windows-tabs",
   requires: { phone: false },
   trigger: { event: "window.closed", doneOn: { event: "window.shown" },
     answeredBy: { event: "popover.opened", match: { name: "menu" } } },
@@ -240,10 +418,11 @@ export const newChat = {
   id: "new-chat",
   version: 1,
   hint: true,
+  topic: "ai-chat",
   trigger: { event: "chat.archived", match: { discard: false },
     answeredBy: { event: "popover.opened", match: { name: "chathistory" } } },
   steps: [{ id: "new-chat", anchor: "chat.history", placement: "bottom",
-    title: T("Your last conversation is in **History**. {key:Alt}+click **+** to discard one instead.") }],
+    title: T("Your last conversation is in **History**; {key:Alt}+click **+** to discard one instead.") }],
 };
 
 // The first message that took the whole PDF with it: figures count, and so
@@ -252,6 +431,7 @@ export const pdfSwitch = {
   id: "pdf-switch",
   version: 1,
   hint: true,
+  topic: "ai-chat",
   trigger: { event: "chat.sent", match: { pdf: true } },
   steps: [{ id: "pdf-switch", anchor: "chat.pdfSwitch", placement: "top",
     title: T("The whole PDF goes with each message, figures too; toggle **PDF** to send its text only.") }],
@@ -263,17 +443,18 @@ export const assistantChanges = {
   id: "assistant-changes",
   version: 1,
   hint: true,
+  topic: "library-agent",
   trigger: { event: "chat.changed" },
   steps: [{ id: "assistant-changes", anchor: "chat.changes", placement: "top",
     title: T("Every change it made is listed here, each with its own undo.") }],
 };
 
-// Handwriting selected: what the box and its handles do (the handwriting
-// tour stops at the lasso).
+// Handwriting selected: what the box and its handles do.
 export const inkSelection = {
   id: "ink-selection",
   version: 1,
   hint: true,
+  topic: "handwriting",
   requires: { editable: true },
   trigger: { event: "ink.selected" },
   steps: [{ id: "ink-selection", anchor: "ink.selection", placement: "bottom",
@@ -286,6 +467,7 @@ export const paperDetails = {
   id: "paper-details",
   version: 1,
   hint: true,
+  topic: "reading",
   requires: { unverifiedMeta: true, editable: true },
   trigger: { answeredBy: { event: "popover.opened", match: { name: "meta" } } },
   steps: [{ id: "paper-details", anchor: "page.metadata", placement: "bottom",
@@ -298,6 +480,7 @@ export const bibLink = {
   id: "bib-link",
   version: 1,
   hint: true,
+  topic: "import-export",
   trigger: { event: "bibtex.shown", match: { folder: true } },
   steps: [{ id: "bib-link", anchor: "transfer.bibLink", placement: "top",
     title: T("**Keep this .bib up to date** gives Overleaf a link that follows the folder.") }],
@@ -310,6 +493,7 @@ export const commandPalette = {
   id: "command-palette",
   version: 1,
   hint: true,
+  topic: "keyboard",
   requires: { phone: false },
   trigger: { event: "palette.opened", count: 3, doneOn: { event: "commands.opened" } },
   steps: [{ id: "command-palette", anchor: "palette.input", placement: "bottom",
@@ -337,6 +521,7 @@ export const tabs = {
   id: "tabs",
   version: 2,
   hint: true,
+  topic: "windows-tabs",
   requires: { phone: false },
   trigger: { event: "tab.opened", count: 4, answeredBy: { event: "tab.menu" } },
   steps: [{ id: "tabs", anchor: "header.tabs", placement: "bottom",
@@ -351,23 +536,25 @@ export const filesWindow = {
   id: "files-window",
   version: 1,
   hint: true,
+  topic: "synced-folders",
   requires: { phone: false },
   trigger: { event: "window.shown", match: { id: "files" } },
   steps: [{ id: "files-window", anchor: "files.grip", placement: "left",
     title: T("Your folders and synced folders in one tree; {key:app.quickOpen} finds a file by name too.") }],
 };
 
-// An AI's edit that ran without asking, drawn in its note as tracked
-// changes (docs/dev/ai.md "Watching the agent work"): the bar under it
-// takes it back or keeps it. The approvals hint has the asking kind.
+// The first suggestion drawn where it landed with its buttons, a person's
+// edit or an AI's made in Reviewing (docs/dev/ai.md "Reviewing
+// changes"): its ✓ and ✗ decide it. The approvals hint has the asking kind.
 export const noteReview = {
   id: "note-review",
-  version: 1,
+  version: 4,
   hint: true,
+  topic: "editing-modes",
   requires: { editable: true },
   trigger: { event: "note.aiChange" },
   steps: [{ id: "note-review", anchor: "notes.review", placement: "bottom",
-    title: T("The AI's edit is marked in the note: **Revert** takes it back, **Hide** keeps it.") }],
+    title: T("In Reviewing mode edits are suggestions, yours, a collaborator's or the AI's: **✓** accepts one, **✗** rejects it.") }],
 };
 
 // A picture put on a PDF page or a sheet (docs/dev/pictures.md "Adding a
@@ -389,13 +576,18 @@ export const sendToAgent = {
   id: "send-to-agent",
   version: 1,
   hint: true,
+  topic: "agent-comments",
   requires: { guest: false },
   trigger: { event: "comment.agentOffered", doneOn: { event: "comment.created", match: { agent: true } } },
   steps: [{ id: "send-to-agent", anchor: "comments.sendTo", placement: "bottom",
     title: T("Tick **Send to**, and the agent works on your comment and answers in the thread.") }],
 };
 
-export default [mathKeys, blockRefs, quickOpen, back, conflicts, folders, install, approvals, exportPage,
+// In the order they win a moment two of them could take: the third
+// highlight's before the sixth text highlight's.
+export default [highlights, highlighters, highlightReview, citations, sharing, tables, notes, recording, tasks, workspaces,
+  notability, syncedFolder,
+  mathKeys, blockRefs, quickOpen, back, conflicts, folders, install, approvals, exportPage,
   cloneSync, connector, cloudAccount, windowClosed, shellBar, newChat, pdfSwitch, assistantChanges, inkSelection,
   newNoteKey, slashMenu, pasteAs, mentions, objects, paperDetails, bibLink, commandPalette, settings, tabs, filesWindow,
   noteReview, pictures, sendToAgent];

@@ -35,7 +35,7 @@ from gamma.computers import registry
 from gamma.db import connect_pages_db, connect_users_db
 from gamma.local_agents import chats, far_turns
 from gamma.ops import STALE, OpError
-from gamma.routers.local_agents import OLDER_SKILLS
+from gamma.routers.local_agents import OLDER_SEVERAL, OLDER_SKILLS
 from gamma.work_folders import takeover
 
 MAKER, EDITOR, STRANGER = "ccx_maker", "ccx_editor", "ccx_stranger"
@@ -346,26 +346,43 @@ def test_the_claim_is_keyed_by_the_run(lab, pc):
 def test_a_skill_turn_goes_with_its_instructions_to_a_computer_that_runs_skills_alone(lab, pc):
     made = skills.create(account_of(MAKER), skills.clean_fields("ccx-tighten", "Tighten a passage.", "",
                                                                 "Tighten $ARGUMENTS.", True))
+    refs = skills.create(account_of(MAKER), skills.clean_fields("ccx-refs", "Check the references.", "",
+                                                                "Check the references.", True))
     ran = {"id": made["id"], "name": "ccx-tighten", "args": "the abstract"}
+    both = [{"id": refs["id"], "name": "ccx-refs", "args": "then the abstract"}, ran]
+    announce = {"computer": {"id": "ccx-pc", "name": "TIM-PC"}, "app": "v9", "vaults": [_kept(lab)], "assistants": CODEX}
     try:
-        # an older app would run the arguments without the instructions
-        assert _say(lab, "the abstract", skill=ran, status=409)["detail"] == OLDER_SKILLS.format(computer="TIM-PC")
-        _ok(pc.c.post("/api/computers/announce", json={"computer": {"id": "ccx-pc", "name": "TIM-PC"}, "app": "v9",
-                                                       "vaults": [_kept(lab)], "assistants": CODEX, "skills": True}))
-        turn = _say(lab, "the abstract", skill=ran)["turn"]["id"]
+        # an older app would run the text without the instructions
+        assert _say(lab, "/ccx-tighten the abstract", skills=[ran], status=409)["detail"] == OLDER_SKILLS.format(
+            computer="TIM-PC")
+        # one that runs a skill but reads only the claim's one ``skill``: one skill goes, several do not
+        _ok(pc.c.post("/api/computers/announce", json={**announce, "skills": True}))
+        assert _say(lab, "/ccx-refs then /ccx-tighten the abstract", skills=both, status=409)["detail"] == (
+            OLDER_SEVERAL.format(computer="TIM-PC"))
+        turn = _say(lab, "/ccx-tighten the abstract", skills=[ran])["turn"]["id"]
         claimed = _claim(pc, turn)["turn"]
-        assert (claimed["text"], claimed["title"]) == ("the abstract", "/ccx-tighten the abstract")
-        assert claimed["skill"] == {"name": "ccx-tighten", "instructions": "Tighten the abstract."}
+        assert (claimed["text"], claimed["title"]) == ("/ccx-tighten the abstract", "/ccx-tighten the abstract")
+        assert claimed["skills"] == [{"name": "ccx-tighten", "instructions": "Tighten the abstract."}]
+        assert claimed["skill"] == claimed["skills"][0], "what a computer before several reads"
         _write(pc, turn, 1, state="done", text="Tightened.")
         # a message without one carries none
         second = _claim(pc, _say(lab, "And the title.")["turn"]["id"], run="run-2")
-        assert "skill" not in second["turn"]
+        assert "skills" not in second["turn"] and "skill" not in second["turn"]
         _write(pc, second["turn"]["id"], 1, run="run-2", state="done", text="Done.")
+        # several, to a computer that says it runs them: each one's instructions; the one ``skill`` a
+        # computer before several would read has none, so such a computer fails the turn
+        _ok(pc.c.post("/api/computers/announce", json={**announce, "skills": True, "several_skills": True}))
+        several = _claim(pc, _say(lab, "/ccx-refs then /ccx-tighten the abstract", skills=both)["turn"]["id"],
+                         run="run-3")["turn"]
+        assert several["skills"] == [{"name": "ccx-refs", "instructions": "Check the references."},
+                                     {"name": "ccx-tighten", "instructions": "Tighten the abstract."}]
+        assert several["skill"] == {"name": "ccx-refs", "instructions": None}
+        _write(pc, several["id"], 1, run="run-3", state="done", text="Both.")
         # deleted before the computer took it: the turn fails here, nothing runs there
-        third = _say(lab, "the conclusion", skill={**ran, "args": "the conclusion"})["turn"]["id"]
+        third = _say(lab, "/ccx-tighten the conclusion", skills=[{**ran, "args": "the conclusion"}])["turn"]["id"]
         skills.remove(account_of(MAKER), made["id"], None)
         gone = chats.SKILL_GONE.format(name="ccx-tighten")
-        assert _claim(pc, third, run="run-3", status=409)["detail"] == gone
+        assert _claim(pc, third, run="run-4", status=409)["detail"] == gone
         assert (_reply(lab)["state"], _reply(lab)["error"]) == ("failed", gone)
     finally:
         skills.update(account_of(MAKER), lambda value: value["skills"].clear())

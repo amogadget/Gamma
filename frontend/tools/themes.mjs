@@ -8,7 +8,8 @@
 // tokens.css is a flat list of rules on the root element, so a small
 // evaluator is enough: selectors made of :root, :where(), :not() and
 // [data-theme]/[data-scheme] attributes (an element, class or :lang() selector
-// never matches the root); the cascade by specificity, then
+// never matches the root, nor does one with a combinator, which names an
+// element inside another); the cascade by specificity, then
 // order; var() with fallbacks; hex, rgb() and color-mix() in oklab or srgb
 // with premultiplied alpha. tests/themes.test.mjs runs the contrast ratchet
 // on top of it.
@@ -36,6 +37,23 @@ export const PAIRS = [
   ["--text-muted", "--bg-page", 4.5],
   ["--text-muted", "--bg-hover", 4.5],
   ["--text-dim", "--bg-surface", 3],
+  // The hint role (hints, counts, tags, a list's foot at 11-12 px) on a
+  // section card, on the pane, and on the fills a hint may sit on: a hovered
+  // row, a selected line, a popover.
+  ["--text-hint", "--bg-block", 4.5],
+  ["--text-hint", "--bg-surface", 4.5],
+  ["--text-hint", "--bg-hover", 4.5],
+  ["--text-hint", "--bg-selected", 4.5],
+  ["--text-hint", "--bg-elevated", 4.5],
+  // Selected text: the wash over the content, under the body text.
+  ["--text-primary", "--selection", 4.5],
+  // The tones as words (a warning tag, a tile's error count) on a card and on the pane.
+  ["--warn-text", "--bg-block", 4.5],
+  ["--warn-text", "--bg-surface", 4.5],
+  ["--ok-text", "--bg-block", 4.5],
+  ["--ok-text", "--bg-surface", 4.5],
+  ["--accent-text", "--bg-block", 4.5],
+  ["--accent-text", "--bg-surface", 4.5],
   ["--accent", "--bg-surface", 4.5],
   ["--accent", "--bg-page", 4.5],
   ["--on-accent", "--accent-fill", 4.5],
@@ -101,7 +119,18 @@ function test(sel, attrs) {
   }
   return { ok, spec };
 }
-const match = (sel, attrs) => { const r = test(sel, attrs); return r.ok ? r.spec : -1; };
+// A complex selector (a descendant, child or sibling combinator) names an
+// element inside or beside another, never the root.
+function complex(sel) {
+  let depth = 0;
+  for (const ch of sel.trim()) {
+    if (ch === "(" || ch === "[") depth++;
+    else if (ch === ")" || ch === "]") depth--;
+    else if (!depth && /[\s>+~]/.test(ch)) return true;
+  }
+  return false;
+}
+const match = (sel, attrs) => { if (complex(sel)) return -1; const r = test(sel, attrs); return r.ok ? r.spec : -1; };
 
 // The declared (unresolved) value of every custom property for one theme.
 export function declared(rules, theme, scheme = THEME_SCHEMES[theme]) {

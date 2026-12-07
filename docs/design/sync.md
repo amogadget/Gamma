@@ -43,6 +43,11 @@ sequenceDiagram
   open editor are personal.
 - **An edit that cannot be saved is retried** for as long as the tab is
   open; closing the tab during an outage can lose what was not sent yet.
+- **In Reviewing an edit is a suggestion** of its author, journaled in the
+  same transaction as the edit, so the two stand or fall together. Its
+  record travels with the edit to every editor on the page, so nothing is
+  read again while someone types ([AI](ai.md#editing-reviewing-or-reading)).
+  An offline copy's edits, and a share link's, arrive untracked.
 
 The merge has rare limits: a word typed right beside text you deleted, in
 one save, can go with another person's delete over the same place.

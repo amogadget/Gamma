@@ -1,25 +1,45 @@
-/* flex-shrink: 0 — a child of the scrolling settingsPane column; with
-   overflow: auto it would shrink to its border when the pane runs long. */
-.backupTaskTableWrap { margin: 16px 0; border: 1px solid var(--border); border-radius: var(--radius-lg); overflow: auto; flex-shrink: 0; }
-.backupTaskTable { width: 100%; min-width: 640px; border-collapse: collapse; font-size: var(--fs-xs); }
-.backupTaskTable th { padding: 12px 9px; text-align: left; color: var(--text-muted); background: var(--bg-elevated); font-weight: 600; white-space: nowrap; }
-.backupTaskTable td { padding: 14px 9px; vertical-align: middle; border-top: 1px solid var(--border); line-height: 1.5; white-space: normal; }
-.backupTaskTable td:first-child { min-width: 150px; max-width: 230px; }
-.backupTaskTable td:nth-child(2) { min-width: 96px; }
-.backupTaskTable td:nth-child(3), .backupTaskTable td:nth-child(4) { min-width: 84px; }
-.backupTaskTable .metaCell { white-space: nowrap; }
-.backupTaskTable .settingDesc { display: block; margin-top: 3px; overflow-wrap: anywhere; }
-.backupTaskTable td:first-child strong { display: block; font-weight: 600; color: var(--text-primary); overflow-wrap: anywhere; }
+/* Settings → Backups › Automatic backups (settings/BackupTasks.jsx): a row
+   per task in the section's card, its last run's state a dot where a row's
+   glyph goes (the word under the name in its colour, no second dot), its
+   snapshots a link; the row a snapshot's detail leads to takes the focus.
+   On the grid as a card row with a status mark: the dot in the icon slot
+   on S1, on the name's line, the words on S2 (the hairline from there),
+   the switch and the menu 8 apart ending on E1, the switch's press 44 px
+   square, as a setting row's is (settings.css). */
+.aiProvRow.backupTask { --set-rule-at: calc(var(--layout-text) - 1px); --set-hit: calc(44px / var(--ui-scale, 1)); }
+.backupTaskState { width: var(--layout-icon); height: var(--lh-label); flex-shrink: 0; justify-content: flex-start; align-self: flex-start; }
+.backupTaskState .setDot { width: 9px; height: 9px; }
+.aiProvRow.backupTask > .aiProvActions { align-items: center; gap: var(--space-4); }
+.aiProvRow.backupTask .switch > input { inset: calc((100% - var(--set-hit)) / 2); width: auto; height: auto; }
+.backupTaskRuns .metaCell { display: inline-flex; vertical-align: bottom; overflow: visible; white-space: normal; }
+/* The link is a control, which the Interface size zooms: its size is the
+   reset's (the hint's, scaled once), its line the hint's own token, never
+   an inherited px that the zoom would scale again. */
+.crumbBtn.backupTaskLink { padding: 0; color: var(--accent-text); line-height: var(--lh-caption); }
+.settingsPane .backupTask:focus { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: var(--radius-md); }
+
+/* The task editor (TaskEditor): its fields 12 apart, two to a line where
+   they pair (a gutter between), the buttons' bar staying at the dialog's
+   foot; the next runs a box whose words start on its own S1 (its 3 px
+   accent edge inside the inset), the dates under the heading's words. */
 .reportModal.backupTaskDialog { width: min(680px, calc(100vw - 24px)); max-height: calc(100dvh - 48px); }
 .backupTaskFields { border: 0; padding: 0; margin: 0; min-width: 0; }
-.backupTaskFields .setField { margin-bottom: 12px; }
+.backupTaskFields .setField { margin-bottom: var(--layout-gutter); }
 .backupTaskFields .aiKeyInput { width: 100%; box-sizing: border-box; }
-.backupTaskFields > .reportModalBtns { position: sticky; bottom: 0; background: var(--bg-elevated); padding: 12px 0; margin-bottom: 0; border-top: 1px solid var(--border); }
-.backupTaskGrid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.backupTaskFields > .reportModalBtns { position: sticky; bottom: 0; background: var(--bg-elevated); padding-block: var(--layout-gutter); margin-bottom: 0; border-top: 1px solid var(--border); }
+.backupTaskGrid { display: grid; grid-template-columns: 1fr 1fr; gap: var(--layout-gutter); }
 .backupTaskFields .toggleGroup { justify-content: flex-start; }
-.backupTaskPreview { border: 1px solid var(--border); border-left: 3px solid var(--accent); border-radius: var(--radius-md); padding: 12px 14px; margin: 14px 0; background: var(--bg-elevated); }
-.backupTaskPreview .settingLabel { display: flex; align-items: center; gap: 7px; margin-bottom: 8px; }
-.backupTaskPreview ol { padding-left: 20px; margin: 0; line-height: 1.8; color: var(--text-muted); font-size: var(--fs-sm); }
+.backupTaskPreview {
+  margin-block: var(--layout-gutter);
+  padding-block: calc(var(--layout-block-pad) - 1px);
+  padding-inline: calc(var(--layout-inset) - var(--space-1) - 1px) calc(var(--layout-inset) - 1px);
+  border: 1px solid var(--border);
+  border-inline-start: 3px solid var(--accent);
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+}
+.backupTaskPreview .settingLabel { display: flex; align-items: center; gap: var(--space-3); margin-bottom: var(--space-2); }
+.backupTaskPreview ol { padding-inline-start: var(--layout-icon); margin: 0; line-height: var(--lh-label); color: var(--text-secondary); font-size: var(--fs-sm); }
 .backupTaskUtc { margin-top: 2px; }
 .backupCron { font-family: var(--font-mono); }
 @media (max-width: 560px) { .backupTaskGrid { grid-template-columns: 1fr; gap: 0; } }

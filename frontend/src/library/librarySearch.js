@@ -137,19 +137,46 @@ export function createLibraryMatcher(query) {
   };
 }
 
+// Where the account is in the library, which every page picker weighs:
+// `near` is {recentViews, openTabs}, App's recents queue ([{id, at}],
+// newest first) and its tab strip ([{id}]).
+//
+// With no query, and among ties, a page stands by `nearRank`: recently
+// viewed first, newest first, then the open tabs, then the rest.
+export function nearRank({ recentViews = [], openTabs = [] } = {}) {
+  const recent = new Map(recentViews.map((r, i) => [r.id, i]));
+  const tabs = new Set(openTabs.map((tab) => tab.id));
+  return (id) => recent.get(id) ?? (tabs.has(id) ? recentViews.length : recentViews.length + 1);
+}
+// Under a query, `nearBonus` adds to a hit's score: an open tab two thirds
+// of an exact phrase's bonus (scoreTitle's 60), a page viewed lately up to
+// a third, less the longer ago. So among close matches the paper on screen
+// or beside it comes first, while a title holding the query as a phrase
+// still beats a tab that only holds its words; it never lifts a folder or
+// label hit over a title hit (TITLE_TIER).
+const TAB_BONUS = 40;
+const RECENT_BONUS = 20;
+export function nearBonus({ recentViews = [], openTabs = [] } = {}) {
+  const recent = new Map(recentViews.map((r, i) => [r.id, i]));
+  const tabs = new Set(openTabs.map((tab) => tab.id));
+  return (id) => (tabs.has(id) ? TAB_BONUS
+    : recent.has(id) ? RECENT_BONUS * (1 - recent.get(id) / recentViews.length) : 0);
+}
+
 // The pages a picker offers for a query, best first: Ctrl+P, the chat's @
-// picker and its "+" page picker. `pages` are the library's page blocks,
-// `tree` its folder and label trees (libraryUtils.libraryTree), `recentViews`
-// App's recents queue ([{id, at}], newest first) and `openTabs` the tab strip.
+// picker and its "+" page picker, the link dialog's page list. `pages` are
+// the library's page blocks, `tree` its folder and label trees
+// (libraryUtils.libraryTree), `recentViews` and `openTabs` where the
+// account is (nearRank, nearBonus).
 // A query ranks through createLibraryMatcher on the title, and as weaker
 // hits the page's folder/label chips and, for a sub-page, the path of pages
-// it is in (libraryUtils.pagePathLabel, from the pages' `_parentPage`). A
-// sub-page's folder chips are its top's (libraryUtils.topPageOf, the
-// server's blocks_store.filed_folders): folders it carries itself count
-// for nothing.
-// Ties, and the whole list with no query, go recently viewed first, then
-// open tabs, then the rest by last edit; `first` (page ids) goes before
-// them all, in its own order: a page picker's suggestions (PagePicker.jsx).
+// it is in (libraryUtils.pagePathLabel, from the pages' `_parentPage`), with
+// nearBonus added. A sub-page's folder chips are its top's
+// (libraryUtils.topPageOf, the server's blocks_store.filed_folders): folders
+// it carries itself count for nothing.
+// Ties, and the whole list with no query, go by nearRank, then the rest by
+// last edit; `first` (page ids) goes before them all, in its own order: a
+// page picker's suggestions (PagePicker.jsx).
 // `exclude` (a Set of ids) are pages it does not list, which still name the
 // pages inside them in a row's path (a move picker leaves out the open page).
 // Rows are {page, section, time, path}: `section` is "pages" under a
@@ -159,8 +186,8 @@ export function createLibraryMatcher(query) {
 export function rankLibraryPages(pages, tree, query, { recentViews = [], openTabs = [], first = [], exclude = null, limit = 40 } = {}) {
   const viewedAt = new Map(recentViews.map((r) => [r.id, r.at]));
   const firstRank = new Map(first.map((id, i) => [id, i - first.length]));
-  const recentRank = new Map(recentViews.map((r, i) => [r.id, i]));
-  const tabs = new Set(openTabs.map((tab) => tab.id));
+  const near = nearRank({ recentViews, openTabs });
+  const bonus = nearBonus({ recentViews, openTabs });
   const tabRank = recentViews.length;
   const match = createLibraryMatcher(query);
   const byId = new Map(pages.map((page) => [page.id, page]));
@@ -173,10 +200,11 @@ export function rankLibraryPages(pages, tree, query, { recentViews = [], openTab
     .filter((page) => !exclude?.has(page.id))
     .map((page) => {
       const path = pagePathLabel(byId, page.id);
+      const hit = match ? match(page.content, chipNames(page, path)) : 1;
       return {
         page, path,
-        score: match ? match(page.content, chipNames(page, path)) : 1,
-        rank: firstRank.get(page.id) ?? recentRank.get(page.id) ?? (tabs.has(page.id) ? tabRank : tabRank + 1),
+        score: match && hit > 0 ? hit + bonus(page.id) : hit,
+        rank: firstRank.get(page.id) ?? near(page.id),
       };
     })
     .filter((r) => r.score > 0)

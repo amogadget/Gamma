@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { toolStyle } from "../src/ink/ink.js";
 import {
-  armedTool, disarmedForPage, disarmedForReplay, hiddenDropped, optionsClosed, optionsToggled, penRestored, pencilUiApplied,
+  armedTool, disarmedForPage, disarmedForReplay, hiddenDropped, optionsClosed, optionsToggled, pencilUiApplied,
   picked, revealed, rulerRowClosed, rulerRowOpened, shapeStyleOf, stripClosed,
 } from "../src/ink/stripState.js";
 
@@ -44,15 +44,6 @@ test("leaving a page disarms the tool and keeps the options row; a recording's P
   const hand = state({ open: true, options: true });
   assert.equal(disarmedForPage(hand), hand, "nothing armed: the same state");
   assert.equal(disarmedForReplay(hand), hand);
-});
-
-test("restorePen gives the pen back only for a tool that is no preset, in an open strip, with a pen", () => {
-  const after = state({ open: true, tool: "eraser", options: true, pen: "pen1" });
-  assert.deepEqual(penRestored(after), { ...after, tool: "pen1", options: false });
-  for (const tool of ["select", "text", "shape"]) assert.equal(penRestored({ ...after, tool }).tool, "pen1", tool);
-  for (const s of [{ ...after, tool: "hl1" }, { ...after, tool: null }, { ...after, open: false }, { ...after, pen: null }]) {
-    assert.equal(penRestored(s), s, JSON.stringify(s));
-  }
 });
 
 test("the ruler's row and the tool's row toggle apart", () => {

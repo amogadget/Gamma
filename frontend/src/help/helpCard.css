@@ -1,0 +1,47 @@
+/* The (?)'s hover card (help/HelpCard.jsx, docs/dev/help.md "The (?)
+   button"), lazy with it. A popover (the shared surface: --bg-elevated,
+   --border, --radius-md, --shadow-2; surface-in and surface-out) placed
+   from its button, over dialogs and Help. The topic's clip on the tinted
+   stage across its top, the clip itself 300 px or more wide so its labels
+   read; the title, the summary and a quiet foot under it, their text on
+   the clip's edges. */
+.popover.helpCard {
+  position: fixed;
+  top: 0;
+  right: auto;
+  z-index: var(--z-ctxmenu);
+  box-sizing: border-box;
+  width: min(calc(320px * var(--ui-scale, 1)), calc(100vw - 2 * var(--space-4)));
+  min-width: 0;
+  padding: 0;
+  gap: 0;
+  overflow: hidden;
+  color: var(--text-primary);
+  cursor: pointer;
+}
+.helpCard .helpCardStage { border-radius: 0; }
+.helpCardText {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-5) var(--space-4) 0;
+}
+/* a topic with no clip drawn: the text alone, on the card's own inset */
+.helpCardText:first-child { padding-top: var(--space-4); }
+.helpCardTitle {
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  line-height: var(--lh-tight);
+  overflow-wrap: anywhere;
+}
+.helpCardSummary {
+  color: var(--text-secondary);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-ui);
+}
+.helpCardFoot {
+  padding: var(--space-3) var(--space-4) var(--space-4);
+  color: var(--text-muted);
+  font-size: var(--fs-2xs);
+  line-height: var(--lh-tight);
+}

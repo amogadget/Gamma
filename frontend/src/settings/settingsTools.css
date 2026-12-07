@@ -1,0 +1,120 @@
+/* Settings › Tools & permissions (SettingsTools.jsx, ToolAccess.jsx,
+   OnlineSearch.jsx). Tools: under the master switch, in the same card and
+   as its rows (so every hairline is the card's), a row per chat kind and
+   Each tool, over the comparison table (settings.css .agentTool…). */
+
+/* A kind's hint: the line counting its tools by state, a quiet link to its
+   column of the table, in the hint's own type: a button, which the
+   Interface size zooms on its own, so the role's tokens, never the
+   hint's inherited size, which the zoom would scale a second time. */
+.toolKindCount {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: inherit;
+  font-family: inherit;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-caption);
+  font-variant-numeric: tabular-nums;
+  text-align: start;
+  cursor: pointer;
+}
+.toolKindCount:hover { color: var(--text-primary); text-decoration: underline; }
+.toolKindCount > svg { flex-shrink: 0; }
+.toolEach.uiBtn { gap: var(--space-2); }
+
+/* Each tool's table (AssistantTools.jsx AgentToolMatrix), unfolded under
+   its row, on the card's lines (docs/dev/ui-design.md "Grid and
+   alignment"): flush with the card, a hairline above it from S2 as
+   between two rows; the intro, the table's first column and its caption,
+   on S1 as a card's note is, 12 under the hairline; each tool's glyph on
+   S1 (on its label's line) and its words on S2; the chat columns' state
+   menus, the last column ending on E1; each group's head an in-card
+   sub-group caption (12/16/600 in the hint voice) on S2, 16 above it and
+   4 to its rule, which starts there too. Its head sticks over the card's
+   fill. */
+.settingsPane .setGroup > .collapse.toolAccessFold { position: relative; margin: 0; }
+.setGroup > .toolAccessFold::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  inset-inline: calc(var(--layout-text) - 1px) 0;
+  height: 1px;
+  background: var(--border-subtle);
+  pointer-events: none;
+}
+.agentToolMatrix { min-width: 0; margin: var(--space-2) 0 0; padding: 0; border: 0; container-type: inline-size; }
+.agentToolTable { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.agentToolColumn { width: 140px; }
+.agentToolTable th, .agentToolTable td { padding: var(--space-4); vertical-align: middle; }
+.agentToolTable :is(th, td):last-child { padding-inline-end: var(--set-pad-x); }
+.agentToolTable thead th { position: sticky; top: var(--set-stuck, calc(-1 * var(--set-pane-pad-top))); z-index: 1; background: var(--bg-block); text-align: center; font-weight: 500; }
+.agentToolTable thead .agentToolIntro { padding-inline-start: var(--set-pad-x); text-align: start; }
+.agentToolKind { display: flex; align-items: center; justify-content: center; gap: var(--space-3); font-size: var(--fs-sm); }
+.agentToolKind > svg { color: var(--text-muted); }
+.agentToolTable .uiSelectBtn { max-width: 100%; padding-inline: var(--space-4); }
+.agentToolTable .uiSelectLabel { white-space: normal; }
+.agentToolGroup th {
+  position: relative;
+  padding-block: var(--layout-inset) var(--layout-label-gap);
+  padding-inline-start: calc(var(--layout-text) - 1px);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  line-height: var(--lh-caption);
+  color: var(--text-hint);
+  text-align: start;
+}
+.agentToolGroup th::after {
+  content: "";
+  position: absolute;
+  inset-inline: calc(var(--layout-text) - 1px) 0;
+  bottom: 0;
+  height: 1px;
+  background: var(--border-subtle);
+}
+.agentToolTable .agentToolDescription { padding-inline-start: var(--set-pad-x); text-align: start; font-weight: 400; }
+.agentToolDescription > svg { float: inline-start; width: var(--glyph-md); height: var(--glyph-md); margin: var(--space-1) 0 0; color: var(--text-muted); }
+.agentToolDescription > span { display: block; margin-inline-start: calc(var(--layout-text) - var(--layout-inset)); }
+.agentToolDescription .settingDesc { display: block; margin-top: var(--space-1); }
+.agentToolIntro .settingDesc { display: block; }
+.agentToolTable td { text-align: center; }
+.agentToolUnavailable { color: var(--text-hint); }
+.agentToolMobileLabel { display: none; }
+/* A narrow table: each tool's three menus under its words, from S2 to E1,
+   a third each 8 apart, the column's name (in the hint voice) over its
+   menu, which takes the column's width (so the head's column names go);
+   the intro, the group heads and each tool's words span the row on their
+   own lines. */
+@container (max-width: 560px) {
+  .agentToolTable colgroup { display: none; }
+  .agentToolTable, .agentToolTable thead, .agentToolTable tbody { display: block; }
+  .agentToolTable tr { display: grid; grid-template-columns: calc(var(--layout-text) - 1px) repeat(3, minmax(0, 1fr)) var(--set-pad-x); }
+  .agentToolTable thead th { position: static; }
+  .agentToolTable thead th:not(.agentToolIntro) { display: none; } /* each menu names its column */
+  .agentToolTable thead .agentToolIntro { padding-bottom: var(--space-5); }
+  .agentToolTable :is(.agentToolIntro, .agentToolGroup th, .agentToolDescription) { grid-column: 1 / -1; }
+  .agentToolTable td { display: flex; flex-direction: column; align-items: stretch; gap: var(--space-1); min-width: 0; padding: 0 var(--space-4) var(--space-5) 0; text-align: start; }
+  .agentToolTable td:first-of-type { grid-column-start: 2; }
+  .agentToolTable td:last-child { padding-inline-end: 0; }
+  .agentToolTable th { min-width: 0; }
+  .agentToolMobileLabel { display: inline; font-size: var(--fs-xs); line-height: var(--lh-caption); color: var(--text-hint); }
+  .agentToolTable .agentPermState .uiSelectBtn { width: 100%; }
+  .agentToolTable .agentPermState .uiSelectChev { display: none; }
+}
+
+/* Replies › Tool rounds: the number, then the word Unlimited and its switch. */
+.toolRounds { align-items: center; }
+.toolRounds > .unitInput { width: calc(130px * var(--ui-scale, 1)); }
+.toolUnlimited { display: inline-flex; align-items: center; gap: var(--space-3); font-size: var(--fs-sm); color: var(--text-secondary); cursor: pointer; }
+
+/* Web › Search the web with: a choice that is not set up turns amber, as a
+   task row's missing model does (settings.css .aiTaskMissing), and its
+   engines' sub-rows open on a note saying so, a text block on their S1
+   (the choice's words' line), 12 above and below. */
+.webEngineMissing .uiSelectBtn { color: var(--warn-text); border-color: color-mix(in srgb, var(--warn) 45%, transparent); }
+.setGroup > .webEngines > .settingsPaneHint { margin: var(--layout-block-pad) var(--set-pad-x); line-height: var(--lh-caption); }

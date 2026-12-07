@@ -41,7 +41,7 @@ workspace's files), `db.SCHEMA_VERSION` and `db.WS_VERSION_BASE`,
    workspace part that changes only tables no copy of the workspace keeps in
    step with another, such as the comments, the Sends of before step 65
    and a computer agent's conversations (`migrations.LOCAL_STEPS`, steps
-   54, 58, 59, 60, 62, 63, 64, 65 and 66):
+   54, 58, 59, 60, 62, 63, 64, 65, 66, 68, 69, 73 and 74):
    a mirror never sends them, so two copies on either side of it still
    agree.
    An additive table in a workspace's `pages.db` or `data.db` (a new
@@ -180,14 +180,17 @@ build's schema statements to a newer file. What it reads goes through
 `standby._reading`, a `query_only` connection, with queries that name only
 columns every release has had; a file that answers them otherwise counts
 as not known. Its responses carry the app's baseline security headers
-(`auth._apply_security_headers` lives in the middleware it lacks).
+(`auth.SECURITY_HEADERS`, which the app's middleware adds and the
+standby's own adds too).
 
 Every `/api` path answers the guidance as a 503 JSON (`error:
 data_directory_not_upgradable`, the shells' health rule), and every other
 address the app's own shell (`spa.serve`, the built frontend's files and
 `index.html`, as the app serves them). The app's first read, the server's
-config, gets that 503, and `PageHostGate` shows `auth/StandbyPage.jsx`
-instead of mounting the app: the page follows [ui-design.md](ui-design.md)
+config, gets that 503 (`STANDBY_ERROR` in `app/boot.js`), and
+`PageHostGate` shows `auth/StandbyPage.jsx` instead of mounting the app,
+a chunk of its own fetched behind the splash, which the shell serves as it
+serves the app's other files: the page follows [ui-design.md](ui-design.md)
 "Sign-in and status pages" (`AuthShell`, the app's buttons and boxes, the
 account's theme and language). A server without a frontend build (a
 checkout run by hand, whose page is Vite's) answers the guidance in a plain
@@ -200,7 +203,7 @@ Gamma wrote (`kind` `newer`):
   installed: the 503's `install` (`version.install_info`, the dashboard's
   build fields) carries `channel` (`version.channel`: the server's
   `GAMMA_UPDATES`, the system for the mobile apps, a stamped version for
-  Docker), which the page words with Settings → Server's Updates row
+  Docker), which the page words with Settings → Server's Latest version row
   (`shared/lib/updates.js`): TestFlight on the iPad (`itms-beta://`, which
   the shell hands to the system), the releases page for the Android APK
   and a GitHub desktop install (whose line names the app's own updater,
@@ -232,7 +235,7 @@ Gamma wrote (`kind` `newer`):
   through `saveUrl`, the browser's download or the iPad's and Android's
   own save. The copy lives in this process's temp folder until the next
   one. An up-to-date Gamma restores each export from Settings →
-  Workspaces → Data. A member is told to ask an admin: the newer files
+  Workspaces, a row's ⋯ menu under Data. A member is told to ask an admin: the newer files
   may hold tables of each member's own, or rules on who sees what, that
   this build does not know, while an admin holds the files already. On a
   device's own server the seeded account is the admin.
@@ -307,6 +310,9 @@ has (rule 2).
 | 69 | `far_answers` | A workspace part only, in `LOCAL_STEPS` (`users.db` gains just its stamp, [computers.md](computers.md) "What the agents ask, answered here"). What a far turn's agent asks is answered on the server where the computer relays its asks (step 4.3 of [agents-as-participants-plan.md](../research/agents-as-participants-plan.md)): pages.db `computer_chat_runs` gains `answers` (`TEXT NOT NULL DEFAULT '{}'`, the answers kept for that computer to take; none so far) (`_v69_far_answers`). Re-runnable: the column is added only where `_columns()` has the table and lacks it; a copy without the table gets it from the schema statements. The table never leaves a workspace's own copy, so `workspace_format()` stays 55; `SCHEMA_VERSION` is 69, and a workspace is stamped 69. Tests: `tests/test_migrations.py` (`test_v69_*`, and every upgrade path) |
 | 70 | `integration_deletes` | A global part only. `integration_tokens` gains `deletes` (`_v70_integration_deletes`; [mcp.md](mcp.md) "Editing notes"), whether a connection that may edit notes may also delete them (`delete_block`), which the person allows on its row in Settings: 0 on every token so far, so no grant made before gains it. Re-runnable: the column is added only where `_columns()` lacks it. No workspace is touched, so `workspace_format()` stays 55; `SCHEMA_VERSION` is 70, and a workspace stays stamped at its newest workspace step. Tests: `tests/test_migrations.py` (`test_v70_*`, and every upgrade path) |
 | 71 | `ai_models` | A global part only ([ai.md](ai.md) "Models for each task" and "Token usage"). Models are picked per task from every connection, and usage says how each call was paid for (`_v71_ai_models`). `ai_usage` gains `billing` (`TEXT NOT NULL DEFAULT ''`) and `cost` (`REAL`, USD, NULL = unknown), and `billing` is filled only where the stored rows prove it: a `server:` provider id was the server's shared entry (`shared`), an id that is one of the account's own ChatGPT sign-ins a `subscription` (a saved entry never changes between a sign-in and a key); every other row stays `''`, shown as unknown, and no cost is guessed. Each account's `ai-provider` pref (the one connection the client offered models from) becomes the chat pick of a new `ai-models` pref, that entry's first model with `chat_migrated: true`, when the account has no `ai-models` yet and the entry (its own, or a shared `server:` one) still exists with a model picked; then every `ai-provider` row goes. The browser's own old picks move later, once, through `POST /api/ai/models/import`. Re-runnable: the columns are added only where `_columns()` lacks them, only rows whose billing is `''` are filled, an existing `ai-models` is never touched, and once the `ai-provider` rows are gone there is nothing left to move. `db.py`'s `CREATE TABLE ai_usage` has the two columns too, so a new database matches an upgraded one. No workspace is touched, so `workspace_format()` stays 55; `SCHEMA_VERSION` is 71. Tests: `tests/test_migrations.py` (`test_v71_*`), `tests/test_lazy_migrations.py` |
+| 72 | `citations` | A workspace part only (`users.db` gains just its stamp; [citations.md](citations.md), [paper_metadata.md](paper_metadata.md) "The fields a citation needs"). The users.db table `citation_styles` that came with it, the CSL styles each account adds, is additive and has no step: `db.py`'s schema statements create it on every open ([user_db.md](user_db.md), rule 2). `_v72_citation_fields`: a paper's record gains the issue and the month of publication its cached BibTeX entry already holds (`_v72_promoted` over `bibtex_parse.record_from_entry`: an `@article`'s `number` as `meta.issue`, read back to plain text, `3--4` as `3–4`, cut to `meta_fields.CITED_MAX`, and its `month` as `meta.date`, `YYYY-MM`, only while the entry's year is the record's, since doi.org may date the print issue a year after the online one), each only where the record has none: every row that keeps a record and an entry, in the library, in Recently deleted or anywhere else, and every block entry of a mirror's stored bases (`sync_pages`; a push in flight, `~pending`, is left as it was), so the first round after both sides upgraded sends nothing for it. Properties alone: no `updated_at`, no change-log or op-log row, the entry's bytes as they were. `_v72_keyed`: a record with no cached entry and no pinned key whose first author is in `names.join_name`'s comma form ("Pereira Campos, Jorge Fernando", typed, imported or given through the API), which `bibtex_keys.default_key` keys by its surname from 72 where it keyed by its last word, gets the entry it was cited by (`bibtex_keys.last_word_key`), so a .tex file citing the old key keeps working and a rebuild keeps it (`bibtex_keys.rebuilt_key`); a mirror's bases get the same. `_v72_zotero_names`: each item row of a Zotero link stored before 72 (no `detail.names`) moves every stored author to the form a sync compares names in from 72 (`names.given_first` for Zotero's side, `names.sent_form` for Gamma's; [zotero_sync.md](zotero_sync.md#names)): its bases (`zotero_objects` `zbase`, `gbase`), the item a create whose answer was lost was sent as (`detail.sent`, which its confirmation takes as both bases) and the Zotero side an open `zotero_field` row of its page kept (`sync_conflicts` `base.zbase`), so an item unchanged on both sides reads as unchanged and its first trash, restore or removal decides as before; and it gets the page's split as it last synced (`detail.names.g`, `zotero_fields.page_splits` of the old `gbase`'s authors; none of Zotero's, which 71 never kept; an empty `names` where the base holds no authors), so a name split anew here after the upgrade goes to Zotero. A rerun finds every record holding what its entry gives or holding an entry, and every item row with its `names`, and moves nothing again (`given_first` is not a fixed point of every name); a copy without the tables gets them from the schema statements. In neither `DERIVED_STEPS` nor `LOCAL_STEPS`: an older copy's popover edit rebuilds the record from the fields it knows and would erase the new ones, so `workspace_format()` moves from 55 to 72 and a clone and its origin, a publication and the share host, and a desktop vault of another server pause until both sides have run it ([mirror.md](mirror.md) "The data format"). `SCHEMA_VERSION` is 72. Tests: `tests/test_migrations.py` (`test_v72_*` and every upgrade path), `tests/test_lazy_migrations.py`, `tests/test_mirror.py` (a copy's format is 72), `tests/test_zotero_sync_items.py` (a link stored by 71 after the step) |
+| 73 | `agent_changes` | A workspace part only, in `LOCAL_STEPS` (`users.db` gains just its stamp; [ai.md](ai.md#reviewing-changes)). Every agent's changes are journaled, Gamma AI's in the chat as an MCP connection's, and each waits for the person's review. pages.db `agent_changes` gains four columns, each `TEXT NOT NULL DEFAULT ''` (`_v73_agent_changes`): `account` (the account a change was for), `source` (`chat` or `mcp`), `kept_at` (when the person kept it) and `cleared_at` (when they cleared a kept one's mark). Every row so far is an MCP connection's, none made to be reviewed, so each takes `source` `mcp`. One still standing is kept and cleared as of when it was made (`kept_at` = `cleared_at` = `at`), so no note starts drawing or marking changes made before the step. An undone one stays undone. `account` stays `''`, since the connection's row in Settings finds them by their token. Re-runnable: a column is added only where `_columns()` has the table and lacks it, and only rows still `''` are filled. A copy without the table gets it from the schema statements, with the index `idx_agent_changes_page` (`account, page_id`). The table never leaves a workspace's own copy, so `workspace_format()` stays 72. `SCHEMA_VERSION` is 73, and a workspace that ran it is stamped 73. Step 74 drops `cleared_at`. Tests: `tests/test_migrations.py` (`test_v73_*`, and every upgrade path) |
+| 74 | `review_mode` | A workspace part only, in `LOCAL_STEPS` (`users.db` gains just its stamp; [ai.md](ai.md#reviewing-changes)). An agent's change is a suggestion only while its account reviews its agents' changes (Reviewing, the account pref `ai-review`), and a kept change leaves no mark (`_v74_review_mode`). Every change still open, neither kept nor undone, is kept as of when it was made (`kept_at` = `at`), since none was made in Reviewing, which came with this step. An undone one stays undone. pages.db `agent_changes` loses `cleared_at` (`ALTER TABLE … DROP COLUMN`). Re-runnable: a copy without the table is left alone, only rows neither kept nor undone are filled, and the column is dropped only where `_columns()` has it. `db.py`'s `CREATE TABLE agent_changes` has no `cleared_at`, so a new database matches an upgraded one. The table never leaves a workspace's own copy, so `workspace_format()` stays 72. `SCHEMA_VERSION` is 74, and a workspace that ran it is stamped 74. pages.db's `page_reading` (the pages each account set to Reading, [ai.md](ai.md#reading-a-page)) and the indexes `idx_agent_changes_open` and `idx_agent_changes_bucket` (a page's open suggestions, the journal's prune) are additive and have no step (rule 2); `idx_agent_changes_page` serves no query and goes with the next numbered step on `agent_changes`. Tests: `tests/test_migrations.py` (`test_v74_*`, which compares the upgraded table's indexes with a fresh one's, and every upgrade path) |
 
 ## Backups (`gamma/backups.py`)
 
@@ -330,7 +336,7 @@ is never listed or pruned; delete it by hand. A database SQLite cannot read
 is copied byte for byte instead of failing the whole snapshot, and its
 damage is recorded. A damaged copy raises the admins' `db-damage` notice.
 
-- **Take one**: Settings → Server → *Server backups* (admins; *Databases
+- **Take one**: Settings → Server › Data safety › *Server backups* (admins; *Databases
   only* or *Everything*), `POST /api/admin/backups` (507 when it cannot be
   written), or `manage.py backups --create [--uploads] [--label x]`. The
   migration runner takes a databases-only one labelled `v<N>`, marked
@@ -365,7 +371,7 @@ environment's off-site rounds on, each database is also copied to the
 bucket every interval it changed, with the uploaded files, and those
 copies come back with `manage.py offsite --restore` instead
 (`gamma/offsite.py`,
-[debugging.md](debugging.md#snapshots-and-copies-in-a-bucket)).
+[debugging.md](debugging.md#the-off-site-rounds)).
 
 ## Running it
 

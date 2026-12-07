@@ -14,21 +14,11 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { t, tn } from "../shared/i18n/i18n.js";
 import { ActivityIcon, PencilIcon, TerminalIcon } from "../shared/ui/Icons";
 import { approvalTitle, batchNotes, deletionNotes, placeText, toolAnswers } from "./approvals.js";
-import ApprovalShell from "./ApprovalShell";
+import ApprovalShell, { WordDiff } from "./ApprovalShell";
 import { pictureSrc } from "./pictureSrc.js";
 import { permissionIcon, permissionLabel } from "../settings/AssistantTools";
 import { guideEvents } from "../guide/events.js";
 import { askCommand, askPlace, askRisk, askTitle, diffRows, markParts, scrolledToEnd } from "./computer/computerChat.js";
-
-// A server word diff (`[[kind, text], …]`, ai_tools.text_diff): what goes
-// struck out, what comes in tinted. The revert prompt shows one too
-// (chat/AgentChanges.jsx).
-export function WordDiff({ diff }) {
-  return <div className="chatApprovalDiff">
-    {diff.map(([kind, text], i) => (kind === "del" ? <del key={i}>{text}</del>
-      : kind === "ins" ? <ins key={i}>{text}</ins> : <span key={i}>{text}</span>))}
-  </div>;
-}
 
 const DRAWING_TOOLS = new Set(["draw", "add_text_box", "place_picture", "add_sheet"]);
 
@@ -72,9 +62,8 @@ function ApprovalPreview({ tool, preview = {}, args = {} }) {
   </div> : null;
 }
 
-// `answered`: the decision given elsewhere, on the bar of the note the
-// card's edit is drawn in (editor/NoteReviewBar.jsx): the card says it as
-// if given here.
+// `answered`: the decision already given for it (chat/ChatDock.jsx keeps
+// them), which a card drawn again says as if just given.
 export default function ApprovalCard({ approval, kindLabel, titleOf, onDecide, answered = "" }) {
   const permission = permissionLabel(approval.perm);
   // The card is up: the hint that explains the four answers may show
@@ -121,6 +110,8 @@ export function AskCard({ ask, label, onAnswer }) {
     setSeen((s) => ({ command: s.command || scrolledToEnd(commandBox.current), diff: s.diff || scrolledToEnd(diffBox.current) }));
   }, []);
   const saw = (box) => (e) => { if (scrolledToEnd(e.currentTarget)) setSeen((s) => (s[box] ? s : { ...s, [box]: true })); };
+  // The card is up: Help's Show me and a tip may point at it.
+  useEffect(() => { guideEvents.emit("agent.asked", { kind: ask.kind }); }, [ask.id, ask.kind]);
   const read = seen.command && seen.diff;
   const unread = t("Scroll to the end first: Allow waits until you have seen all of it");
   const answers = [{ decision: "once", label: t("Allow once"), primary: true, disabled: !read, title: read ? undefined : unread }];
@@ -129,7 +120,7 @@ export function AskCard({ ask, label, onAnswer }) {
       title: read ? t("Run this exact command without asking for the rest of this conversation") : unread });
   }
   return (
-    <ApprovalShell className="chatAsk" icon={ASK_ICONS[ask.kind] || ActivityIcon} title={askTitle(ask, label)}
+    <ApprovalShell className="chatAsk" icon={ASK_ICONS[ask.kind] || ActivityIcon} title={askTitle(ask, label)} guide="chat.approval"
       answers={answers} onDecide={onAnswer} agent={label}
       footnote={read ? askRisk(ask) : <><div>{unread}</div>{askRisk(ask)}</>}>
       {command.main ? (

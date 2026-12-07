@@ -1,13 +1,13 @@
 // A Zotero link (docs/dev/zotero_sync.md): a personal workspace kept in
 // step with a Zotero library through the Web API, on the clone's surfaces
-// (Settings → Workspaces → Clones and Zotero links, the header's sync pill
-// and popover, the conflict chips). A second Gamma talks to the fake Zotero
+// (Settings → Workspaces, its list's synced rows and its Zotero section,
+// the header's sync pill and popover, the conflict chips). A second Gamma talks to the fake Zotero
 // (backend/tests/zotero_fake.py over HTTP, serving the standard library of
 // backend/tests/zotero_fixtures.py) for its API and website, and to a
 // streaming address that refuses connections, so nothing reaches the
-// internet. An account connects with a pasted API key (Settings → Account &
-// sync → Zotero); links My Library into a new workspace from the Clones and
-// Zotero links section, which opens that workspace, its pill showing the
+// internet. An account connects with a pasted API key (Settings →
+// Workspaces → Zotero); links My Library into a new workspace from that
+// section, which opens that workspace, its pill showing the
 // first sync from its first read; the link's row is a Zotero one, never a
 // clone's, and syncs it; the row's Open opens the workspace: the pill waits
 // on the library's linked file until Zotero trashes it, the paper has its
@@ -17,8 +17,8 @@
 // Zotero box that breaks its lines where Zotero's reader does, and a box
 // typed on the paper is one, sent on Sync now with the box as its rect; a
 // record field both sides changed is a conflict on the pill and on the
-// page's record, resolved with Zotero's value, which Settings' Conflicts
-// then lists, only read, under Resolved. A group library linked
+// page's record, resolved with Zotero's value, which the row's Resolved
+// conflicts… then lists, only read. A group library linked
 // "When opened" into the open workspace (once the dialog has asked again for the account it could not
 // read) closes Settings on that workspace, gives it its pill at once, and
 // shows its paper's PDF card until the page, opened, brings the PDF; a
@@ -114,7 +114,7 @@ export async function zoteroLinkScenarios(env) {
     const button = (scope, name) => scope.getByRole("button", { name, exact: true });
     // the link dialog's Library menu
     const libraryField = (dlg) => dlg.locator(".setField", { has: dlg.page().locator(".setFieldLabel", { hasText: /^Library$/ }) }).getByRole("button");
-    const linkRow = (page, name) => page.locator('.aiProvRow[data-link="zotero"]', { hasText: name });
+    const linkRow = (page, name) => page.locator('.syncRow[data-link="zotero"]', { hasText: name });
     const pillOf = (page) => page.getByRole("button", { name: "Sync status", exact: true });
     const popoverOf = (page) => page.getByRole("dialog", { name: "Sync status", exact: true });
     const pillState = (page, state, what = `the pill reads ${state}`, timeout = 20000) =>
@@ -142,15 +142,18 @@ export async function zoteroLinkScenarios(env) {
     let paperKey = "";
     let highlight = null;
 
-    // Settings → Account & sync → Zotero: a key made at zotero.org, pasted.
-    await step("zotero link: connect the Zotero account with an API key in Settings › Account & sync", async () => {
+    // Settings → Workspaces › Zotero: a key made at zotero.org, pasted, on the
+    // account's row that heads the links.
+    await step("zotero link: connect the Zotero account with an API key in Settings › Workspaces › Zotero", async () => {
       const page = await openPage(ctx, zotero.base);
       try {
         await page.waitForSelector(".folderNewBtn", { timeout: 15000 });
-        await openSettings(page, "Account & sync");
-        const row = page.locator('.setRow[data-setting="Zotero"]');
+        await openSettings(page, "Workspaces");
+        const row = page.locator('.setRow[data-setting="Zotero account"]');
         await row.waitFor();
-        await button(row, "Use an API key…").click();
+        // not connected, the row says so; with no zotero.org sign-in on this server its one Connect… is the key's dialog
+        assertEq((await row.locator(".settingDesc").innerText()).trim(), "Not connected");
+        await button(row, "Connect…").click();
         const keyDialog = page.getByRole("dialog", { name: "Connect Zotero with an API key", exact: true });
         await keyDialog.waitFor();
         await keyDialog.locator(".pwField input").fill(GOOD_KEY);
@@ -169,7 +172,7 @@ export async function zoteroLinkScenarios(env) {
       }
     });
 
-    // Workspaces → Clones and Zotero links → Link a Zotero library…: My Library
+    // Workspaces → Zotero → Link a Zotero library…: My Library
     // into a new workspace, which Link opens: Settings closes, the tab moves
     // there and its pill reads the link at once, the first sync running or
     // done, never "Not synced yet". The row is a link's (Zotero in its line,
@@ -180,7 +183,9 @@ export async function zoteroLinkScenarios(env) {
       try {
         await page.waitForSelector(".folderNewBtn", { timeout: 15000 });
         await openSettings(page, "Workspaces");
-        await page.getByText("No clones or Zotero links yet.", { exact: true }).waitFor();
+        await page.locator(".settingsPane .scrollBox.wsList").waitFor();
+        assertEq(await page.locator('.settingsPane .syncRow[data-link="zotero"]').count(), 0, "no link yet");
+        assertEq(await page.locator('.settingsPane [data-setting="Linked libraries"]').count(), 0, "nor a linked library to name");
         await page.getByRole("button", { name: "Link a Zotero library…", exact: true }).click();
         const dlg = page.getByRole("dialog", { name: "Link a Zotero library", exact: true });
         await dlg.waitFor();
@@ -229,9 +234,16 @@ export async function zoteroLinkScenarios(env) {
         const text = await row.innerText();
         assert(text.includes("Zotero") && text.includes("My Library"), `the row says it is a Zotero link of My Library (${text})`);
         assert(!text.includes("clone of"), `a link's row is no clone's (${text})`);
+        // the Zotero section names the library and the workspace, and leads to the list's synced rows
+        const linked = page.locator('.settingsPane .setRow[data-setting="Linked libraries"]');
+        assert((await linked.locator(".settingDesc").innerText()).includes("My Library → Zotero papers"), "the section names the link");
+        await button(linked, "Show in the list").click();
+        await until(async () => /^Synced/.test(await page.locator('.settingsPane .wsList .segGroup button[aria-pressed="true"]').innerText()),
+          { what: "the list shows the synced workspaces" });
+        await row.waitFor();
 
         await button(row, "Sync").click();
-        await until(() => row.locator(".aiProvDesc").last().textContent().then((t) => /up to date \d/.test(t)),
+        await until(() => row.locator(".syncStatus").textContent().then((t) => /up to date \d/.test(t)),
           { timeout: 30000, what: "the row reports the round" });
         const links = (await zed.api("/api/zotero/links")).links;
         assertEq(links.length, 1, "one link");
@@ -516,9 +528,13 @@ export async function zoteroLinkScenarios(env) {
         await pillState(page, "ok");
         await openSettings(page, "Workspaces");
         const settings = page.getByRole("dialog", { name: "Settings", exact: true });
-        await button(linkRow(page, "Zotero papers"), "Conflicts").click();
-        await settings.getByText("No conflicts — every change merged cleanly.", { exact: true }).waitFor();
-        await button(settings, "Resolved").click();
+        // none open: no Conflicts button, and the record of what was resolved in the row's menu
+        await linkRow(page, "Zotero papers").waitFor();
+        assertEq(await linkRow(page, "Zotero papers").getByRole("button", { name: /^Conflicts/ }).count(), 0, "no Conflicts while none is open");
+        await button(linkRow(page, "Zotero papers"), "More").click();
+        await page.getByRole("menuitem", { name: "Resolved conflicts…", exact: true }).click();
+        await settings.getByRole("button", { name: "Back to workspaces", exact: true }).waitFor();
+        assertEq(await button(settings, "Resolved").getAttribute("aria-pressed"), "true", "it opens on Resolved");
         const record = settings.locator(".mirrorCards .mergeCard").first();
         await record.waitFor();
         const card = await record.innerText();
@@ -590,7 +606,7 @@ export async function zoteroLinkScenarios(env) {
         await row.getByText(/Zotero · Lab · /).first().waitFor();
         await button(row, "Sync").click();
         // (the workspace's own pages, just touched, wait for quiet: "last round … queued")
-        await until(() => row.locator(".aiProvDesc").last().textContent().then((t) => /(up to date|last round) \d/.test(t)),
+        await until(() => row.locator(".syncStatus").textContent().then((t) => /(up to date|last round) \d/.test(t)),
           { timeout: 30000, what: "the group's row reports the round" });
         const lab = (await zed.api("/api/zotero/links")).links.find((l) => l.library === GROUP);
         assertEq(`${lab.download}/${lab.workspace_id}`, `open/${labWs}`, "the group's link, into the open workspace, its PDFs when opened");

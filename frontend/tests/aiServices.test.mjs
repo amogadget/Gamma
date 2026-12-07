@@ -37,6 +37,15 @@ test("services group by how they connect, a vendor's plans of one kind on one ca
     ["subscription", "subscription", "api", "local", ""]);
 });
 
+test("the scoped Claude sign-in is an explicit account-only tile, never a generic protocol", () => {
+  const protocol = { id: "claude-account", label: "Claude", auth: "oauth" };
+  const info = { ...INFO, protocols: [...INFO.protocols, protocol] };
+  assert.deepEqual(serviceSections(info), serviceSections(INFO));
+  assert.deepEqual(aiServiceTiles(info), aiServiceTiles(INFO));
+  const signin = serviceSections(info, { claudeAccount: true }).find((s) => s.id === "signin");
+  assert.deepEqual(signin.cards.filter((c) => c.id === protocol.id).map((c) => [c.label, c.logo]), [["Claude Code", "anthropic"]]);
+});
+
 test("editing a saved connection offers only services of its own kind", () => {
   const oauth = (id) => INFO.protocols.find((p) => p.id === id)?.auth === "oauth";
   const keyEntry = serviceSections(INFO, { only: (id) => !oauth(id) });

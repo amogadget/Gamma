@@ -1,0 +1,27 @@
+/* Settings › Chat (SettingsChat.jsx, SettingsSkills.jsx). The prompt
+   accordion's frame is settings.css's (.setAcc…); this adds what its head
+   says: the name over when the prompt applies, and the dot of an unsaved
+   draft. In a card a head is a row on the grid: its glyph at the start of
+   the icon slot on S1, on the label's line, its words on S2 (the label
+   14/20 over the hint 12/16, nothing between them), its tag and chevron
+   ending on E1. A head is a button, zoomed with the interface: the slot's
+   width and the glyph's size are written from the tokens here, which a
+   control declares again for itself. Then the account's skills' bounded
+   list. */
+.setGroup > .setAccList .setAccHead > .setIcon { width: var(--layout-icon); align-self: flex-start; }
+.setGroup > .setAccList .setAccHead > .setIcon > svg { width: var(--glyph-md); height: var(--glyph-md); }
+.setAccText { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0; }
+.setAccText .setAccName { flex: none; display: inline-flex; align-items: center; gap: var(--space-3); }
+.setAccText .settingDesc { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.promptEdited {
+  flex-shrink: 0;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+/* Your skills: a ScrollBox (its rows a card's, scrollBox.css), its notices
+   and its filter stacked in the box's head over the rows. */
+.skillList .scrollBoxHead { flex-direction: column; align-items: stretch; }
+.skillList .scrollBoxHead > .settingsPaneHint { margin: 0; }

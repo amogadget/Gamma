@@ -1,0 +1,167 @@
+<svg viewBox="0 0 320 200" xmlns="http://www.w3.org/2000/svg" focusable="false" data-len="7.9" data-beats="1.1 2.6 4.35 5.8" aria-label="A passage selected on the PDF and commented on in the margin beside it">
+  <!-- Comment on a passage (docs/dev/comments.md "Comment on a selection"
+       and "The margin"; pdf/PdfViewer.jsx PlainTip, shared/ui/SelectionTip.jsx
+       TipComment, comments/CommentMargin.jsx, CommentComposer.jsx). The
+       viewer with its tool column and the page centred. The pointer presses
+       at a line and drags along it; the selection grows with the drag. Let
+       go, and the selection's popup opens 8 left of and 12 under the release
+       point: the four wash swatches in their rims, the fold's chevron, the
+       divider before the tools, then Comment (the speech bubble) and Link.
+       The speech bubble is pressed: the popup closes and the passage is
+       highlighted in the palette's first colour, yellow (the selection fades,
+       the wash sweeps along it). The page now has a comment, so it stands
+       beside the margin's column: the page glides left and the new
+       comment's card opens in the margin, level with the passage, its field
+       focused and its round send button greyed until there is text. A
+       comment is typed; the send button lights with its first letter; it is
+       pressed. The new card hands over to the thread's own card, as
+       CommentMargin does: your avatar, name and time, the comment, which
+       moves into its place, and the reply field under it, its send button
+       grey again. The passage is drawn strong while its card is active
+       (the wash doubled from the card's opening), and once sent it is a
+       comment-only highlight, with its 2px line in the colour's strong tone
+       along its foot (comments.js commentOnlyHighlight; drawn in m-warn).
+       The pointer steps down into the margin under the card.
+       Beats: 1.1 the drag, 2.6 the speech bubble, 4.35 the comment typed,
+       5.8 send. The accent is the comment being made: the selection while it
+       lasts, then the send button; yellow is the highlight. -->
+
+  <!-- the viewer: its tool column -->
+  <rect class="m-well" x="12" y="12" width="296" height="176" rx="6" />
+  <rect class="m-card" x="18" y="20" width="16" height="16" rx="4" />
+  <path class="m-glyph" d="M22.5 24.5h7M22.5 28h7M22.5 31.5h7" />
+  <rect class="m-card" x="18" y="128" width="16" height="48" rx="4" />
+  <path class="m-glyph" d="M22.5 136h7M22.5 152h7M26 148.5v7M22.5 168h7M22.5 168l2-2M22.5 168l2 2M29.5 168l-2-2M29.5 168l-2 2" />
+
+  <!-- the page: centred, then beside the margin. Its passage carries the
+       selection, then the yellow wash. -->
+  <g class="m-move" style="--m-at: 3.4; --m-dx: 58; --m-dy: 0">
+    <rect class="m-card" x="46" y="20" width="136" height="160" rx="2" />
+    <rect class="m-line" x="56" y="32" width="76" height="6" rx="3" />
+    <rect class="m-line-dim" x="56" y="42" width="52" height="4" rx="2" />
+    <rect class="m-line-dim" x="56" y="54" width="116" height="4" rx="2" />
+    <rect class="m-line-dim" x="56" y="62" width="112" height="4" rx="2" />
+    <rect class="m-line-dim" x="56" y="70" width="116" height="4" rx="2" />
+    <rect class="m-line-dim" x="56" y="78" width="80" height="4" rx="2" />
+    <rect class="m-line-dim" x="56" y="90" width="116" height="4" rx="2" />
+    <rect class="m-line-dim" x="56" y="98" width="108" height="4" rx="2" />
+    <rect class="m-line-dim" x="56" y="106" width="116" height="4" rx="2" />
+    <rect class="m-line-dim" x="56" y="114" width="64" height="4" rx="2" />
+    <rect class="m-well" x="56" y="126" width="48" height="30" rx="2" />
+    <path class="m-glyph" d="M61 150L69 141L76 145L85 134L98 139" />
+    <rect class="m-line-dim" x="112" y="128" width="60" height="4" rx="2" />
+    <rect class="m-line-dim" x="112" y="136" width="54" height="4" rx="2" />
+    <rect class="m-line-dim" x="112" y="144" width="60" height="4" rx="2" />
+    <rect class="m-line-dim" x="112" y="152" width="40" height="4" rx="2" />
+    <rect class="m-line-dim" x="56" y="166" width="116" height="4" rx="2" />
+    <g class="m-leave" style="--m-at: 2.7">
+      <path class="m-mark m-draw m-quick" pathLength="1" style="--m-at: 1.15" d="M56 80H136" />
+    </g>
+    <g transform="translate(56 75)">
+      <g class="m-grow-x" style="--m-at: 2.75">
+        <rect class="m-wash-yellow" x="0" y="0" width="80" height="10" rx="1" />
+      </g>
+      <!-- drawn strong while its card is the active one (PdfViewer's
+           activeHl): the wash doubled -->
+      <rect class="m-wash-yellow m-light" style="--m-at: 3.75" x="0" y="0" width="80" height="10" rx="1" />
+      <!-- once sent it is a comment-only highlight: a 2px line in the
+           colour's strong tone along its foot (palette.js darkPageLine,
+           yellow at 0.75). The grammar has no wash line tone, and the light themes'
+           pale wash cannot be stacked into one, so the line takes the warm
+           status tone (m-warn), the nearest deep yellow it has. -->
+      <path class="m-warn m-light" style="--m-at: 5.95" d="M0.8 9.2H79.2" />
+    </g>
+  </g>
+
+  <!-- the comment's card in the margin, level with the passage: first the
+       new comment's card, its field focused; once sent, the thread's own
+       card (CommentMargin's active card: the comment, then its reply
+       field; the comment-card part's rows). The thread's card fades in
+       under the new one, then the new one goes, so its top never flickers. -->
+  <g class="m-light" style="--m-at: 5.9">
+    <rect class="m-shadow" x="192" y="71" width="108" height="64" rx="6" />
+    <rect class="m-card" x="192" y="68" width="108" height="64" rx="6" />
+  </g>
+  <g class="m-leave" style="--m-at: 6.35">
+    <g class="m-appear" style="--m-at: 3.75">
+      <rect class="m-shadow" x="192" y="71" width="108" height="48" rx="6" />
+      <rect class="m-card" x="192" y="68" width="108" height="48" rx="6" />
+    </g>
+  </g>
+  <!-- the field and its send button, until the comment is sent; the
+       button lights once there is text -->
+  <g class="m-leave" style="--m-at: 5.9">
+    <g class="m-appear" style="--m-at: 3.8">
+      <rect class="m-well" x="200" y="76" width="92" height="24" rx="6" />
+      <circle class="m-chip" cx="280" cy="88" r="7" />
+      <path class="m-glyph" d="M280 91.5v-7M277 87.5l3-3 3 3" />
+    </g>
+    <g class="m-light" style="--m-at: 4.45">
+      <circle class="m-chip-on" cx="280" cy="88" r="7" />
+      <path class="m-glyph-on" d="M280 91.5v-7M277 87.5l3-3 3 3" />
+    </g>
+  </g>
+  <!-- the thread once sent: you, the comment, then the reply field with its
+       send button greyed -->
+  <g class="m-appear" style="--m-at: 5.95">
+    <circle class="m-avatar-1" cx="206" cy="80" r="6" />
+    <rect class="m-line" x="216" y="78" width="36" height="4" rx="2" />
+    <rect class="m-line-dim" x="256" y="78" width="20" height="4" rx="2" />
+  </g>
+  <g class="m-move" style="--m-at: 5.9; --m-dx: 8; --m-dy: -10">
+    <text class="m-label m-type" style="--m-at: 4.35; --m-dur: 0.7" x="200" y="102">Source?</text>
+  </g>
+  <g class="m-appear" style="--m-at: 6.1">
+    <rect class="m-well" x="200" y="112" width="92" height="14" rx="4" />
+    <rect class="m-line-dim" x="206" y="117" width="40" height="4" rx="2" />
+    <circle class="m-chip" cx="284" cy="119" r="5" />
+    <path class="m-glyph" d="M284 121.5v-5M282 118.5l2-2 2 2" />
+  </g>
+
+  <!-- the selection's popup under the release point: the colours, the
+       divider, then Comment and Link -->
+  <g class="m-leave" style="--m-at: 2.72">
+    <g transform="translate(186 92)">
+      <g class="m-pop" style="--m-at: 1.85">
+        <rect class="m-shadow" x="0" y="2" width="118" height="22" rx="6" />
+        <rect class="m-card" x="0" y="0" width="118" height="22" rx="6" />
+        <circle class="m-key" cx="11" cy="11" r="6.2" />
+        <circle class="m-wash-yellow" cx="11" cy="11" r="5.5" />
+        <circle class="m-key" cx="26" cy="11" r="6.2" />
+        <circle class="m-wash-green" cx="26" cy="11" r="5.5" />
+        <circle class="m-key" cx="41" cy="11" r="6.2" />
+        <circle class="m-wash-blue" cx="41" cy="11" r="5.5" />
+        <circle class="m-key" cx="56" cy="11" r="6.2" />
+        <circle class="m-wash-purple" cx="56" cy="11" r="5.5" />
+        <path class="m-glyph" d="M66 9.5l3 3 3-3" />
+        <path class="m-rule" d="M80 5V17" />
+        <circle class="m-halo m-light" style="--m-at: 2.4" cx="91" cy="11" r="9" />
+        <path class="m-glyph" d="M85.5 6h11a1.5 1.5 0 0 1 1.5 1.5v5a1.5 1.5 0 0 1-1.5 1.5h-6l-3 2.5v-2.5h-2a1.5 1.5 0 0 1-1.5-1.5v-5a1.5 1.5 0 0 1 1.5-1.5z" />
+        <g transform="translate(107 11)">
+          <path class="m-glyph" d="M-1.5 1.5l3-3M-0.5-3l1-1a2.5 2.5 0 0 1 3.5 3.5l-1 1M0.5 3l-1 1a2.5 2.5 0 0 1-3.5-3.5l1-1" />
+        </g>
+      </g>
+    </g>
+  </g>
+
+  <!-- the hand: in to the line, along it, to the speech bubble, down out of
+       the card's way, to send, then aside -->
+  <circle class="m-ripple m-press" style="--m-at: 1.1" cx="114" cy="80" r="7" />
+  <circle class="m-ripple m-press" style="--m-at: 2.6" cx="280" cy="106" r="7" />
+  <circle class="m-ripple m-press" style="--m-at: 5.8" cx="282" cy="92" r="7" />
+  <g class="m-move" style="--m-at: 6.4; --m-dx: 20; --m-dy: -58">
+    <g class="m-move" style="--m-at: 5.1; --m-dx: 2; --m-dy: 48">
+      <g class="m-move" style="--m-at: 2.85; --m-dx: -4; --m-dy: -34">
+        <g class="m-move" style="--m-at: 1.8; --m-dx: -86; --m-dy: -26">
+          <g class="m-move" style="--m-at: 1.15; --m-dx: -80; --m-dy: 0">
+            <g class="m-move" style="--m-at: 0.3; --m-dx: 26; --m-dy: 104">
+              <g transform="translate(260.4 148.4) scale(0.8)">
+                <path class="m-pointer" d="M2 2 L2 20 L7 15.5 L10.5 23 L14 21.5 L10.5 14 L17 14 Z" />
+              </g>
+            </g>
+          </g>
+        </g>
+      </g>
+    </g>
+  </g>
+</svg>

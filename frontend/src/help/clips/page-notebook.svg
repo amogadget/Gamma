@@ -1,0 +1,139 @@
+<svg viewBox="0 0 320 200" xmlns="http://www.w3.org/2000/svg" focusable="false" data-len="7.1" data-beats="1.45 2.25 2.9 4.3" aria-label="Notebook opens the sheets in the viewer, and Notes lists them as Page 1 and Page 2">
+  <!-- Two views of one page (docs/dev/notebooks.md "Two views of one
+       page"). The notes view: the page in the viewer's place, its title,
+       and a sheet as wide as the notes with its tools on its line (pen,
+       paper, notebook view; NoteSheet.jsx). A page with sheets and no PDF
+       has Notebook in its title row (App.jsx pageActionCol, hasSheets &&
+       !notebook); it is pressed. The sheets move into the viewer's place,
+       one under the other, the viewer's tool column beside them (zoom out,
+       zoom in, fit width, pen, record, paper, notes view:
+       documents/viewers.js notebook, App.jsx viewerTool), and the notes go
+       beside in the Notes window, where each sheet is a row (BlockTree.jsx:
+       the collapse caret of a written sheet, made collapsed, then its
+       placeholder "Page N"; an empty sheet has no caret). The Notes window
+       was left open (notesVisible): in the notes view the notes fill the
+       centre and the window is not drawn (centerNotes), so it shows beside
+       once the sheets take the centre. The Notebook button and the sheet's
+       own row of tools are gone in this view. The Notes window's rows
+       grow in with it (done by 2.25) and swell once to be seen. The
+       pointer rests on the Notes view button, under the paper button
+       (viewer.notesView), and its hover lights. The button is under 12
+       units, so a copy of it grows large beside the column (m-focus) on a
+       card with its name, Notes view (its aria-label; the title, "Notes
+       view: the pages among the notes", is too long for a clip), and the
+       card stays: the way back to the notes view is named in the still,
+       and is not pressed, so the still stays the notebook view. Then the
+       hand steps aside into the viewer's empty foot, under the card.
+       Beats: 1.45 Notebook, 2.25 the sheets in the viewer, 2.9 the rows
+       in Notes, 4.3 Notes view. -->
+
+  <!-- the notebook view's place and the Notes window, under the notes view -->
+  <rect class="m-well" x="12" y="12" width="192" height="176" rx="6" />
+  <g class="m-light" style="--m-at: 1.6">
+    <rect class="m-card" x="212" y="12" width="96" height="176" rx="6" />
+    <path class="m-glyph" d="M219 19h.01M222 19h.01M219 22h.01M222 22h.01M219 25h.01M222 25h.01" />
+    <text class="m-label" x="228" y="26">Notes</text>
+    <path class="m-glyph" d="M296 19l5 5M301 19l-5 5" />
+    <path class="m-rule" d="M212 32H308" />
+  </g>
+
+  <!-- the notes view: the page, its title and the Notebook button, the
+       sheet's tools on its line -->
+  <g class="m-leave" style="--m-at: 1.6">
+    <rect class="m-well" x="12" y="12" width="296" height="176" rx="6" />
+  </g>
+  <g class="m-leave" style="--m-at: 1.55">
+    <rect class="m-line" x="112" y="20" width="64" height="6" rx="3" />
+    <rect class="m-chip m-light" style="--m-at: 1.2" x="186" y="14" width="116" height="20" rx="4" />
+    <rect class="m-glyph" x="196" y="19" width="8" height="10" rx="1" />
+    <path class="m-glyph" d="M202 19v10M195 21h2M195 23h2M195 25h2M195 27h2" />
+    <text class="m-label" x="212" y="28">Notebook</text>
+    <path class="m-glyph" d="M174.6 39.4a1 1 0 0 0-2-2L165.9 44.1L165 47L167.9 46.1Z" />
+    <rect class="m-glyph" x="182" y="38.5" width="8" height="9" rx="1" />
+    <path class="m-glyph" d="M184 41h4M184 43h4M184 45h4" />
+    <rect class="m-glyph" x="198" y="38" width="8" height="10" rx="1" />
+    <path class="m-glyph" d="M204 38v10M197 40h2M197 42h2M197 44h2M197 46h2" />
+  </g>
+
+  <!-- the first sheet, written on: among the notes, then in the viewer -->
+  <g class="m-move" style="--m-at: 1.6; --m-dx: 34; --m-dy: 32">
+    <g transform="translate(78 20) scale(0.9167)">
+      <rect class="m-card" x="0" y="0" width="96" height="136" rx="2" />
+      <path class="m-ink" d="M10 22c2.8 0 6 -9.5 4.8 -9.5c-1.2 0 -2.9 9.5 -0.2 9.5c2.8 0 4.7 -4.4 3.6 -4.4c-1.1 0 -1.5 4.4 1.3 4.4c1 0 3 -4.5 3.6 -4.5c0.6 0 0.2 4.5 1.3 4.5c1 0 3 -4.5 3.6 -4.5c0.6 0 0.2 4.5 1.3 4.5c2.8 0 4.7 -4.4 3.6 -4.4c-1.1 0 -1.5 4.4 1.3 4.4c1.5 0.8 3.1 0.8 5 0c1 0 3 -4.5 3.6 -4.5c0.6 0 0.2 4.5 1.3 4.5c2.8 0 4.7 -4.4 3.6 -4.4c-1.1 0 -1.5 4.4 1.3 4.4c2.8 0 6 -9.5 4.8 -9.5c-1.2 0 -2.9 9.5 -0.2 9.5c2.8 0 1.9 6.6 0.8 6.6c-1.2 0 1.4 -6.6 4.2 -6.6c1.5 0.8 3.1 0.8 5 0c2.8 0 4.7 -4.4 3.6 -4.4c-1.1 0 -1.5 4.4 1.3 4.4c1 0 3 -4.5 3.6 -4.5c0.6 0 0.2 4.5 1.3 4.5c2.8 0 4.7 -4.4 3.6 -4.4c-1.1 0 -1.5 4.4 1.3 4.4" />
+      <path class="m-ink" d="M10 38c1 0 3 -4.5 3.6 -4.5c0.6 0 0.2 4.5 1.3 4.5c2.8 0 4.7 -4.4 3.6 -4.4c-1.1 0 -1.5 4.4 1.3 4.4c2.8 0 6 -9.5 4.8 -9.5c-1.2 0 -2.9 9.5 -0.2 9.5c2.8 0 4.7 -4.4 3.6 -4.4c-1.1 0 -1.5 4.4 1.3 4.4c1 0 3 -4.5 3.6 -4.5c0.6 0 0.2 4.5 1.3 4.5c1.5 0.8 3.1 0.8 5 0c2.8 0 1.9 6.6 0.8 6.6c-1.2 0 1.4 -6.6 4.2 -6.6c1 0 3 -4.5 3.6 -4.5c0.6 0 0.2 4.5 1.3 4.5c2.8 0 4.7 -4.4 3.6 -4.4c-1.1 0 -1.5 4.4 1.3 4.4c2.8 0 6 -9.5 4.8 -9.5c-1.2 0 -2.9 9.5 -0.2 9.5" />
+      <path class="m-ink" d="M10 54c2.8 0 4.7 -4.4 3.6 -4.4c-1.1 0 -1.5 4.4 1.3 4.4c1 0 3 -4.5 3.6 -4.5c0.6 0 0.2 4.5 1.3 4.5c2.8 0 6 -9.5 4.8 -9.5c-1.2 0 -2.9 9.5 -0.2 9.5c2.8 0 4.7 -4.4 3.6 -4.4c-1.1 0 -1.5 4.4 1.3 4.4c1 0 3 -4.5 3.6 -4.5c0.6 0 0.2 4.5 1.3 4.5c1.5 0.8 3.1 0.8 5 0c2.8 0 4.7 -4.4 3.6 -4.4c-1.1 0 -1.5 4.4 1.3 4.4c2.8 0 6 -9.5 4.8 -9.5c-1.2 0 -2.9 9.5 -0.2 9.5c2.8 0 1.9 6.6 0.8 6.6c-1.2 0 1.4 -6.6 4.2 -6.6" />
+    </g>
+  </g>
+  <!-- the second sheet under it, its top in view -->
+  <g transform="translate(78 152)">
+    <g class="m-grow-y" style="--m-at: 2.25">
+      <path class="m-card" d="M0 36V2a2 2 0 0 1 2-2h84a2 2 0 0 1 2 2v34" />
+    </g>
+  </g>
+
+  <!-- the viewer's tool column: zoom out, zoom in, fit width, pen,
+       record, paper, notes view (its hover lit) -->
+  <g class="m-appear" style="--m-at: 2.25">
+    <rect class="m-card" x="18" y="20" width="16" height="104" rx="4" />
+    <circle class="m-glyph" cx="25.5" cy="27.5" r="3.5" />
+    <path class="m-glyph" d="M30.5 32.5l-2.15-2.15M24 27.5h3" />
+    <circle class="m-glyph" cx="25.5" cy="41.5" r="3.5" />
+    <path class="m-glyph" d="M30.5 46.5l-2.15-2.15M24 41.5h3M25.5 40v3" />
+    <path class="m-glyph" d="M21 52v8M31 52v8M23.5 56h5M24.5 54.5l-1 1.5 1 1.5M27.5 54.5l1 1.5-1 1.5" />
+    <path class="m-glyph" d="M30.6 67.4a1 1 0 0 0-2-2L21.9 72.1L21 75L23.9 74.1Z" />
+    <rect class="m-glyph" x="23.5" y="80" width="5" height="7" rx="2.5" />
+    <path class="m-glyph" d="M21.5 85a4.5 4.5 0 0 0 9 0M26 89.5v2" />
+    <rect class="m-glyph" x="22" y="94.5" width="8" height="9" rx="1" />
+    <path class="m-glyph" d="M24 97h4M24 99h4M24 101h4" />
+  </g>
+  <!-- notes view: its hover lit while the hand rests on it -->
+  <g class="m-appear" style="--m-at: 2.25">
+    <g class="m-leave" style="--m-at: 5.8">
+      <rect class="m-well m-light" style="--m-at: 4.3" x="19" y="106" width="14" height="16" rx="3" />
+    </g>
+    <path class="m-glyph" d="M27 108.5h-4a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1v-6.5zM27 108.5v3h3M24.5 115h3M24.5 117h3" />
+  </g>
+  <!-- the same button shown large beside the column, with its name (its
+       aria-label): it grows out of the button (m-focus, twice the size,
+       about a point left of it so it lands right of the column) on a card
+       over the blank foot of the sheet, and stays -->
+  <g class="m-light" style="--m-at: 4.6">
+    <rect class="m-shadow" x="40" y="102" width="116" height="28" rx="6" />
+    <rect class="m-card" x="40" y="100" width="116" height="28" rx="6" />
+  </g>
+  <g class="m-light" style="--m-at: 4.6">
+    <g class="m-focus" style="--m-at: 4.6; --m-z: 2; --m-ox: -2; --m-oy: 114">
+      <path class="m-glyph" d="M27 108.5h-4a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1v-6.5zM27 108.5v3h3M24.5 115h3M24.5 117h3" />
+    </g>
+  </g>
+  <g class="m-appear" style="--m-at: 5.15">
+    <text class="m-label" x="68" y="118">Notes view</text>
+  </g>
+
+  <!-- Notes: a row for each sheet, its placeholder name; the written
+       sheet's collapse caret. They come with the window, then swell once -->
+  <g class="m-pulse" style="--m-at: 2.9">
+    <g class="m-grow-y" style="--m-at: 1.6">
+      <path class="m-glyph" d="M224.5 40.5l3.5 2.5-3.5 2.5z" />
+      <text class="m-label-dim" x="236" y="48">Page 1</text>
+    </g>
+    <g class="m-grow-y" style="--m-at: 1.65">
+      <text class="m-label-dim" x="236" y="68">Page 2</text>
+    </g>
+  </g>
+
+  <!-- the hand: Notebook, down into the empty Notes body, then the Notes
+       view button, then aside -->
+  <circle class="m-ripple m-press" style="--m-at: 1.45" cx="284" cy="26" r="7" />
+  <g class="m-move" style="--m-at: 5.8; --m-dx: -12; --m-dy: -30">
+    <g class="m-move" style="--m-at: 3.4; --m-dx: 252; --m-dy: -34">
+      <g class="m-move" style="--m-at: 1.6; --m-dx: 0; --m-dy: -58">
+        <g class="m-move" style="--m-at: 0.3; --m-dx: -134; --m-dy: 160">
+          <g transform="translate(42.4 146.4) scale(0.8)">
+            <path class="m-pointer" d="M2 2 L2 20 L7 15.5 L10.5 23 L14 21.5 L10.5 14 L17 14 Z" />
+          </g>
+        </g>
+      </g>
+    </g>
+  </g>
+</svg>

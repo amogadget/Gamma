@@ -1,0 +1,62 @@
+/* Settings → AI → Integrations (SettingsIntegrations.jsx): the setup in its
+   card, what a connection may do as chips under its row, the folded
+   Connected apps' digest, a change's state in its detail, and the folds
+   under the setup's steps. Lazy, with the Settings chunk. */
+
+/* Connect an assistant's card holds the setup as a media block (its tiles
+   a gallery): the inset all round, the tiles and the steps' numbers on S1,
+   the steps' words on S2 (Step: its number in the icon's slot). */
+.integrationDetails.intgSetup { padding-block: 0; }
+
+/* A connection's row is followed by its sub-rows (.setSubRows): the chips,
+   then its changes when unfolded, under the row's words (S2) to E1, the
+   row's own padding under them, a gutter between the chips and the
+   changes. */
+.setGroup > .setSubRows.intgMore {
+  gap: var(--layout-gutter);
+  padding-block: 0 var(--space-4);
+  padding-inline: calc(var(--layout-text) - 1px) var(--set-pad-x);
+}
+
+/* The chips: one per workspace, its level's glyph before its name; the
+   flags after them as tags (the tag's type role). */
+.intgChips { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); min-width: 0; }
+.intgChips .uiTag { margin-inline-start: 0; }
+.intgChip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  max-width: 100%;
+  padding-block: 1px;
+  padding-inline: var(--space-2) var(--space-3);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-full);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font-size: var(--fs-2xs);
+  font-weight: 500;
+  line-height: var(--lh-caption);
+}
+.intgChip > svg { flex: none; color: var(--text-muted); }
+.intgChip:is([data-level="comment"], [data-level="edit"], [data-level="write"]) > svg { color: var(--accent); }
+.intgChipName { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* The folded card's digest (ConnectionsDigest): Show all in the secondary
+   ink, at its row's end as the kit sets a ghost button (its words on E1),
+   and the apps, a chip each, its logo in its own colours before its name,
+   a count after it where two share it. */
+.intgShowAll.uiBtn { gap: var(--space-2); color: var(--text-secondary); font-weight: 500; }
+.intgApp > svg { color: var(--text-secondary); }
+.intgAppCount { color: var(--text-muted); font-variant-numeric: tabular-nums; }
+
+/* A change's state in its detail: its dot before the word. */
+.intgFactDot { display: inline-flex; align-items: center; gap: var(--space-3); }
+
+/* A fold under a step (Fold): a quiet button, its Chevron turning as it
+   opens, the text in the secondary ink; the chevron lines up with the
+   step's text. */
+.intgFold { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; }
+.intgFold > .collapse { align-self: stretch; }
+.intgFoldToggle.uiBtn { gap: var(--space-2); padding-inline: var(--space-2); color: var(--text-secondary); font-weight: 500; }
+.intgFold > .intgFoldToggle.uiBtn { margin-inline-start: calc(-1 * var(--space-2)); }

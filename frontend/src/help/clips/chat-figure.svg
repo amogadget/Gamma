@@ -1,0 +1,124 @@
+<svg viewBox="0 0 320 200" xmlns="http://www.w3.org/2000/svg" focusable="false" data-len="8.2" data-beats="1.1 1.95 3.6 5.25" aria-label="A box dragged around a figure joins the question in Chat; the answer cites its page">
+  <!-- Ask the paper about a figure. With the area key held (pdf.areaDrag,
+       Ctrl or Cmd; the step names it, so no cap is drawn), the pointer
+       presses above the figure's left corner and drags to under its
+       caption: the rubber band (.pdfAreaMarquee: a dashed edge, a faint fill)
+       grows with the drag, drawn as m-ghost under the figure so its
+       tint stays behind the chart. On release the region goes to the chat as a picture
+       (PdfViewer onAreaSelected, App addChatPicture): it pops into the
+       composer's preview row (.chatImgPreviewRow) and a link draws from the
+       box to it. A click in the message box closes the box (and the area's
+       colour tip, left out here), and the question is typed. Send: the
+       composer empties (its placeholder back), the question lands as a bubble with its picture
+       above its text (.chatMsgImages), and the answer arrives as prose with
+       a citation pill for the page it read (CitationPill, p. 4). The user's
+       bubble and Send are drawn neutral, so the accent is the box while it
+       lasts, its link, then the citation. The pointer rests in the
+       composer's empty preview row.
+       Beats: 1.1 press at the corner, 1.95 the picture in the composer,
+       3.6 the click in the message box, 5.25 Send. -->
+
+  <!-- the viewer: its tool column, and the page with its figure -->
+  <rect class="m-well" x="12" y="12" width="164" height="176" rx="6" />
+  <rect class="m-card" x="18" y="20" width="16" height="16" rx="4" />
+  <path class="m-glyph" d="M22.5 24.5h7M22.5 28h7M22.5 31.5h7" />
+  <rect class="m-card" x="18" y="128" width="16" height="48" rx="4" />
+  <path class="m-glyph" d="M22.5 136h7M22.5 152h7M26 148.5v7M22.5 168h7M22.5 168l2-2M22.5 168l2 2M29.5 168l-2-2M29.5 168l-2 2" />
+
+  <rect class="m-card" x="40" y="20" width="128" height="160" rx="2" />
+  <rect class="m-line" x="52" y="32" width="64" height="6" rx="3" />
+  <rect class="m-line-dim" x="52" y="42" width="44" height="4" rx="2" />
+  <rect class="m-line-dim" x="52" y="54" width="104" height="4" rx="2" />
+  <rect class="m-line-dim" x="52" y="62" width="100" height="4" rx="2" />
+  <rect class="m-line-dim" x="52" y="70" width="104" height="4" rx="2" />
+  <rect class="m-line-dim" x="52" y="78" width="60" height="4" rx="2" />
+  <!-- the box, grown with the drag, under the figure; gone once the message box is clicked -->
+  <g class="m-leave" style="--m-at: 3.7">
+    <g transform="translate(48 86)">
+      <g class="m-grow-y" style="--m-at: 1.2">
+        <rect class="m-ghost m-grow-x" style="--m-at: 1.2" x="0" y="0" width="112" height="66" rx="2" />
+      </g>
+    </g>
+  </g>
+  <rect class="m-well" x="52" y="90" width="104" height="48" rx="2" />
+  <path class="m-glyph" d="M60 128L76 114L92 119L110 102L128 108L146 96" />
+  <rect class="m-line-dim" x="52" y="144" width="72" height="4" rx="2" />
+  <rect class="m-line-dim" x="52" y="160" width="104" height="4" rx="2" />
+  <rect class="m-line-dim" x="52" y="168" width="84" height="4" rx="2" />
+
+  <!-- the box's link to the composer; gone with the box -->
+  <g class="m-leave" style="--m-at: 3.7">
+    <path class="m-link m-draw m-quick" pathLength="1" style="--m-at: 2.05" d="M161 148H191" />
+  </g>
+
+  <!-- Chat: its header -->
+  <rect class="m-card" x="184" y="12" width="124" height="176" rx="6" />
+  <path class="m-glyph" d="M191 19h.01M194 19h.01M191 22h.01M194 22h.01M191 25h.01M194 25h.01" />
+  <text class="m-label" x="200" y="26">Chat</text>
+  <path class="m-glyph" d="M296 19l5 5M301 19l-5 5" />
+  <path class="m-rule" d="M184 32H308" />
+
+  <!-- the question, sent: its bubble with the picture above its text -->
+  <g class="m-appear" style="--m-at: 5.45">
+    <rect class="m-well" x="212" y="40" width="88" height="58" rx="8" />
+    <rect class="m-card" x="220" y="46" width="72" height="34" rx="3" />
+    <rect class="m-well" x="226" y="50" width="60" height="22" rx="2" />
+    <path class="m-glyph" d="M230 68L238 62L246 64L256 56L266 59L280 53" />
+    <rect class="m-line-dim" x="226" y="75" width="36" height="4" rx="2" />
+    <rect class="m-line" x="220" y="88" width="56" height="4" rx="2" />
+  </g>
+
+  <!-- the answer: prose, its last line ending in the citation -->
+  <g class="m-appear" style="--m-at: 5.7">
+    <rect class="m-line-dim" x="192" y="106" width="100" height="4" rx="2" />
+    <rect class="m-line-dim" x="192" y="114" width="92" height="4" rx="2" />
+  </g>
+  <rect class="m-line-dim m-appear" style="--m-at: 5.85" x="192" y="122" width="36" height="4" rx="2" />
+  <g class="m-pulse" style="--m-at: 6.6">
+    <g transform="translate(262 124)">
+      <g class="m-pop" style="--m-at: 6.05">
+        <rect class="m-chip-on" x="-30" y="-8" width="60" height="16" rx="8" />
+        <text class="m-label-on" x="-22" y="4">p. 4</text>
+      </g>
+    </g>
+  </g>
+
+  <!-- the composer: the picture's preview row, then +, the field and Send -->
+  <path class="m-rule" d="M184 136H308" />
+  <g class="m-leave" style="--m-at: 5.35">
+    <g transform="translate(192 142)">
+      <g class="m-pop" style="--m-at: 1.95">
+        <rect class="m-well" x="0" y="0" width="28" height="20" rx="3" />
+        <path class="m-glyph" d="M4 15L9 10L13 12L18 6L24 9" />
+      </g>
+    </g>
+  </g>
+  <circle class="m-chip" cx="200" cy="174" r="8" />
+  <path class="m-glyph" d="M196.5 174h7M200 170.5v7" />
+  <rect class="m-well" x="212" y="164" width="64" height="20" rx="6" />
+  <rect class="m-line-dim m-leave" style="--m-at: 3.7" x="220" y="172" width="32" height="4" rx="2" />
+  <rect class="m-line-dim m-light" style="--m-at: 5.45" x="220" y="172" width="32" height="4" rx="2" />
+  <g class="m-leave" style="--m-at: 5.35">
+    <rect class="m-line-dim m-type" style="--m-at: 3.75; --m-dur: 0.7" x="220" y="172" width="40" height="4" rx="2" />
+  </g>
+  <circle class="m-chip" cx="292" cy="174" r="8" />
+  <path class="m-glyph" d="M292 178v-8M288.5 173.5l3.5-3.5 3.5 3.5" />
+
+  <!-- the hand: the box's corner, across the figure, the field, Send, aside -->
+  <circle class="m-ripple m-press" style="--m-at: 1.1" cx="48" cy="86" r="7" />
+  <circle class="m-ripple m-press" style="--m-at: 3.6" cx="268" cy="174" r="7" />
+  <circle class="m-ripple m-press" style="--m-at: 5.25" cx="294" cy="176" r="7" />
+  <g class="m-move" style="--m-at: 6.25; --m-dx: 18; --m-dy: 36">
+    <g class="m-move" style="--m-at: 4.65; --m-dx: -26; --m-dy: -2">
+      <g class="m-move" style="--m-at: 2.75; --m-dx: -108; --m-dy: -22">
+        <g class="m-move" style="--m-at: 1.15; --m-dx: -112; --m-dy: -66">
+          <g class="m-move" style="--m-at: 0.3; --m-dx: 52; --m-dy: 86">
+            <g transform="translate(274.4 138.4) scale(0.8)">
+              <path class="m-pointer" d="M2 2 L2 20 L7 15.5 L10.5 23 L14 21.5 L10.5 14 L17 14 Z" />
+            </g>
+          </g>
+        </g>
+      </g>
+    </g>
+  </g>
+</svg>

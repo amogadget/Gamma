@@ -1,11 +1,13 @@
 {
   "app/App.jsx": {
-    "pointer-kind": 2,
-    "icon-size": 1,
-    "inline-style": 2
+    "pointer-kind": 2
   },
   "app/prefDefs.js": {
     "pointer-kind": 1
+  },
+  "citations/MetadataPopover.jsx": {
+    "icon-size": 1,
+    "inline-style": 2
   },
   "collaboration/ZoteroPage.jsx": {
     "icon-size": 1
@@ -55,10 +57,10 @@
   "recording/PlayerBar.jsx": {
     "icon-size": 2
   },
-  "settings/SettingsKit.jsx": {
+  "settings/DialogKit.jsx": {
     "double-click": 1
   },
-  "settings/settings.css": {
+  "settings/settingsDialog.css": {
     "field-focus": 1
   },
   "shared/illustrations/FormatIllustration.jsx": {
@@ -80,7 +82,7 @@
   "support/problemReport.js": {
     "pointer-kind": 1
   },
-  "transfers/ImportExport.jsx": {
+  "transfers/BibliographyReview.jsx": {
     "icon-size": 1
   },
   "transfers/folderZip.js": {

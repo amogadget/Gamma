@@ -1,0 +1,24 @@
+<svg viewBox="0 0 78 24" xmlns="http://www.w3.org/2000/svg" focusable="false">
+  <!-- clip-parts/colour-popup.svg. The selection's colour popup (pdf/MarkTools.jsx TipMarks): the four wash
+       swatches, 11 across in a ring 13.4 across (.colorBtn's border-hover
+       rim, drawn as an m-key circle under the wash) and 15 apart, then the
+       fold's chevron, with no divider between them (TipDivider comes only
+       before the tools). It opens with its top-left 8 left of and 12 under
+       the release point (pdf/selectionTip.js), once the hand moves on from
+       the release (MOVE_TO_SHOW). 78 × 22 and its shadow. Place it with a parent g
+       transform, an m-pop g inside it; a halo (m-halo) under a swatch shows
+       the hand on it. -->
+  <g>
+    <rect class="m-shadow" x="0" y="2" width="78" height="22" rx="6" />
+    <rect class="m-card" x="0" y="0" width="78" height="22" rx="6" />
+    <circle class="m-key" cx="11" cy="11" r="6.2" />
+    <circle class="m-wash-yellow" cx="11" cy="11" r="5.5" />
+    <circle class="m-key" cx="26" cy="11" r="6.2" />
+    <circle class="m-wash-green" cx="26" cy="11" r="5.5" />
+    <circle class="m-key" cx="41" cy="11" r="6.2" />
+    <circle class="m-wash-blue" cx="41" cy="11" r="5.5" />
+    <circle class="m-key" cx="56" cy="11" r="6.2" />
+    <circle class="m-wash-purple" cx="56" cy="11" r="5.5" />
+    <path class="m-glyph" d="M66 9.5l3 3 3-3" />
+  </g>
+</svg>

@@ -4,8 +4,8 @@
 // "Where a page stands").
 //
 // The pages run one way: down, one under another (the default), or across,
-// side by side from left to right (Settings → Reading › PDFs › Page
-// direction), PAGE_GAP apart along the run. A page's length along the run is
+// side by side from left to right (Settings → Reading & editing › Viewing
+// PDFs › Page direction), PAGE_GAP apart along the run. A page's length along the run is
 // its height down and its width across. Across the run, a page narrower
 // (down) or shorter (across) than the line it stands in is centred in it.
 // Pages not measured yet count as FALLBACK_* until they are.

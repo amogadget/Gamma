@@ -1,5 +1,5 @@
 """What the chat's model is told about its tools: the base role prompt
-(``AGENT_PROMPT``, user-editable in the prompt editor, "Library agent"), the
+(``AGENT_PROMPT``, user-editable in the prompt editor, "With tools"), the
 clickable-citation instruction (``citation_prompt``), and ``agent_system``,
 which appends the scope's and the permissions' lines mechanically.
 ``coverage_lines`` names what the context already holds of each page's
@@ -44,7 +44,7 @@ def citation_prompt(link: str, line_link: str) -> str:
 CITATION_PROMPT = citation_prompt("/?page=PAGE_ID&pdf_page=N&quote=URL_ENCODED_QUOTE",
                                   "/?page=PAGE_ID&line=N&quote=URL_ENCODED_LINE")
 
-# Base role prompt — the user-editable part (prompt editor, "Library agent");
+# Base role prompt — the user-editable part (prompt editor, "With tools");
 # agent_system() appends the mechanical scope/permission lines to it.
 AGENT_PROMPT = (
     "You are also the user's library agent in Gamma, their knowledge base of pages: "
@@ -329,7 +329,7 @@ def agent_system(scope: dict, perms: dict | None = None, base: str = "") -> str:
             if "search_web" not in names:
                 text += (" General web search is not set up for this "
                          "chat; if it would have helped, say that it can be turned on in "
-                         "Settings → AI → Tool usage → Online search.")
+                         "Settings → AI → Tools & permissions → Web.")
         if "fetch_paper" in names:
             text += (
                 " A sign-in page, a bot check or a paywall can stop the server. "

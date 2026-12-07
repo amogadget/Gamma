@@ -6,11 +6,13 @@
 // Escape (until the selection changes), and while text is typed on an
 // on-screen keyboard, where the editing bar (EditBar.jsx) has the tools.
 //
-// active: the row's editor is open. update(editor): after every edit and
-// caret move, with the editor's textarea-like facade. keyDown(e): the row's
-// keydown, before its catalog; true when the key was taken. close(): the
-// editor blurred. `selection` ({from, to, text}) while the bar shows, else
-// null.
+// The editor of a note's text owns it (BlockCmEditor's `formatting`).
+// active: the editor has the bar. update(editor): after every edit and
+// caret move, with the editor's textarea-like facade. keyDown(e): the
+// editor's keydown, before its owner's; true when the key was taken, an
+// Escape that put the bar away and goes no further (not to a popover the
+// editor is in, nor to App's Escape). close(): the editor blurred.
+// `selection` ({from, to, text}) while the bar shows, else null.
 import { useEffect, useRef, useState } from "react";
 import { touchTyping } from "../shared/lib/pointer.js";
 
@@ -74,6 +76,7 @@ export function useSelectionToolbar(active) {
   function keyDown(e) {
     if (!selection || e.key !== "Escape") return false;
     e.preventDefault();
+    e.stopPropagation();
     dismissed.current = selection;
     setSelection(null);
     return true;

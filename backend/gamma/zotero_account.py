@@ -33,9 +33,9 @@ VIA = ("oauth", "key")
 # What can travel in a header: printable ASCII, no spaces (Zotero's own
 # keys are 24 letters and digits).
 _KEY_RE = re.compile(r"^[\x21-\x7e]{1,128}$")
-NOT_CONNECTED = "Connect your Zotero account first, in Settings → Account & sync"
+NOT_CONNECTED = "Connect your Zotero account first, in Settings → Workspaces › Zotero"
 UNREADABLE = ("Gamma can no longer read your stored Zotero key (this server's encryption key changed): "
-              "reconnect your Zotero account in Settings → Account & sync")
+              "reconnect your Zotero account in Settings → Workspaces › Zotero")
 NOT_A_KEY = "That is not a Zotero API key: copy the whole key from zotero.org/settings/keys"
 REFUSED = "Zotero does not accept this key: check that it was copied whole and has not been deleted"
 NO_LIBRARY = ("This key cannot read your Zotero library: at zotero.org/settings/keys, edit it and tick "

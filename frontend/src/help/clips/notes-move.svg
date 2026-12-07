@@ -1,0 +1,92 @@
+<svg viewBox="0 0 320 200" xmlns="http://www.w3.org/2000/svg" focusable="false" data-len="5.8" data-beats="1.35 2.4 3.3 4.1" aria-label="A note dragged by its handle and dropped further right nests under the note above">
+  <!-- Move a note by its handle (editor/BlockTree.jsx .rowHandles: the +
+       and the grip side by side at the row's left, shown while the row is
+       hovered; App.jsx onBlockDragOver; Widgets.jsx BlockDropIndicator).
+       Four notes in Notes, each row's text after the fold caret's slot
+       (.collapseSpacer). The pointer comes to the third: its row lights
+       (.blockRow:hover) and its + and grip show. The grip is pressed and
+       carried up, lifted (the browser's drag image is the grip itself):
+       over the first note, left of its text, the drop line in the accent
+       shows under it, one indent short of its text. Carried on to the
+       right along the first note (past 62 px into the row), the line steps
+       in by one indent (14 px, BlockDropIndicator): the note will nest. On
+       the drop the rows glide (their motion keys): the carried note lands
+       under the first, indented, its parent showing its fold caret
+       (.collapseBtn, ahead of its text) and the thread line under it
+       (.blockChildren border-left), and the note it passed moves down into
+       the place it left. It swells once, and the pointer steps down into
+       the empty foot of Notes.
+       Beats: 1.35 the grip pressed, 2.4 the line under the first note,
+       3.3 the line stepped in, 4.1 dropped and nested. The accent is the
+       drop line. -->
+
+  <!-- the Notes window -->
+  <rect class="m-card" x="12" y="12" width="296" height="176" rx="6" />
+  <path class="m-glyph" d="M19 19h.01M22 19h.01M19 22h.01M22 22h.01M19 25h.01M22 25h.01" />
+  <text class="m-label" x="28" y="26">Notes</text>
+  <path class="m-glyph" d="M291 19l5 5M296 19l-5 5" />
+  <path class="m-rule" d="M12 32H308" />
+
+  <!-- the hovered row, and its + and grip -->
+  <g class="m-leave" style="--m-at: 3.6">
+    <g class="m-light" style="--m-at: 0.9">
+      <rect class="m-well" x="48" y="88" width="252" height="20" rx="4" />
+      <path class="m-glyph" d="M22 98h8M26 94v8" />
+      <rect class="m-chip" x="33" y="90" width="14" height="16" rx="3" />
+      <path class="m-glyph" d="M38 94h.01M42 94h.01M38 98h.01M42 98h.01M38 102h.01M42 102h.01" />
+    </g>
+  </g>
+
+  <!-- the notes that stay: the first and the last -->
+  <rect class="m-line-dim" x="64" y="48" width="164" height="4" rx="2" />
+  <rect class="m-line-dim" x="64" y="120" width="144" height="4" rx="2" />
+
+  <!-- the second note, which moves down into the place left -->
+  <g class="m-move" style="--m-at: 3.6; --m-dx: 0; --m-dy: -24">
+    <rect class="m-line-dim" x="64" y="96" width="128" height="4" rx="2" />
+  </g>
+
+  <!-- the first note's fold caret, in its row ahead of its text, and the
+       thread under it; the carried note, landing nested under the first -->
+  <g class="m-light" style="--m-at: 3.65">
+    <path class="m-glyph" d="M52 48.5l4 4 4-4" />
+    <path class="m-rule" d="M56 62V84" />
+  </g>
+  <g class="m-pulse" style="--m-at: 4.1">
+    <g class="m-move" style="--m-at: 3.6; --m-dx: -16; --m-dy: 24">
+      <rect class="m-line-dim" x="80" y="72" width="188" height="4" rx="2" />
+    </g>
+  </g>
+
+  <!-- the drop line under the first note: one indent short of its text,
+       then stepped in by one indent as the hand goes right -->
+  <g class="m-leave" style="--m-at: 3.6">
+    <g class="m-light" style="--m-at: 1.95">
+      <g class="m-move" style="--m-at: 2.85; --m-dx: -16; --m-dy: 0">
+        <path class="m-link" d="M62 62H300" />
+      </g>
+    </g>
+  </g>
+
+  <!-- the hand: in to the grip, up carrying it (lifted), along the first
+       note to the right, aside -->
+  <circle class="m-ripple m-press" style="--m-at: 1.35" cx="43" cy="103" r="7" />
+  <g class="m-move" style="--m-at: 4.2; --m-dx: -72; --m-dy: -108">
+    <g class="m-move" style="--m-at: 2.6; --m-dx: -102; --m-dy: 0">
+      <g class="m-move" style="--m-at: 1.5; --m-dx: 13; --m-dy: 47">
+        <g class="m-move" style="--m-at: 0.3; --m-dx: 157; --m-dy: 93">
+          <g class="m-leave" style="--m-at: 3.6">
+            <g class="m-light" style="--m-at: 1.4">
+              <rect class="m-shadow" x="195" y="153" width="14" height="16" rx="3" />
+              <rect class="m-chip" x="194" y="151" width="14" height="16" rx="3" />
+              <path class="m-glyph" d="M199 155h.01M203 155h.01M199 159h.01M203 159h.01M199 163h.01M203 163h.01" />
+            </g>
+          </g>
+          <g transform="translate(202.4 162.4) scale(0.8)">
+            <path class="m-pointer" d="M2 2 L2 20 L7 15.5 L10.5 23 L14 21.5 L10.5 14 L17 14 Z" />
+          </g>
+        </g>
+      </g>
+    </g>
+  </g>
+</svg>

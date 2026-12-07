@@ -660,7 +660,7 @@ def replace_pdf(page_id: str, payload: AttachRequest, request: Request):
     changed while it was read, it is no text); and
     ``text_not_recognized: true`` when the outgoing PDF's text was
     recognized from its pictures and the new one's is not (the Document
-    menu's Recognize text in this PDF does it). The replacement stands
+    menu's Run OCR on this PDF does it). The replacement stands
     either way."""
     ws = require_ws(request, write=True)
     client = writer_client(request)

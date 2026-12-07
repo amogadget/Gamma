@@ -223,7 +223,7 @@ export function forget(url) {
 }
 
 // Every document's translation, which the server has forgotten for the
-// whole workspace (Settings › Clear kept translations), dropped as `forget`
+// whole workspace (Settings › Language & translation › Clear kept translations), dropped as `forget`
 // drops one; a document whose job runs keeps what it lands.
 export function forgetAll() {
   for (const url of [...docs.keys()]) forget(url);

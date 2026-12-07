@@ -63,8 +63,10 @@ const GUIDE_ASK = "Is night the right time?";
 const STEER_ASK = "tighten the method";
 const STEER_REPLY = "Tightened the method.";
 const STEER = "keep the equation numbers";
-// A message that runs the built-in skill /summarize: what it works on, and Codex's reply to it.
+// A message that runs the built-in skill /summarize: what it works on, the message whole (its
+// mention kept), and Codex's reply to it.
 const SKILL_ASK = "for a journal club";
+const SKILL_MESSAGE = `/summarize ${SKILL_ASK}`;
 const SKILL_REPLY = "Summarized for the journal club.";
 const GUIDE_REPLY = "Night is right.";
 const GUIDE_ASK_2 = "Is day the right time to open?";
@@ -131,7 +133,7 @@ export async function localAgentScenarios(env) {
           body: LIB_QUESTION } }], delay: 0, typing: 0, chat: LIB_REPLY },
         [SESSION_ASK]: { edits: [], ask: [], delay: 0, typing: 0, chat: SESSION_REPLY },
         [STEER_ASK]: { edits: [], ask: [], delay: 4, typing: 0, chat: STEER_REPLY },
-        [SKILL_ASK]: { edits: [], ask: [], delay: 0, typing: 0, chat: SKILL_REPLY },
+        [SKILL_MESSAGE]: { edits: [], ask: [], delay: 0, typing: 0, chat: SKILL_REPLY },
         [GUIDE_ASK]: { edits: [], ask: [], delay: 0, typing: 0, chat: GUIDE_REPLY },
         [GUIDE_ASK_2]: { edits: [], ask: [], delay: 0, typing: 0, chat: GUIDE_REPLY_2 } } }),
   } });
@@ -247,21 +249,21 @@ export async function localAgentScenarios(env) {
       await dock.waitFor();
       return dock;
     };
-    // The agents the composer's chip lists, by name (without a row's hint, "not ready"), its menu closed again.
+    // The agents the header's picker lists, by name (without a row's hint, "not ready"), its menu closed again.
     const agentsListed = async (page, dock) => {
-      await dock.locator(".chatModelChip .uiSelectBtn").click();
+      await dock.locator(".chatAgentPicker .uiSelectBtn").click();
       const names = await page.locator(".uiSelectMenu [role=group]").first().getByRole("menuitemradio").locator(".ctxMenuText").allInnerTexts();
       await page.keyboard.press("Escape");
       return names.map((s) => s.trim());
     };
-    // The chat's Codex side, picked in the composer's chip unless it shows
-    // already (no AI service: the agent is the chat's own), its strip saying
-    // the agent is there.
+    // The chat's Codex side, picked in the header's agent picker unless it
+    // shows already (no AI service: the agent is the chat's own), its strip
+    // saying the agent is there.
     const codexSide = async (page) => {
       const dock = await openChat(page);
-      await dock.locator(".chatModelChip .uiSelectBtn").waitFor();
+      await dock.locator(".chatAgentPicker .uiSelectBtn").waitFor();
       if (!(await dock.locator(".computerStrip").count())) {
-        await dock.locator(".chatModelChip .uiSelectBtn").click();
+        await dock.locator(".chatAgentPicker .uiSelectBtn").click();
         await page.getByRole("menuitemradio", { name: "Codex", exact: true }).click();
       }
       await dock.locator(".computerStrip").waitFor();
@@ -307,7 +309,9 @@ export async function localAgentScenarios(env) {
     // Settings → AI → Local agents (SettingsAgents.jsx) on the server that
     // runs this computer's agents (GET /api/local-agents says `here`): the
     // rail offers it first in the AI group, in a plain browser too, whose
-    // rows say to change them in Gamma on this computer.
+    // one notice says what it can change (turn off an agent of its own, take
+    // a person off it) and that the rest changes in Gamma on this computer;
+    // what may run is said as a tag, not a disabled control.
     await step("local-agents: Settings offers Local agents first in the AI group on this computer's server, and a browser lists Codex on, to change in Gamma on this computer", async () => {
       const ctx = await user.context(browser);
       const page = await openPage(ctx, `${server.base}/?settings=appearance`);
@@ -321,7 +325,10 @@ export async function localAgentScenarios(env) {
         await pane.click();
         await dialog.locator('.setSection[data-setting^="This computer"]').waitFor();
         assertEq(await dialog.getByRole("checkbox", { name: "Codex", exact: true }).isChecked(), true, "Codex is on");
-        await dialog.getByText(/^Change these in Gamma on /).first().waitFor();
+        await dialog.getByText(/Change the rest in Gamma on /).first().waitFor();
+        const runs = dialog.locator('.settingsPane .setRow[data-setting="What Codex may run"]');
+        assertEq((await runs.locator(".uiTag").innerText()).trim(), "Sandbox only", "what it may run, said as it stands");
+        assertEq(await runs.getByRole("button").count(), 0, "no control this window cannot use");
         assertNoProblems(page);
       } finally { await ctx.close(); }
     });
@@ -495,14 +502,14 @@ export async function localAgentScenarios(env) {
         const question = await asked(tex.id, TEX_QUESTION);
         assertEq(JSON.stringify([question.comments[0].agent, question.comments[0].author]), JSON.stringify(["Codex", "la-user"]),
           "the question is Codex's");
-        // the thread opened: the reply under Codex's name, its byline naming the computer and the person
+        // the thread opened: the reply under Codex's name, its byline naming the computer (the person is the viewer)
         await page.goto(`${at(tex.id)}&thread=${texThread.id}`);
         const item = page.locator(".commentItem.reply", { hasText: TEX_REPLY }).first();
         await item.waitFor({ timeout: 10000 });
-        const byline = `Written by Codex on ${computer}, for la-user`;
+        const byline = `Written by Codex on ${computer}`;
         assertEq((await item.locator(".commentAuthor").textContent()).trim(), "Codex", "the agent's name");
-        assertEq(await item.locator(".commentAuthor").getAttribute("title"), byline, "the byline names the computer and the person");
-        assertEq(await item.locator(".commentFor").textContent(), `on ${computer}, for la-user`, "after the agent's name");
+        assertEq(await item.locator(".commentAuthor").getAttribute("title"), byline, "the byline names the computer");
+        assertEq(await item.locator(".commentFor").textContent(), `on ${computer}`, "after the agent's name");
         assertEq(await item.locator(":scope > .agentAvatar").getAttribute("title"), byline, "and so does the agent's avatar");
         assertNoProblems(page);
       } finally { await ctx.close(); }
@@ -551,17 +558,16 @@ export async function localAgentScenarios(env) {
     });
 
     // The guide (docs/dev/onboarding.md): writing where Codex can be asked
-    // offers the Send to hint at the field's tick; a comment sent to Codex
-    // offers the agent tour (a later load: one offer a load), which walks
-    // its thread to the end. Every other guide is settled, so none takes
-    // the load's one offer.
-    await step("local-agents: writing a comment that can ask Codex offers the Send to hint, and a comment sent to it the agent tour", async () => {
+    // offers the Send to hint at the field's tick. Every other guide is
+    // settled, so none takes the load's one offer. A second comment sent to
+    // Codex (a later load) is answered in its thread, with Open in chat.
+    await step("local-agents: writing a comment that can ask Codex offers the Send to hint; a later comment sent to it is answered in its thread with Open in chat", async () => {
       const up = await user.upload("/api/uploads", makePdf([TULIPS]), "guided.pdf", "application/pdf");
       const paper = await user.api(`/api/blocks/by-doc/${up.doc_id}`, { method: "POST",
         body: { default_title: "Guided paper", source_url: up.source_url, original_filename: "guided.pdf" } });
-      const settled = Object.fromEntries(Object.values(TOURS).filter((t) => !["send-to-agent", "agent-comments"].includes(t.id))
+      const settled = Object.fromEntries(Object.values(TOURS).filter((t) => t.id !== "send-to-agent")
         .map((t) => [t.id, { state: "dismissed", version: t.version }]));
-      // the account's copy holds Suggest tours off from its first load, and wins over the browser's
+      // the account's copy holds Show tips off from its first load, and wins over the browser's
       await user.api("/api/prefs/profile", { method: "PATCH", body: { set: { tourProgress: settled, suggestTours: true } } });
       const ctx = await desktop({ viewport: { width: 1600, height: 900 }, suggestTours: true });
       const page = await openPage(ctx, at(paper.id));
@@ -593,21 +599,10 @@ export async function localAgentScenarios(env) {
         await dragSelectPdfText(page, 1, "open again by day");
         await page.locator(".plainTip").getByRole("button", { name: "Comment on this passage" }).click();
         await sendNewComment(page, margin, GUIDE_ASK_2);
-        await page.waitForSelector('[data-guide-offer="agent-comments"] .guideCard');
-        await page.getByRole("button", { name: "Show me" }).click();
-        await page.waitForSelector('[data-guide-overlay="agent-thread"] .guideCard');
-        // Codex's answer in the thread on screen, with its Open in chat, before the tour goes on to it
+        // Codex's answer in the thread on screen, with its Open in chat
         await answered(paper.id, GUIDE_ASK_2, GUIDE_REPLY_2);
         await margin.locator(".commentCard.active .commentItem", { hasText: GUIDE_REPLY_2 }).locator('[data-guide="comments.openChat"]').waitFor();
-        const primary = page.locator(".guideCard .uiBtn.primary");
-        await primary.click();
-        await page.waitForSelector('[data-guide-overlay="agent-chat"] .guideCard');
-        assertEq(await page.locator('[data-guide="comments.openChat"][data-guide-active]').count(), 1, "Open in chat on Codex's answer");
-        await primary.click();
-        await page.waitForSelector('[data-guide-overlay="agent-reply"] .guideCard');
-        await primary.click();
-        await until(async () => await page.locator(".guideCard").count() === 0, { what: "the tour ends" });
-        assertEq(await progress("agent-comments"), "done");
+        assertEq(await page.locator("[data-guide-offer]").count(), 0, "a comment sent to an agent offers no tour (the agent tour is a Help topic now)");
         assertNoProblems(page);
       } finally {
         await ctx.close();
@@ -624,8 +619,8 @@ export async function localAgentScenarios(env) {
       try {
         await waitForPdf(page, 1);
         const dock = await openChat(page);
-        await dock.locator(".chatModelChip .uiSelectBtn").waitFor();
-        assertEq((await agentsListed(page, dock)).join("|"), "Gamma AI|Codex", "the chip lists Gamma AI and the agent turned on");
+        await dock.locator(".chatAgentPicker .uiSelectBtn").waitFor();
+        assertEq((await agentsListed(page, dock)).join("|"), "Gamma AI|Codex", "the picker lists Gamma AI and the agent turned on");
         await codexSide(page);
         await until(async () => (await dock.locator(".computerStrip").innerText()).trim() === "Codex on this computer · paper",
           { what: "the strip names the agent and the folder" });
@@ -726,7 +721,7 @@ export async function localAgentScenarios(env) {
 
     // A skill run in the chat (docs/dev/skills.md), picked from the menu and sent to Codex; what its
     // prompt says of the skill is the backend's test (test_local_agents_skills.py).
-    await step("local-agents: a message that runs a skill goes to Codex with it, picked from the / menu, and the bubble shows its chip", async () => {
+    await step("local-agents: a message that runs a skill goes to Codex with it, picked from the / menu, and the bubble marks its mention", async () => {
       const ctx = await desktop();
       const page = await openPage(ctx, at(main.id));
       try {
@@ -741,13 +736,14 @@ export async function localAgentScenarios(env) {
         await dock.getByRole("button", { name: "Send", exact: true }).click();
         await dock.locator(".chatBubble.ai", { hasText: SKILL_REPLY }).waitFor({ timeout: 40000 });
         assertEq((await dock.locator(".chatBubble.user").last().locator(".chatMsgSkill").innerText()).trim(), "/summarize",
-          "the bubble's chip");
+          "the bubble marks the mention");
         await until(async () => (await conversation()).messages.at(-1).state === "done", { timeout: 20000, what: "the turn ends" });
         assertNoProblems(page);
       } finally { await ctx.close(); }
       const asked = (await conversation()).messages.findLast((m) => m.role === "user");
-      assertEq(JSON.stringify(asked.skill), JSON.stringify({ id: "builtin:summarize", name: "summarize", args: SKILL_ASK }),
-        "the message posted and stored the skill it ran");
+      assertEq(JSON.stringify([asked.text, asked.skills]),
+        JSON.stringify([SKILL_MESSAGE, [{ id: "builtin:summarize", name: "summarize", args: SKILL_ASK }]]),
+        "the message posted and stored the skill it ran, its text whole");
     });
 
     await step("local-agents: Stop ends Codex's turn, and New chat keeps the conversation in History", async () => {
@@ -796,8 +792,8 @@ export async function localAgentScenarios(env) {
           === "Waiting for you: Codex wants to run a command", { what: "the strip waits for the person" });
         await answer(card);
         await until(async () => (await conversation()).messages.at(-1).state === "done", { timeout: 40000, what: "the turn ends" });
-        const replies = (await conversation()).messages.filter((m) => m.role === "agent" && m.text === CHAT_REPLY).length;
-        await until(async () => (await dock.locator(".chatBubble.ai", { hasText: CHAT_REPLY }).count()) === replies,
+        // the conversation's last row: its earlier replies, far up, may stand undrawn (ChatTranscript)
+        await until(async () => (await dock.locator(".chatBubbleRow").last().innerText().catch(() => "")).includes(CHAT_REPLY),
           { what: "the turn's reply in the window" });
         assertEq(await dock.locator(".chatAsk").count(), 0, "no card left");
         assertNoProblems(page);
@@ -862,23 +858,29 @@ export async function localAgentScenarios(env) {
 
         const modelChip = dock.locator(".chatModelChip .uiSelectBtn");
         await modelChip.click();
-        const items = page.locator(".uiSelectMenu .ctxMenuItem");
+        // The panel: what the model takes; its middle opens Codex's models, and one picked comes back to it.
+        const panel = page.locator(".modelPanel");
+        const items = panel.locator(".modelPanelList .ctxMenuItem");
+        const middle = panel.locator(".modelPanelPick");
+        const effort = panel.getByRole("slider", { name: "Reasoning effort", exact: true });
+        const fast = panel.getByRole("button", { name: "Fast", exact: true });
+        await middle.click();
         assert((await items.allInnerTexts()).some((s) => s.includes("GPT Fake Mini")) &&
           !(await items.allInnerTexts()).some((s) => s.includes("Hidden")), "the models Codex lists, not its hidden ones");
         await items.filter({ hasText: "GPT Fake Mini" }).click();
-        await modelChip.click();
-        const sections = page.locator(".uiSelectMenu .ctxMenuLabel");
-        await until(async () => (await sections.allInnerTexts()).some((s) => /effort/i.test(s)), { what: "the menu's sections" });
-        assert(!(await sections.allInnerTexts()).some((s) => /speed/i.test(s)), "a model with no other tier offers no speed");
+        await middle.filter({ hasText: "GPT Fake Mini" }).waitFor();
+        assertEq(await fast.count(), 0, "a model with no faster tier has no Fast button");
+        await middle.click();
         await items.filter({ hasText: /^\s*GPT Fake\s*$/ }).click();
-        await modelChip.click();
-        assert((await sections.allInnerTexts()).some((s) => /speed/i.test(s)) &&
-          (await items.allInnerTexts()).some((s) => /Default \(standard\)/.test(s)), "its speeds, the default named");
-        await items.filter({ hasText: /^\s*medium\s*$/i }).click();
-        await modelChip.click();
-        await items.filter({ hasText: /^\s*fast\s*$/i }).click();
-        await until(async () => /GPT Fake · medium/i.test(await modelChip.innerText())
-          && await dock.locator(".chatModelChip .chatSpeedGlyph").count() === 1, { what: "the chip shows the choice, the speed its glyph" });
+        // its own effort stands on the slider with none picked
+        assert((await effort.getAttribute("aria-valuetext")) !== "Default" && await panel.locator(".stopSliderThumb").count() === 1,
+          "the model's own effort");
+        await effort.press("End");
+        for (let i = 0; i < 8 && (await effort.getAttribute("aria-valuetext")) !== "Medium"; i++) await effort.press("ArrowLeft");
+        await fast.click();
+        await until(async () => (await modelChip.locator(".chatModelText, .chatModelEffort").allInnerTexts()).join(" ") === "GPT Fake Medium"
+          && await modelChip.locator(".chatSpeedGlyph").count() === 1, { what: "the chip shows the choice, Fast its glyph" });
+        await page.keyboard.press("Escape");
 
         const replies = dock.locator(".chatBubble.ai");
         const earlier = await replies.count();
@@ -927,7 +929,7 @@ export async function localAgentScenarios(env) {
         await dock.locator(".computerStrip").waitFor();
         await dock.locator(".chatEmpty", { hasText: "Ask Codex anything" }).waitFor();
         // Gamma AI picked shows the setup card, which offers Codex beside the AI services
-        await dock.locator(".chatModelChip .uiSelectBtn").click();
+        await dock.locator(".chatAgentPicker .uiSelectBtn").click();
         await page.getByRole("menuitemradio", { name: "Gamma AI", exact: true }).click();
         const card = dock.locator(".chatSetup");
         await card.waitFor();
@@ -1067,13 +1069,13 @@ export async function localAgentScenarios(env) {
         const computer = comment.agent_on;
         assert(computer, "the comment names the computer Codex ran on");
         // the highlight it made says who made it
-        await page.locator(`[data-page="1"] [data-hl-id][title="Highlighted by Codex on ${computer}, for la-user"]`).first()
+        await page.locator(`[data-page="1"] [data-hl-id][title="Highlighted by Codex on ${computer}"]`).first()
           .waitFor({ timeout: 10000 });
         await page.goto(`${at(paper.id)}&thread=${thread.id}`);
         const item = page.locator(".commentItem", { hasText: "Is noon right here?" }).first();
         await item.waitFor({ timeout: 10000 });
         assertEq(await item.locator(".commentAuthor").textContent(), "Codex", "the agent's name");
-        assertEq(await item.locator(".commentFor").textContent(), `on ${computer}, for la-user`, "on its computer, for the person");
+        assertEq(await item.locator(".commentFor").textContent(), `on ${computer}`, "on its computer, the person the viewer");
         assertEq(await item.locator(":scope > .agentAvatar").getAttribute("data-agent"), "computer", "a computer agent's avatar");
         assertNoProblems(page);
       } finally { await ctx.close(); }

@@ -1,0 +1,98 @@
+<svg viewBox="0 0 320 200" xmlns="http://www.w3.org/2000/svg" focusable="false" data-len="5" data-beats="1.15 2.45 3.3" aria-label="Codex turned on in Settings, Local agents, after the desktop app asks first">
+  <!-- Turning an agent on (docs/dev/local_agents.md "Who turns it on" and
+       "The desktop app"; settings/SettingsAgents.jsx; the desktop app only,
+       on its own server). Settings, its rail with Local agents picked, the
+       pane Local agents: its description, the section This computer, then
+       a row per agent found here (ThisAgent's Toggle: the bot icon, the
+       agent's name, its version and Signed in as the hint, the switch),
+       Codex and Claude Code, both off.
+       Codex's switch is pressed; the page asks the shell (askShell
+       set-agent) and the desktop app's own question comes up over the
+       window (desktop/lib/keeping.js agentAsk: Turn on Codex on this
+       computer?, what it does, the buttons Turn on Codex and Cancel). Turn
+       on Codex is pressed: the question goes, the switch turns on, Claude
+       Code's row moves down and Codex's own rows open under it: What Codex
+       may run (the shield) with its two choices, Sandbox only, picked, and
+       Ask first (RUNS). The pointer rests clear of the rows.
+       Beats: 1.15 the switch pressed, 2.45 Turn on Codex, 3.3 What Codex
+       may run opens. The accent is turning it on: the switch's track and
+       the question's primary button. -->
+
+  <!-- Settings: the rail, Local agents picked -->
+  <rect class="m-card" x="12" y="12" width="296" height="176" rx="6" />
+  <rect class="m-well" x="16" y="16" width="72" height="168" rx="4" />
+  <rect class="m-line-dim" x="24" y="24" width="44" height="4" rx="2" />
+  <rect class="m-line-dim" x="24" y="38" width="36" height="4" rx="2" />
+  <rect class="m-line-dim" x="24" y="52" width="48" height="4" rx="2" />
+  <rect class="m-line-dim" x="24" y="84" width="40" height="4" rx="2" />
+  <rect class="m-line-dim" x="24" y="98" width="32" height="4" rx="2" />
+  <rect class="m-line-dim" x="24" y="112" width="44" height="4" rx="2" />
+  <rect class="m-line-dim" x="24" y="126" width="36" height="4" rx="2" />
+  <rect class="m-line-dim" x="24" y="148" width="40" height="4" rx="2" />
+  <rect class="m-line-dim" x="24" y="162" width="28" height="4" rx="2" />
+  <rect class="m-card" x="20" y="64" width="64" height="16" rx="4" />
+  <rect class="m-line" x="28" y="70" width="44" height="4" rx="2" />
+
+  <!-- the pane: Local agents, This computer -->
+  <text class="m-title" x="100" y="32">Local agents</text>
+  <rect class="m-line-dim" x="100" y="40" width="148" height="4" rx="2" />
+  <rect class="m-line" x="100" y="56" width="96" height="4" rx="2" />
+  <path class="m-glyph" d="M107.2 73.8V71.4H104.8M103.6 73.8h7.2a1.2 1.2 0 0 1 1.2 1.2v4.8a1.2 1.2 0 0 1-1.2 1.2h-7.2a1.2 1.2 0 0 1-1.2-1.2v-4.8a1.2 1.2 0 0 1 1.2-1.2ZM101.2 77.4h1.2M112 77.4h1.2M109 76.8v1.2M105.4 76.8v1.2" />
+  <text class="m-label" x="120" y="80">Codex</text>
+  <rect class="m-line-dim" x="120" y="86" width="84" height="4" rx="2" />
+  <rect class="m-well" x="272" y="70" width="24" height="14" rx="7" />
+  <rect class="m-chip-on m-light" style="--m-at: 2.7" x="272" y="70" width="24" height="14" rx="7" />
+  <g class="m-move" style="--m-at: 2.7; --m-dx: -10; --m-dy: 0">
+    <circle class="m-card" cx="289" cy="77" r="5" />
+  </g>
+
+  <!-- Codex's own rows, once it is on: What Codex may run -->
+  <g class="m-grow-y" style="--m-at: 3.3">
+    <path class="m-glyph" d="M122 109s4-2 4-5V100.5l-4-1.5-4 1.5V104c0 3 4 5 4 5z" />
+    <rect class="m-line-dim" x="132" y="103" width="88" height="4" rx="2" />
+    <rect class="m-well" x="116" y="114" width="184" height="20" rx="5" />
+    <rect class="m-card" x="118" y="116" width="112" height="16" rx="4" />
+    <text class="m-label" x="124" y="128">Sandbox only</text>
+    <text class="m-label-dim" x="238" y="128">Ask first</text>
+  </g>
+
+  <!-- Claude Code, which moves down to make room -->
+  <g class="m-move" style="--m-at: 2.85; --m-dx: 0; --m-dy: -44">
+    <path class="m-rule" d="M100 140H300" />
+    <path class="m-glyph" d="M107.2 151.8V149.4H104.8M103.6 151.8h7.2a1.2 1.2 0 0 1 1.2 1.2v4.8a1.2 1.2 0 0 1-1.2 1.2h-7.2a1.2 1.2 0 0 1-1.2-1.2v-4.8a1.2 1.2 0 0 1 1.2-1.2ZM101.2 155.4h1.2M112 155.4h1.2M109 154.8v1.2M105.4 154.8v1.2" />
+    <rect class="m-line" x="120" y="150" width="60" height="4" rx="2" />
+    <rect class="m-line-dim" x="120" y="158" width="84" height="4" rx="2" />
+    <rect class="m-well" x="272" y="148" width="24" height="14" rx="7" />
+    <circle class="m-card" cx="279" cy="155" r="5" />
+  </g>
+
+  <!-- the desktop app's question -->
+  <g class="m-leave" style="--m-at: 2.55">
+    <rect class="m-scrim m-light" style="--m-at: 1.25" x="12" y="12" width="296" height="176" rx="6" />
+    <g class="m-pop" style="--m-at: 1.3">
+      <rect class="m-shadow" x="52" y="55" width="216" height="96" rx="8" />
+      <rect class="m-card" x="52" y="52" width="216" height="96" rx="8" />
+      <rect class="m-line" x="68" y="66" width="140" height="6" rx="3" />
+      <rect class="m-line-dim" x="68" y="80" width="180" height="4" rx="2" />
+      <rect class="m-line-dim" x="68" y="88" width="168" height="4" rx="2" />
+      <rect class="m-line-dim" x="68" y="96" width="120" height="4" rx="2" />
+      <rect class="m-chip-on" x="64" y="116" width="124" height="24" rx="6" />
+      <text class="m-label-on" x="74" y="132">Turn on Codex</text>
+      <rect class="m-chip" x="194" y="116" width="64" height="24" rx="6" />
+      <text class="m-label" x="204" y="132">Cancel</text>
+    </g>
+  </g>
+
+  <!-- the hand: the switch, Turn on Codex, aside -->
+  <circle class="m-ripple m-press" style="--m-at: 1.15" cx="284" cy="77" r="7" />
+  <circle class="m-ripple m-press" style="--m-at: 2.45" cx="178" cy="128" r="7" />
+  <g class="m-move" style="--m-at: 3.1; --m-dx: -58; --m-dy: -38">
+    <g class="m-move" style="--m-at: 1.6; --m-dx: 106; --m-dy: -51">
+      <g class="m-move" style="--m-at: 0.25; --m-dx: 16; --m-dy: 137">
+        <g transform="translate(234.4 164.4) scale(0.8)">
+          <path class="m-pointer" d="M2 2 L2 20 L7 15.5 L10.5 23 L14 21.5 L10.5 14 L17 14 Z" />
+        </g>
+      </g>
+    </g>
+  </g>
+</svg>

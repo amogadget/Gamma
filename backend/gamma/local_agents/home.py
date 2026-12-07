@@ -23,9 +23,9 @@ server, workspace and account):
   ``far_dir``; anything else is refused with why, a path above all),
   Gamma's tools (``tools``: a turn token of that server and its MCP
   address, taken only where the address is that server's own origin,
-  ``gamma``), the skill the message ran with its instructions as that
-  server renders them (``skill``, ``_skill``: this computer need not have
-  it; a skill gone there fails the turn there, at the claim), and for a comment thread's turn the thread (its entry with
+  ``gamma``), the skills the message ran with their instructions as that
+  server renders them (``skills``, ``_skills``: this computer need not have
+  them; a skill gone there fails the turn there, at the claim), and for a comment thread's turn the thread (its entry with
   its PDF place, ``_on_disk``: in a vault, named by its file's path on this
   disk, its source line computed here from the PDF and the sources on this
   disk, ``annotations.sources.source_in_vault``), its region's pictures
@@ -117,18 +117,22 @@ def reply_id(turn_id: str, thread_id: str) -> str:
     return base64.urlsafe_b64encode(digest[:9]).decode("ascii")
 
 
-def _skill(raw) -> dict | None:
-    """The claim's ``skill`` (``{name, instructions}``, the instructions
-    that server rendered from the skill the message ran: this computer
-    need not have it) as the prompt takes it: the name a skill's
+def _skills(turn: dict) -> list[dict]:
+    """The claim's ``skills`` (``[{name, instructions}]``, the instructions
+    that server rendered from the skills the message ran: this computer
+    need not have them), or from a server before several its one
+    ``skill``, as the prompt takes them: each name a skill's
     (``skills.safe_name``), the instructions at most ``skills.MAX_RENDERED``
     characters; ``instructions`` None for one of another shape, so the turn
-    fails rather than run without them. None for a message that ran none."""
-    if not isinstance(raw, dict):
-        return None
-    text = raw.get("instructions")
-    return {"name": skills.safe_name(raw),
-            "instructions": text[:skills.MAX_RENDERED] if isinstance(text, str) and text.strip() else None}
+    fails rather than run without them. [] for a message that ran none."""
+    raw = (turn["skills"] if turn.get("skills") is not None
+           else [turn["skill"]] if turn.get("skill") is not None else [])
+    out = []
+    for one in raw[:skills.MAX_PER_MESSAGE] if isinstance(raw, list) else [None]:
+        text = one.get("instructions") if isinstance(one, dict) else None
+        out.append({"name": skills.safe_name(one if isinstance(one, dict) else None),
+                    "instructions": text[:skills.MAX_RENDERED] if isinstance(text, str) and text.strip() else None})
+    return out
 
 
 def _place(entry: dict) -> dict:
@@ -259,12 +263,12 @@ class LocalChatHome:
 
     def claim(self, turning) -> dict | None:
         """The turn's context, ``{user_id, owner, text, selections,
-        earlier, title, thread_id, skill}`` (the conversation's account, the
+        earlier, title, thread_id, skills}`` (the conversation's account, the
         account whose agent it talks to, the person's message and its
         selections, the conversation's last messages before it, its title,
-        the comment thread it answers, "" for a chat's, and the skill the
-        message ran, ``chats.skill_of``: its instructions from that
-        account's catalog now, None where it is gone), while its message
+        the comment thread it answers, "" for a chat's, and the skills the
+        message ran, ``chats.skills_of``: their instructions from that
+        account's catalog now, None for one that is gone), while its message
         reads queued; None when it is gone or ended meanwhile (a Stop while
         it waited for a slot ended its message and its row)."""
         conversation, reply = chats.reply_of(self.ws, turning.conversation_id, turning.turn_id)
@@ -277,7 +281,7 @@ class LocalChatHome:
                 "text": person.get("text") or "",
                 "selections": person.get("selections") or [], "earlier": chats.earlier_of(messages, at, person),
                 "title": conversation["title"], "thread_id": conversation["thread_id"],
-                "skill": chats.skill_of(conversation["user_id"], person)}
+                "skills": chats.skills_of(conversation["user_id"], person)}
 
     def place(self, turning, context: dict) -> dict:
         """Where the turn works (``chats.place_of`` for the conversation's
@@ -477,9 +481,9 @@ class HttpChatHome:
     def claim(self, turning) -> dict | None:
         """The channel and the turn's agent checked, the turn taken there
         for this computer's run → its context (``{text, selections,
-        earlier, title, thread_id, thread, for, skill}``, a thread's turn's thread
-        as the claim gave it, ``skill`` the skill the message ran with the
-        instructions that server rendered (``_skill``), ``for`` the account there the turn is for,
+        earlier, title, thread_id, thread, for, skills}``, a thread's turn's thread
+        as the claim gave it, ``skills`` the skills the message ran with the
+        instructions that server rendered (``_skills``), ``for`` the account there the turn is for,
         ``{id, username}``; the turn's conversation, bucket, model, effort and
         speed set on ``turning``, what the bucket is, where it works and Gamma's
         tools kept here: ``about``, ``dir``, ``tools``), recorded here
@@ -535,7 +539,7 @@ class HttpChatHome:
                 "thread_id": thread_id, "thread": thread if thread_id and thread and thread.get("id") == thread_id
                 else None, "for": {"id": str(person.get("id") or self.account),
                                    "username": events.one_line(str(person.get("username") or self.username), 64)},
-                "skill": _skill(turn.get("skill"))}
+                "skills": _skills(turn)}
 
     def _turned_off(self, turning) -> None:
         """The turn's agent was turned off while the turn waited here: the

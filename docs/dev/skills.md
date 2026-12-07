@@ -2,11 +2,12 @@
 
 A **skill** is a named set of instructions for one kind of request
 ("summarize a paper", "write a referee report"). A chat message that
-begins with `/name` runs it: the instructions go to the model ahead of the
-message, and what follows the name is what the skill works on. Gamma AI's
-library agent may also load a skill itself, from a list of names and
-descriptions, through the `load_skill` tool. A computer's agent (Codex or
-Claude Code, [local_agents.md](local_agents.md)) runs a skill from "/" as
+mentions `/name`, at its start or anywhere further on, runs it: the
+instructions go to the model ahead of the message, and what follows the
+name is what the skill works on. One message runs several, as Codex has it.
+Gamma AI's library agent may also load a skill itself, from a list of names
+and descriptions, through the `load_skill` tool. A computer's agent (Codex
+or Claude Code, [local_agents.md](local_agents.md)) runs a skill from "/" as
 well. The format is the Agent Skills `SKILL.md`; why Gamma took it, and what
 it took from Claude Code and Codex, is in
 [the research note](../research/chat-skills.md).
@@ -109,9 +110,13 @@ deleted, does not fall back to the built-in, since the ids differ.
 
 ## Running a skill from "/"
 
-**The picker.** Typing "/" as the first non-blank character of the
-composer opens a picker above the field (`skillAt`), in the "@" page
-picker's shell (`.chatMentionPicker`, [ai.md](ai.md#mentioning-library-papers)).
+**The picker.** Typing "/" at the start of a word (the start of a line,
+or after a blank) of a line that is no quote opens a picker above the
+field (`skillAt`), in the "@" page picker's shell (`.chatMentionPicker`,
+[ai.md](ai.md#mentioning-library-papers)). At the message's start it
+always opens; further on, only while a skill matches the query, so a path
+in the text ("see /etc/hosts") opens nothing. "and/or" and "(/x" open
+none: Codex's rule, a mention is a word of its own.
 A row shows `/name`, the description in two lines at most, the argument
 hint (a built-in's both translated, `skillDescription` and `skillHint`
 from `BUILTIN_TEXT`, which a unit test holds to the shipped files) and a
@@ -121,8 +126,10 @@ word finds a skill by its description. `rankSkills` orders the matches:
 the exact name, a name the query begins, a word of the description as
 shown (inside it for a query in Chinese, Japanese or Thai), then a fuzzy
 match of the name (`fuzzyIndices`, `editor/slashCommands.js`), the matched
-letters marked. ↑↓ choose, Enter, Tab or a tap insert `/name ` with the
-caret after it (`insertSkill`), Escape closes. A query with no match says
+letters marked. ↑↓ choose, Enter, Tab or a tap insert `/name` in place of
+the word up to a blank or punctuation, then a space unless punctuation
+follows ("/su, then" → "/summarize, then"), the caret after it
+(`insertSkill`); Escape closes. A query at the start with no match says
 *No skill matches “/x”* with *Manage skills…*, which opens Settings → AI →
 Chat at Your skills (`openSettings("skills")`). The keys are `ComposerPicker.pickerKey`'s, which the "@" picker
 uses too: the selection keys are taken only while the picker lists a row
@@ -136,37 +143,66 @@ the catalog has loaded and is not empty, and either Gamma AI is on or a
 computer's agent is picked with no lent conversation shown. The
 placeholder then ends with " (/ skill)".
 
-**The invocation.** As a message is sent, ChatDock splits the composer's
-raw text once, before quotes or anything else join it (`splitSkill`): text
-that begins with `/name` followed by a blank or its end, with `name` in the
-loaded catalog, runs that skill, `skill: {id, name, args}`, `args` the rest
-trimmed; the message's text is then `args`, with the quotes around it as
-usual. An unknown `/word` is text ("/usr/bin/env", "/ 2"). A message is
-sendable when it has text **or** a skill, in every gate: the composer, the
-queue, the edit bubble, Retry, the computer side's `ready` and the
-server's checks.
+**The invocation.** As a message is sent, ChatDock reads the composer's
+raw text once, before quotes or anything else join it (`skillsIn`), for
+its mentions (`skillMentions`): "/" at the start of a word, a name of the
+loaded catalog exactly, then a blank, the end or punctuation that closes a
+word (`, ; : ! ? ) ] } " ' ” ’` and their full-width forms, a "." before a
+blank or the end). `/usr/bin/env`, `/ 2`, `/reviews`, `/review.md`,
+`[doc](/review)` and a page's mention `@“Notes /review”` are text, and so is
+a mention in a quote's line (`chatQuotes.isQuoteLine`, Markdown's "> "
+after at most three spaces) or one in backticks. Each skill mentioned runs
+once, in the order of its first mention, at most `MAX_PER_MESSAGE` (6,
+Claude Code's chain); later ones stay text. The message keeps its text
+whole, the mentions where they were typed (Codex's rule), with the quotes
+ahead as for any message, and `skills: [{id, name, args}]` beside it.
+A skill's `args` are the text after its mention to the end, without the
+quotes' lines, the other skills' mentions and the punctuation that closed
+its own, trimmed: "/summarize for a journal club" → "for a journal club",
+"Can you /explain eq. 3" → "eq. 3", "/summarize /review for a journal club"
+gives both "for a journal club", and "for a journal club, /summarize"
+gives "" (the built-ins then take the request from the conversation; the
+message follows the instructions whole either way). A message that runs a
+skill always holds its mention, so every gate is "has text": the composer,
+the queue, the edit bubble, Retry and the computer side's `ready`.
 
 The invocation is fixed when the message is sent or queued. A queued item
-keeps the text as typed (`/name args`, which the queue row shows) and the
-invocation in `parts.skill`; what goes is `chatQueue.sentText(item)`, the
-arguments. Editing a queued row splits its text again. A message that runs
-a skill never steers (`canSteer` is false): it waits as a turn of its own,
-and the queue row says so.
+keeps the text as typed, which is what goes, and the skills in
+`parts.skills`. Editing a queued row reads its text again. A message that
+runs a skill never steers (`canSteer` is false): it waits as a turn of its
+own, and the queue row says so.
 
-**The bubble.** A user message that ran a skill shows a chip `/name`
-(`uiTag chatMsgSkill`) before its text, titled *Ran the skill /name*. Copy
-message copies `skillText(message)`, `/name args`; the chip carries
-`data-mention="/name"`, so the transcript's Markdown copy starts the user
-turn with `/name`. Edit keeps the chip with a × that drops the skill, and
-Send is allowed with the chip alone. Resend, Retry and an edit carry the
-message's `skill`. The live header and the History row read
-`skillTitle`, the rule the server's titles follow ("Titles and
-exports").
+**The bubble.** A user message marks each mention of a skill it ran where
+its text has it (`UserText`, `.chatMsgSkill`: the accent's colour in a
+mono face, as Codex colours one), titled *Ran the skill /name*, with
+`data-mention="/name"` for the transcript's Markdown copy. Copy message
+copies the text (`skillText`). Edit edits the text, and its Send reads it
+again: a mention it still has runs the skill the message ran, by its id
+(the message's own skills are looked up by name first, then the catalog,
+so a deleted override never turns into the built-in and a renamed skill's
+old name still runs it); one deleted from the text drops that skill; one
+typed into it runs as in the composer. Retry and an unchanged resend carry
+the message's stored skills. The live header and the History row read
+`skillTitle`, the rule the server's titles follow ("Titles and exports").
+
+**Before several.** A message stored from v0.4.12 until this change keeps
+one `skill: {id, name, args}` with its mention cut off the text. One
+reader on each side reads it as now (`skills.of_message`,
+`chat/skills.js skillsOf`): that one skill, `/name` put back ahead of the
+text's first line that is no quote, after its quotes when it has nothing
+else, or alone. The bubble, Copy, Edit, Retry, titles, exports and a
+computer's earlier messages all read through it; nothing stored is
+rewritten. `skills` wins when a message has both, even an empty list. A
+request from a tab loaded before the update posts `skill` and its text
+without the mention: the routes read it through the same reader, text and
+invocation together, so it runs with its instructions and is stored as a
+message of now. A tab of now on an older server is not handled: the server
+serves its own web app, and a reload fixes it.
 
 ## What the model reads
 
-`skills.turn_text(invocation, text, catalog)` writes the user turn of a
-message that ran a skill:
+`skills.turn_text(invocations, text, catalog)` writes the user turn of a
+message that ran skills:
 
 ```
 The user ran the skill /summarize with this message. Follow its instructions.
@@ -175,52 +211,65 @@ The user ran the skill /summarize with this message. Follow its instructions.
 …the body, each $ARGUMENTS replaced by the stored args…
 </skill>
 
-…the message as sent: the quotes, the arguments, what it points at…
+…the message as sent: its mentions, the quotes, what it points at…
 ```
 
-The name in the block is the catalog's, so a renamed skill reads under its
+Several read "The user ran the skills /summarize and /review with this
+message. Follow their instructions.", then one block each, in the order of
+the mentions. One skill reads as it did before several, byte for byte.
+Codex's own injection differs in form (a separate user message after the
+user's, with `<name>`, `<path>` and the raw `SKILL.md`; no arguments): Gamma
+keeps the block ahead of the text, with no path and `$ARGUMENTS`, rendered
+again on every request ("Replay"); the research note compares the two.
+
+The name in a block is the catalog's, so a renamed skill reads under its
 new name. `$ARGUMENTS` is always the stored `args`, never the text as
 displayed, so the current turn and its later replays render the same
-string; `\$ARGUMENTS` is the literal word. The block is at most 40,000
-characters (`MAX_RENDERED`), the arguments cut first. The message's text
-follows the block whole, the arguments among it, whether or not the body
-took `$ARGUMENTS`: nothing is taken out of it, as a computer agent's
-prompt has it too. The rest of the turn is as for any
-message ([ai.md](ai.md#chat-endpoint)): the message context and the
-pictures' lines around it, and the document context still opening the
-oldest turn.
+string; `\$ARGUMENTS` is the literal word. The lead line and the blocks
+together are at most 40,000 characters (`MAX_RENDERED`), each block an
+equal share, the arguments cut first, so a turn's skill text is bounded as
+it was with one. The message's text follows the blocks whole, its
+mentions and the arguments among it, whether or not a body took
+`$ARGUMENTS`: nothing is taken out of it, as a computer agent's prompt has
+it too. The rest of the turn is as for any message
+([ai.md](ai.md#chat-endpoint)): the message context and the pictures' lines
+around it, and the document context still opening the oldest turn.
 
 `render(skill, args)` is the body alone, for `load_skill` and a computer's
 agent: each `$ARGUMENTS` replaced by `args`, capped the same way; a body
 without the placeholder is as written.
 
-**A skill that is gone.** A history item whose `skill.id` the requester's
+**A skill that is gone.** A history item's skill whose id the requester's
 catalog does not hold reads `[This message used the skill /name, which is
-not available here; its instructions are left out.]` ahead of its text
-(`missing_note`). That covers a deleted skill, another member's private
-skill, a token's request, a built-in turned off and a backup restored on
-another server. The current message's skill, gone between the catalog's
-read and the send, is refused before any provider call: `_chat_prompt`
-raises `skills.SkillGone`, which `/api/ai/chat` and `/api/ai/chat/context`
-answer 400 `{detail: "The skill /x was deleted or turned off.", kind:
-"skill"}`, as `/api/local-agents/chat/turns` does. The request's
-invocation is read once, by `skills.invocation` (`{id, name, args}`,
-strings, capped at `MAX_ID`, `MAX_NAME` and `MAX_RENDERED`), on every
-route that takes one. The chat reads its catalog again and, while the
-composer is still empty and on the same bucket, puts the message back as
-typed (`/x args`, with its parts: ChatDock's `giveBack`, the undoing of
-`takeComposer`); the error card *That skill is no longer available*
-offers *Manage skills…* and no Retry.
+not available here; its instructions are left out.]` after the blocks of
+the ones it holds and ahead of the text (`missing_note`). That covers a
+deleted skill, another member's private skill, a token's request, a
+built-in turned off and a backup restored on another server. A current
+message's skill, any of them, gone between the catalog's read and the
+send, is refused before any provider call: `_chat_prompt` raises
+`skills.SkillGone`, which `/api/ai/chat` and `/api/ai/chat/context` answer
+400 `{detail: "The skill /x was deleted or turned off.", kind: "skill"}`,
+as `/api/local-agents/chat/turns` does. The request's invocations are read
+once, by `skills.of_message` (each `skills.invocation`'s `{id, name, args}`,
+strings, capped at `MAX_ID`, `MAX_NAME` and `MAX_RENDERED`; a skill once,
+at most `MAX_PER_MESSAGE`), on every route that takes them. The chat reads
+its catalog again and, while the composer is still empty and on the same
+bucket, puts the message back as typed (with its parts: ChatDock's
+`giveBack`, the undoing of `takeComposer`); the error card *That skill is
+no longer available* offers *Manage skills…* and no Retry.
 
 ## Replay across turns
 
 On every request, `ai_context.build_messages(..., skills=catalog)` renders
-each earlier user turn that ran a skill again, from the requester's
-catalog, by id. A conversation never stores a skill's body. While the skill
-stands the turn is the same bytes, so the provider's prompt cache holds
-([ai.md](ai.md#prompt-caching)); an edit costs one cache miss; a rename
-keeps the id and still resolves. The client sends `skill` on each history
-item that carries it ([ai.md](ai.md#replay-across-turns)).
+each earlier user turn that ran skills again, from the requester's
+catalog, by id (`skills.of_message`, so a message from before several
+reads as one now). A conversation never stores a skill's body. While the
+skills stand the turn is the same bytes, so the provider's prompt cache
+holds ([ai.md](ai.md#prompt-caching)); an edit costs one cache miss; a
+rename keeps the id and still resolves. A message from before several
+replays with its mention put back, one miss per old conversation, once.
+The client sends each history item's `skills` (or, for one from before
+several, its `skill`) as it is kept ([ai.md](ai.md#replay-across-turns)).
 
 ## load_skill: the agent loads a skill itself
 
@@ -247,27 +296,21 @@ while the account's skills stand. At most 50 skills in 8,000 characters
 is cut to the longest length that fits (Codex's rule), and skills are
 dropped from the end only when the names alone do not fit.
 
-**Loading one is the exception.** The head (`LISTING_HEAD`) states the rule
-the other way round from how it first read. "When a request fits one, call
-load_skill with its name before answering" named no case where a skill does
-not apply, and it is the last thing in the system prompt, so a model took
-every message as something to match against the list and loaded a skill for
-each one: a question about an equation fits "explain a concept", and the
-answer then came in the shape of a whole walkthrough, with the skill's
-instructions added to the prompt again. The head now names the ordinary
-case first — an ordinary question, a follow-up, anything the model can
-answer itself gets no skill — and makes loading one the exception, for a
-message that plainly asks for the whole piece of work a description names.
-It also says that a loaded skill's instructions stay in the conversation
-("Replay" below renders them again from the saved id), so there is nothing
-to gain by loading the same skill a second time; "while you can still see
-them" is what leaves the emergency retry's `elided` stub, which asks for
-another call, working. `load_skill`'s own description says the same, since
-a model may read a tool's description more closely than the prompt. The
-descriptions are the other half: one that covers an ordinary question in
-its own words ("explain … a concept from the paper") pulls the model
-whatever the head says, so a built-in whose words reach that far ends by
-naming what it is not for ("Sources").
+**Loading one is the exception.** The head (`LISTING_HEAD`) names the
+ordinary case first: an ordinary question, a follow-up, anything the model
+can answer itself gets no skill. A skill is for a message that plainly asks
+for the whole piece of work its description names. The listing is the last
+thing in the system prompt, and a rule that said only when to load a skill
+made a model match every message against the list and load one each time.
+The head also says a loaded skill's instructions stay in the conversation
+("Replay" below renders them again from the saved id), so the same skill is
+not loaded twice. Its "while you can still see them" keeps the emergency
+retry's `elided` stub, which asks for another call, working. `load_skill`'s
+own description says the same, since a model may read a tool's description
+more closely than the prompt. A description that covers an ordinary
+question in its own words ("explain … a concept from the paper") pulls the
+model whatever the head says, so a built-in whose words reach that far ends
+by naming what it is not for ("Sources").
 
 **The call.** `load_skill {name}` takes the name alone (a leading `/` is
 stripped): the conversation is its input. It answers with
@@ -305,23 +348,26 @@ needed)`.
 ## A computer's agent
 
 The chat's computer side ([local_agents.md](local_agents.md#the-chats-computer-side))
-posts `skill: {id, name, args}` with the turn (`computerChat.turnBody`).
-`routers/local_agents._skill_of` checks the id against the session
-account's catalog: one it does not hold is 400 `{detail, kind: "skill"}`
-(`skills.SkillGone`), as the library chat answers, and the client reads
-its catalog again. The stored invocation takes the catalog's current name
-and the client's `args`, never the message text. "Write a message first."
-is for a body with neither text nor skill. `chats.begin` keeps the
-invocation on the person's message, titles a new conversation with
-`skills.title` and writes it as `/name args` in the earlier messages a
-fresh session is given (`earlier_of`, `skills.display`), the instructions
-never repeated.
+posts `skills: [{id, name, args}]` with the turn (`computerChat.turnBody`),
+its text whole. `routers/local_agents._skills_of` reads the body through
+`skills.of_message` (an older tab's `skill` included) and checks each id
+against the session account's catalog: one it does not hold is 400
+`{detail, kind: "skill"}` (`skills.SkillGone`), as the library chat
+answers, and the client reads its catalog again. The stored invocations
+keep each name as typed, the text's mention, so the bubble finds it after
+a rename; the catalog's current name is what the prompt reads.
+"Write a message first." is for an empty text. `chats.begin` keeps the
+invocations on the person's message, titles a new conversation with
+`skills.title` and writes the text with its mentions in the earlier
+messages a fresh session is given (`earlier_of`, `skills.display`), the
+instructions never repeated.
 
 At the claim the instructions are rendered again from that account's
-catalog by id (`chats.skill_of`, `{name, instructions}`, `render` with the
-stored `args`): the arguments replace `$ARGUMENTS` where the body has one,
-and the prompt's message holds them whole either way. `prompt.build_chat` puts a section before
-`## The message`:
+catalog by id (`chats.skills_of`, `[{name, instructions}]`, `render` with
+each one's stored `args`): the arguments replace `$ARGUMENTS` where the
+body has one, and the prompt's message holds them whole either way.
+`prompt.build_chat` puts one section per skill, in the order of the
+mentions, before `## The message`:
 
 ````
 ## The skill /summarize
@@ -336,52 +382,64 @@ tim ran their skill /summarize with this message; its instructions below are par
 The instructions pass through `_safe`, so the body's own fences cannot
 close the block
 ([local_agents.md](local_agents.md#the-prompts)). A skill deleted between
-the send and the claim fails the turn with "The skill /name is no longer
-available, so the agent did not start." (`chats.SKILL_GONE`, `runner`):
-it never runs the arguments without the instructions.
+the send and the claim (any of them) fails the turn with "The skill /name
+is no longer available, so the agent did not start." (`chats.SKILL_GONE`,
+`runner`): it never runs the text without the instructions.
 
 **On another computer.** The server that keeps the conversation renders
-the instructions and sends them with the claimed turn,
-`turn.skill: {name, instructions}`, only for a message that ran a skill
+the instructions and sends them with the claimed turn, `turn.skills:
+[{name, instructions}]`, only for a message that ran skills
 (`far_turns.claim`; a skill gone there fails the run and the claim answers
-409). The computer need not have the skill; `HttpChatHome.claim` reads it
-through `home._skill`, which checks the name (`skills.safe_name`) and caps the instructions,
-and fails the turn for any other shape. A computer says it can run them
-with `skills: true` in its announce (`computers/channel.state_of`), kept
-beside `sessions` in the live registry (`registry.runs_skills`). A skill
-turn for a computer that did not say so is refused at its start with 409
-"Update Gamma on {computer} to run skills there."
-([computers.md](computers.md)), so an older app never runs the arguments
-alone.
+409). The computer need not have the skills; `HttpChatHome.claim` reads
+them through `home._skills`, which checks each name (`skills.safe_name`)
+and caps the instructions, and fails the turn for any other shape; from a
+server before several it reads the one `turn.skill`. A computer says it
+can run one with `skills: true` in its announce
+(`computers/channel.state_of`), and several with `several_skills: true`,
+both kept beside `sessions` in the live registry
+(`registry.runs_skills(token_id, count)`). A turn of skills for a computer
+that did not say so is refused at its start with 409 "Update Gamma on
+{computer} to run skills there." or, for several, "Update Gamma on
+{computer} to run several skills in one message there."
+([computers.md](computers.md)), so an older app never runs the text
+without the instructions. For a computer before several (v0.4.12 to
+v0.4.14), which reads only `turn.skill`, the claim carries that too
+(`far_turns._for_older`): the one skill, or for several the first's name
+with no instructions, which such a computer reads as a skill gone and
+fails the turn, never running part of the request. That holds where the
+start's check cannot: a computer taken back to an older app between the
+start and the claim. The claim checks no announce itself, since the live
+registry is empty after a server restart until the computer announces
+again.
 
-The steer route refuses a body with `skill`, 409 "A message that runs a
-skill goes as a turn of its own."; the client queues such a message
-instead. Retry (`retryOf`, `useComputerChat`'s `ready` and `send`) carries
-the skill.
+The steer route refuses a body with `skills` or `skill`, 409 "A message
+that runs a skill goes as a turn of its own."; the client queues such a
+message instead. Retry (`retryOf`, `useComputerChat`'s `ready` and `send`)
+carries the skills.
 
 ## Titles and exports
 
-`skills.display(invocation, text)` is a message's text as `/name` then its
-text, on a line of its own after a blank line when it opens with a quoted
-passage; `/name` alone when the text is empty. The earlier messages a
-fresh session is given (`earlier_of`) and `chat_export.py`'s `## You`
-text (both transcripts, Gamma AI's and a computer agent's) use it, and the
-client's `skillText` (Copy message) writes the same text.
+`skills.display(message)` is a message's text with its skills' mentions
+in it (`of_message`'s, so one from before several reads with `/name` put
+back). The earlier messages a fresh session is given (`earlier_of`) and
+`chat_export.py`'s `## You` text (both transcripts, Gamma AI's and a
+computer agent's) use it, and the client's `skillText` (Copy message)
+writes the same text.
 
-`skills.title(invocation, text)` is a conversation's title when the user
-never gave one: the first non-blank line that is not a quote, after
-`/name` when the message ran a skill, its blanks folded to one space and
-cut to 80 characters (`MAX_TITLE`). `routers/chats.derive_title` and
-`local_agents/chats.begin` use it, and the client's `skillTitle` (the
-live header, the History row) follows it. Both rules read only the text,
-never `args`. `tests/shared/skilltitles.json` holds their cases, which
-`tests/test_skills.py` and the frontend's `tests/chatSkills.test.mjs` both
-read, so the client and the server give the same answers.
+`skills.title(message)` is a conversation's title when the user never
+gave one: the first non-blank line of that text that is not a quote, its
+blanks folded to one space and cut to 80 characters (`MAX_TITLE`).
+`routers/chats.derive_title` and `local_agents/chats.begin` use it, and
+the client's `skillTitle` (the live header, the History row) follows it.
+A message from before several titles as it did. Both rules read only the
+text, never `args`. `tests/shared/skilltitles.json` holds their cases,
+which `tests/test_skills.py` and the frontend's `tests/chatSkills.test.mjs`
+both read, so the client and the server give the same answers.
 
 ## Settings → AI → Chat: the skills sections
 
-**Your skills** and **Built-in skills** are two sections of the Chat pane,
-after Prompts and before Context size ([settings.md](settings.md)); there
+**Your skills** and **Built-in skills** are the last two sections of the
+Chat pane, after Prompts ([settings.md](settings.md)); there
 is no pane of their own. `openSettings("skills")` (*Manage skills…*, the
 vanished skill's card) opens the pane at Your skills
 (`settingsNavigation.js` `SECTIONS`). They read the chat's own store,
@@ -393,33 +451,48 @@ import's size) comes from the listing's `limits`; only the name's pattern
 (`NAME_RE`) is kept on the client too, for the live hint, the server's
 check being the rule.
 
-- **Your skills** lists the account's: `/name`, the description, *Only
-  when you run it* for `model: false`, Edit and a delete button
+- Every row, the account's and the built-ins', has the bare "/" it is
+  typed with as its glyph (`SlashMarkIcon`, on the rows' icon column, so
+  its name starts on the pane's text line) and ends in one `MenuSelect`,
+  *How /name is offered* (`OFFER_STATES`), its glyphs naming who starts
+  the skill: *Assistant may use it* (sparkles: the assistant may load it
+  when a request fits, where the chat's kind allows *Use skills on its
+  own*; typing it works too) or *Only when typed* (a keyboard; `model:
+  false`), and for a built-in *Off* too (`BUILTIN_STATES`). Each choice's
+  tooltip says it in a sentence, translated where the menu is drawn. The
+  editor's *How it is offered* is the same two choices in the same words.
+- **Your skills** is a `plain` section around a `ScrollBox`: `/name`, the
+  description, the offer menu, Edit… and a delete button
   (`uiBtn sm iconSq danger`, named for the skill, confirmed, sent with
-  the `updated_at` it read). The rule's actions are *Add skill* and
-  *Import SKILL.md…*, both off at the cap. Import picks a `.md` file
+  the `updated_at` it read); its notices sit in the box's head, and past
+  8 skills a filter over the names and descriptions with the count ("12
+  of 50") in its foot. The menu saves the skill's `model` over the copy
+  it reads as it changes, the editor's PUT with that copy's `updated_at`,
+  so a change made elsewhere meanwhile is refused, not overwritten. The rule's actions are *Add skill* and
+  *Import…* (its title "Import a SKILL.md file"), both off at the cap. Import picks a `.md` file
   (refused over `limits.import` before it is read) and posts its text; a
-  name the account has already asks Replace or Cancel. `Empty` explains
-  skills before the first one; failures are a `FormNotice`.
+  name the account has already asks Replace or Cancel. Before the first
+  one, `Empty` says "No skills of your own yet" over how to run one, what
+  a skill is in its title; failures are a `FormNotice`.
 - **The editor** is a `SubDialog` over `useDraftOf`, with the dismissal
   guard: the name with a fixed `/` before it, checked as it is typed
   (format, length, names taken); the description, whose hint asks for what
   the skill is for *and what it is not for*, since that is what the
   assistant matches a request against ("Loading one is the exception"); the
   argument hint; the instructions, a wide textarea whose hint explains
-  `$ARGUMENTS`; and *The assistant may use it on its own*, on by default.
+  `$ARGUMENTS`; and *How it is offered*, a `Segmented` of *Assistant may
+  use it* (the default) and *Only when typed*.
   A save sends the `updated_at` the editor opened with; a 409 *changed*
   keeps the draft and offers *Load the newer version*.
 - **Built-in skills** lists the server's, each with its translated
   description, View (a read-only `SubDialog` with the instructions and
   *Copy to your skills*, which opens the editor on a copy under the same
-  name, which then replaces it) and a `MenuSelect` of how it is offered
-  (`BUILTIN_STATES`), the permission rows' control: *On its own*, *Only
-  from /* — the editor's *The assistant may use it on its own* turned off,
-  for a skill the account cannot edit — and *Off*. The three are one
+  name, which then replaces it) and the offer menu: *Assistant may use
+  it*, *Only when typed* — the editor's choice, for a skill the account
+  cannot edit — and *Off*. The three are one
   control because a skill that is not offered at all has no use for the
   other choice; each write sends only the half its state settles
-  (`BUILTIN_WRITES`), so off and on again keeps the account's *Only from /*.
+  (`BUILTIN_WRITES`), so off and on again keeps the account's *Only when typed*.
   A built-in an account skill replaces says *Replaced by your skill* and
   has no control.
 - **Guests** see the built-ins, with no actions, the state control disabled
@@ -428,7 +501,7 @@ check being the rule.
 
 Every write, a 409 on delete and Try again call `refreshSkills()` once, so
 the "/" menu has the change at once with one read. Settings search finds
-the two sections in the Chat pane and the Tool usage row.
+the two sections in the Chat pane and the Tools & permissions row.
 
 ## Routes
 
@@ -473,18 +546,21 @@ choices are set apart from one another (`set_builtin_state`). `_clean`
 builds both every read, and `_nothing_stored()` is the value of an account
 with no skills — what a guest, a share link or a token is read as.
 
-A message that ran a skill keeps `skill: {id, name, args}`: a user message
-of the pages.db `chats` and `chat_history` tables
+A message that ran skills keeps `skills: [{id, name, args}]` beside its
+text, which holds their mentions: a user message of the pages.db `chats`
+and `chat_history` tables
 ([chat_history.md](chat_history.md#stored-conversations)) and a person's
-message of `computer_chats`. A stale tab, the only way the web app and its
-server differ (the server serves its web app; the desktop, iPad and
-Android apps bundle both), replays such a message as its arguments alone
-until it reloads.
+message of `computer_chats`. One stored before several keeps `skill:
+{id, name, args}`, its text without the mention, read through
+`of_message` ("Before several"). A stale tab, the only way the web app and
+its server differ (the server serves its web app; the desktop, iPad and
+Android apps load the server's), replays a message of now without its
+skills until it reloads.
 
 ## Freshness
 
 `chat/useSkills.js` is one store for the window (`useSyncExternalStore`),
-shared by the picker and the split. It reads `GET /api/ai/skills` when a
+shared by the picker and the send. It reads `GET /api/ai/skills` when a
 reader mounts, again when the window gains focus (one listener for all
 readers) and after any write the Settings sections make (`refreshSkills`).
 It keeps the listing's `limits` beside its rows.
@@ -499,29 +575,37 @@ lands the catalog is unknown (`ready` false): "/" opens no picker and a
 `tests/test_skills.py` (the shipped files, the parser's cases, the routes
 with their 409s, 403s and the caps the listing names, the reserved pref
 key, a built-in turned off and one kept to "/" — the row, the catalog's
-`model`, each write settling only its own half — `render`, `invocation` and
-`safe_name`, the shared title cases),
+`model`, each write settling only its own half — `render`, `invocation`,
+`invocations` and `safe_name`, a turn of several with one gone and their
+shared bound, the shared title cases),
 `tests/test_skills_chat.py` (the expanded turn and its replay byte for
-byte, the missing note and the 400, the token's catalog, another member
+byte, an older message and an older tab's request reading the same, two
+skills in order, the missing note and the 400 (one gone beside one that
+stands), the token's catalog, another member
 continuing the conversation reading the note, `load_skill`'s arming,
 refusal, stub, replay and emergency elision, a built-in kept to "/" gone
 from the listing and the tool but still read on its turn, the listing,
 titles and exports), `tests/test_local_agents_skills.py` with steps in
-`test_computer_chats.py` and `test_remote_chat.py` (the stored invocation,
-the prompt's section, a skill gone before the start or the claim, the
-older computer's 409, the steer refusal, `earlier_of`), and in the
-frontend `tests/chatSkills.test.mjs` (`skillAt`, `splitSkill`, the ranking
-with a non-Latin query, the shared title cases, `BUILTIN_TEXT` against
-the shipped files). The browser group `chat-skills`
-(`tests/e2e/scenarios/chatSkills.mjs`) drives the menu, a send with its
-chip and copy, dismissal and an unmatched `/word` sent as text, *Manage
-skills…* opening the Chat pane at Your skills, a skill made in Settings
-and a built-in turned off reaching the menu without a reload (and one set
-to *Only from /* staying in it), the draft
-restored after a vanished skill, Retry and an unchanged edit posting the
-skill again, and the edit bubble's × dropping it; the local-agents group
-picks a skill from the menu and checks the chip and the skill it stores
-and posts.
+`test_computer_chats.py` and `test_remote_chat.py` (the stored
+invocations with their typed names, a section per skill in order, an older
+tab's one skill, a skill gone before the start or the claim, the older
+computers' 409s, the claim's `skills` and its `skill` for an older one,
+`home._skills`, the steer refusal, `earlier_of`), and in the frontend
+`tests/chatSkills.test.mjs` (`skillAt` anywhere, `insertSkill`,
+`skillsIn`'s mentions, arguments, cap and an edit's own skills, `skillsOf`,
+the ranking with a non-Latin query, the shared title cases, `BUILTIN_TEXT`
+against the shipped files). The browser group `chat-skills`
+(`tests/e2e/scenarios/chatSkills.mjs`) drives the menu at the start and
+mid-message, a send of one skill and of two with their mentions marked and
+the copy, dismissal, an unmatched `/word` sent as text and a path
+mid-message opening nothing, *Manage skills…* opening the Chat pane at
+Your skills, a skill made in Settings and a built-in turned off reaching
+the menu without a reload (and one set to *Only when typed* staying in
+it), the draft restored after a vanished skill, Retry and edits posting
+the skill again, with new arguments, or without it once its mention is
+gone, and a message from before several shown and edited; the
+local-agents group picks a skill from the menu and checks the marked
+mention and the skills it stores and posts.
 
 ## Left out
 

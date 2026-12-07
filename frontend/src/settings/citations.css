@@ -1,0 +1,57 @@
+/* Settings → Citations (SettingsCitations.jsx, CitationStyles.jsx), on the
+   grid (docs/dev/ui-design.md "Grid and alignment"). */
+
+/* The style's preview (StylePreview), a block of the Citation style card
+   of its own under the rows that make it (Style, Citation language), from
+   S1 to E1 with the inset above and below, between hairlines that start
+   at the rows' text (S2), as theirs do: the sample's citation, then its
+   bibliography, under .citeLabel captions, set off by a rule on the rows'
+   icon line (S1), its words on their text line (S2), not a box (the card
+   holds it). On a narrow pane the bibliography shows its first entry, so
+   Quick Copy and Your styles stay near. */
+.settingsPane .setGroup > div.citeStylePreview {
+  position: relative;
+  margin: 0 var(--set-pad-x);
+  padding-block: var(--layout-inset);
+}
+.setGroup > .citeStylePreview::before,
+.setGroup > .citeStylePreview + .setRow::before {
+  content: ""; position: absolute; top: 0; height: 1px; background: var(--border-subtle); pointer-events: none;
+}
+/* the block's own runs from S2 to the card's inner edge (the block ends on E1) */
+.setGroup > .citeStylePreview::before { inset-inline: calc(var(--layout-text) - var(--layout-inset)) calc(-1 * var(--set-pad-x)); }
+.setGroup > .citeStylePreview + .setRow::before { inset-inline: var(--set-rule-at) 0; }
+.citeSample {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding-block: var(--space-1);
+  padding-inline-start: calc(var(--layout-text) - var(--layout-inset) - 2px);
+  border-inline-start: 2px solid var(--border-subtle);
+}
+.citeSample .citeHtml + .citeLabel { margin-top: var(--space-4); }
+@container settings-pane (max-width: 36rem) {
+  .citeSample > .citeHtml:last-child .csl-bib-body > .csl-entry:nth-child(n+2) { display: none; }
+}
+
+/* Your styles, a plain section: Add style… on its header line, ending on
+   E0; the box of styles, its head holding the filter once there is one;
+   under the box what went wrong with it and the credit, lines of the
+   pane's flow (the kit puts them on S0, 12 below what comes before). */
+.citeCredit a { color: inherit; text-decoration: underline; }
+
+/* Add a citation style: the search, and 12 under it its results in a card
+   of rows of one height (scrolling), so the dialog and its field stay put
+   while the hint, Searching…, the results and "no match" take turns; the
+   rows and the hint on the card's lines, as a pane's. */
+.reportModal.citeStyleDialog { width: min(600px, calc(100vw - 32px)); }
+.citeStyleSearch { width: 100%; margin-bottom: var(--layout-gutter); }
+.citeStyleResults {
+  height: min(50vh, 420px);
+  overflow-y: auto;
+  margin-bottom: var(--layout-gutter);
+  background: var(--bg-block);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+}
+.citeStyleResults > .settingsPaneHint { margin: 0; padding: var(--layout-block-pad) var(--set-pad-x); line-height: var(--lh-caption); }

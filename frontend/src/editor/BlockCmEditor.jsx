@@ -18,25 +18,25 @@ import { editBarSpace } from "./EditBar";
 import { emptyLeftPair, escapedAt, leftDelimiterEdit, rightDelimiterAt } from "./latexInput";
 import { latexErrors, visibleLatexErrors } from "./latexLint";
 import { calloutType } from "./callouts";
-import { highlightCode, makeCopyButton } from "./codeHighlight";
+import { codeHighlightReady, highlightCode, loadCodeHighlight, makeCopyButton } from "./codeHighlight";
 import { codeMarksAt, codePaste, fenceInnerAt, scanFences } from "./fences.js";
 import { codeFences } from "../shared/lib/mdCode.js";
 import { scanImageSyntax, scanMarks } from "./mdMarks";
 import { mathTex, protectedSpans, scanImages, scanMathSpans, scanTables } from "./mdScan";
 import { NO_MENTIONS, mentionChip, mentionChipClass, proseMentions } from "./mentions.js";
 import { CHIP_RE, refTargetTitle, refWords } from "./refLabels.js";
-import { applyLinkChange, linkMarkdown, linkSpanAt, linkSpans, pastedLink, spanWords, tablePipe } from "./linkEdit.js";
+import { linkSpanAt, linkSpans } from "./linkEdit.js";
 import { setLinkCardHost } from "./linkCardHost.js";
-import {
-  LinkCardContext, LinkCardSurface, bareLinkText, describeLink, loadSitePreview, siteIconUrl, sitePreview,
-  useSitePreview, webLinkLabel,
-} from "../shared/ui/LinkCard.jsx";
-import { parseGammaLink } from "../shared/model/gammaLinks.js";
-import { plainSnippet } from "../search/snippets.js";
+import { linkChip, pasteLinkOver, useEditorLinkCard } from "./editorLinks.jsx";
 import { pasteMath } from "./pasteMath.js";
 import { copiedText, isSourceCopy, sourceCopied } from "./sourceCopy.js";
+import { BLOCKS_TYPE } from "./blockClipboard.js";
 import { assetUrl } from "../shared/lib/utils";
-import { commandById } from "../app/commands.js";
+import { KeybindingsContext, commandById } from "../app/commands.js";
+import { dispatch as dispatchHotkey } from "../shared/lib/hotkeys.js";
+import { BLOCK_COMMANDS, GROUP_FORMAT } from "./blockCommands.js";
+import SelectionToolbar from "./SelectionToolbar";
+import { useSelectionToolbar } from "./useSelectionToolbar.js";
 import { menuPress } from "../shared/ui/press.js";
 import { personColor } from "../collaboration/personColor.js";
 
@@ -93,79 +93,6 @@ class RefChipWidget extends WidgetType {
     });
     return span;
   }
-}
-
-// A web link as the rendered view's chip (BlockTree.jsx LinkChip): the
-// site's icon, or the link icon for a link into this library (`own`), and
-// its label; a bare address's (`fetches`) becomes its page's title once
-// /api/link-preview answers (LinkCard.jsx loadSitePreview). The address is
-// its hover title. A press shows its link card without opening the source
-// (ctx.pressLink); with Ctrl or Cmd it opens the link.
-const LINK_SVG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>';
-class LinkChipWidget extends WidgetType {
-  constructor(href, words, label, { own = false, fetches = false }, ctx) {
-    super();
-    this.href = href;
-    this.words = words;
-    this.label = label;
-    this.own = own;
-    this.fetches = fetches;
-    this.ctx = ctx;
-  }
-  eq(other) {
-    return other.href === this.href && other.label === this.label && other.own === this.own && other.fetches === this.fetches;
-  }
-  toDOM(view) {
-    const chip = document.createElement("span");
-    chip.className = "linkChip cmLinkChip";
-    chip.title = this.href;
-    const icon = this.own ? "" : siteIconUrl(this.href);
-    if (icon) {
-      const img = document.createElement("img");
-      img.className = "linkChipIcon";
-      img.src = icon;
-      img.alt = "";
-      img.addEventListener("error", () => img.replaceWith(document.createRange().createContextualFragment(LINK_SVG)));
-      chip.appendChild(img);
-    } else chip.insertAdjacentHTML("beforeend", LINK_SVG);
-    const text = document.createElement("span");
-    text.className = "linkChipText";
-    text.textContent = this.label;
-    chip.appendChild(text);
-    if (this.fetches) {
-      loadSitePreview(this.href).then((p) => {
-        if (!p.title) return;
-        text.textContent = webLinkLabel(this.href, this.words, p.title).label;
-        view.requestMeasure();
-      });
-    }
-    chip.addEventListener("mousedown", (e) => {
-      e.preventDefault();
-      if (e.button !== 0) return;
-      if (e.ctrlKey || e.metaKey) {
-        window.open(new URL(this.href, window.location.origin).href, "_blank", "noopener,noreferrer");
-        return;
-      }
-      this.ctx.pressLink?.(view, view.posAtDOM(chip));
-    });
-    return chip;
-  }
-}
-
-// The chip of a web link span (linkEdit.js linkSpans): its words (a
-// Markdown link's, as plain text), else what it points to — a link into
-// this library its card's title, any other the rendered chip's label.
-function linkChip(span, ctx) {
-  const words = span.kind === "md" ? plainSnippet(spanWords(span)) : "";
-  const gl = parseGammaLink(span.href, window.location.origin);
-  if (gl && !gl.foreign) {
-    const label = bareLinkText(words)
-      ? describeLink({ kind: "url", href: span.href, label: "" }, { labels: ctx.labels, ctx: ctx.linkCtx }).title : words;
-    return new LinkChipWidget(span.href, words, label, { own: true }, ctx);
-  }
-  const known = sitePreview(span.href);
-  const { label, fetches } = webLinkLabel(span.href, words, known?.title);
-  return new LinkChipWidget(span.href, words, label, { fetches: fetches && !known }, ctx);
 }
 
 // An @ mention (MentionMenu.jsx mentionChip: the rendered view's chip); a
@@ -245,6 +172,11 @@ class CodeBlockWidget extends WidgetType {
     const codeEl = document.createElement("code");
     codeEl.className = "hljs";
     codeEl.innerHTML = highlightCode(this.code, this.lang);
+    // drawn before the highlighter is in: coloured in place once it lands (the
+    // card's size stays, and CodeMirror ignores changes inside a widget)
+    if (this.lang && !codeHighlightReady()) {
+      loadCodeHighlight().then(() => { codeEl.innerHTML = highlightCode(this.code, this.lang); }, () => {});
+    }
     pre.appendChild(codeEl);
     if (this.lang) {
       const badge = document.createElement("span");
@@ -289,8 +221,9 @@ export const OBJECT_DRAG_TYPE = "application/x-gamma-object";
 // browser: preventing it would cancel the native drag. A click on a table's
 // cell, where the editor's owner edits cells (ctx.tableCell, a note row's),
 // is a click away from the editor onto that cell: the owner is told which,
-// and the editor blurs, so the rendered table opens the cell's field, where
-// a drag selects the table's text. (Here a drag moves the table: the editor
+// and where in it (`at`, from the cell's corner), and the editor blurs, so
+// the rendered table opens the cell's field with the caret there, where a
+// drag selects the table's text. (Here a drag moves the table: the editor
 // keeps no selection inside a widget, it draws its own.)
 function objectWidget(view, el, { kind, idx, length, ctx }) {
   el.dataset.kind = kind;
@@ -301,7 +234,8 @@ function objectWidget(view, el, { kind, idx, length, ctx }) {
     e.preventDefault();
     const cell = kind === "table" && ctx.tableCell ? e.target.closest?.("td, th") : null;
     if (cell) {
-      ctx.tableCell(idx, { row: cell.closest("tr").rowIndex, col: cell.cellIndex });
+      const r = cell.getBoundingClientRect();
+      ctx.tableCell(idx, { row: cell.closest("tr").rowIndex, col: cell.cellIndex, at: { dx: e.clientX - r.left, dy: e.clientY - r.top } });
       view.contentDOM.blur();
       return;
     }
@@ -371,8 +305,9 @@ class ImageWidget extends WidgetType {
 // rendered view does. The same object rules as the picture: it stays a
 // table while the caret steps past it, a right-click or a held finger shows
 // the source, and it can be dragged to another block.
-// Cells are edited in the rendered view, never as raw text (mdTools): in a
-// note row a click on one closes the editor onto it (objectWidget).
+// Cells are edited in the rendered view, never as raw text (MdTools'
+// TableCellField, an editor like this one over the cell): in a note row a
+// click on one closes the editor onto it (objectWidget).
 const tableResizes = new WeakMap(); // box → its ResizeObserver
 class TableWidget extends WidgetType {
   constructor(source, idx, ctx) {
@@ -863,6 +798,11 @@ const remoteCursorField = StateField.define({
 // carets map through, and never reported back as a local change.
 const externalSync = Annotation.define();
 
+// A change that belongs to the undo step before it (App's foldBlocks),
+// reported to `onChange` as `fold`: what the Paste as chooser makes of a
+// paste is part of the paste.
+export const foldEdit = Annotation.define();
+
 // Textarea-compatible facade + component. blockTree talks to ref.current
 // exactly like it talked to the textarea (value / selectionStart / focus /
 // setSelectionRange / getBoundingClientRect), plus caretCoords(index) which
@@ -1054,82 +994,23 @@ const typingAids = EditorView.contentAttributes.compute(["doc", "selection"], (s
 // A paste the editor's owner leaves to CodeMirror (a text box's, a
 // comment's, an embed's) still brings its \( \) and \[ \] math in as the
 // $ and $$ the text renders (pasteMath.js), as a note row's does; a note's
-// own source copied here stays as it is (sourceCopy.js).
+// own source copied here stays as it is (sourceCopy.js), and so does the
+// text of notes copied whole in any Gamma tab (blockClipboard.js).
 function pasteWithMath(e, view) {
   if (view.state.readOnly) return;
   const clip = (e.clipboardData?.getData("text/plain") || "").replace(/\r\n?/g, "\n");
   const doc = view.state.doc.toString(), { from } = view.state.selection.main;
   const coded = codePaste(doc, from, clip);
-  if (coded === null && isSourceCopy(clip)) return;
+  if (coded === null && (isSourceCopy(clip) || e.clipboardData?.types?.includes(BLOCKS_TYPE))) return;
   const text = coded ?? pasteMath(doc, from, clip);
   if (text === clip) return;
   e.preventDefault();
   view.dispatch(view.state.replaceSelection(text), { userEvent: "input.paste", scrollIntoView: true });
 }
 
-// An address pasted over selected words, in any note editor: the words
-// linked to it ([words](url), a copied page link [[id|words]]: linkEdit.js
-// pastedLink), not replaced by it. Not in code or math, nor with files on
-// the clipboard; true when it took the paste.
-function pasteLinkOver(e, view) {
-  const sel = view.state.selection.main;
-  if (view.state.readOnly || sel.empty || e.clipboardData?.files?.length) return false;
-  const doc = view.state.doc.toString();
-  if (protectedSpans(doc).some((s) => sel.from < s.to && sel.to > s.from)) return false;
-  const md = pastedLink(doc.slice(sel.from, sel.to), e.clipboardData?.getData("text/plain") || "",
-    window.location.origin, tablePipe(doc, sel.from));
-  if (!md) return false;
-  e.preventDefault();
-  view.dispatch({ changes: { from: sel.from, to: sel.to, insert: md }, selection: { anchor: sel.from + md.length },
-    userEvent: "input.paste", scrollIntoView: true });
-  return true;
-}
-
-// The link card of the editor (shared/ui/LinkCard.jsx), under the link
-// `card.span` the caret is in (linkEdit.js linkSpans) or, from Ctrl+K on
-// words that are no link, the selection a new link takes ({kind: "new"}).
-// Its edits are the editor's own changes; the span is found again by its
-// text if the note changed under an open form, and nothing is written when
-// it is gone.
-function EditorLinkCard({ view, card, labels, blockId, onEditing, onClose }) {
-  const ctx = useContext(LinkCardContext);
-  const { span } = card;
-  const href = span.kind === "md" || span.kind === "bare" ? span.href : "";
-  const site = useSitePreview(href, !!href);
-  const info = span.kind === "new" ? { title: "", target: null }
-    : describeLink(span.kind === "ref" ? { kind: "ref", id: span.id, words: span.words } : { kind: "url", href, label: spanWords(span) },
-      { labels, ctx, site });
-  const write = (change) => {
-    const doc = view.state.doc.toString();
-    let at = span;
-    if (doc.slice(span.from, span.to) !== span.text) {
-      const i = span.text ? doc.indexOf(span.text) : Math.min(span.from, doc.length);
-      if (i < 0) return;
-      at = { ...span, from: i, to: i + span.text.length };
-    }
-    let insert;
-    if (at.kind === "new") insert = linkMarkdown(change.to, change.words, tablePipe(doc, at.from));
-    else {
-      const next = applyLinkChange(doc, at, change);
-      if (next == null) return;
-      insert = next.slice(at.from, next.length - (doc.length - at.to));
-    }
-    view.dispatch({ changes: { from: at.from, to: at.to, insert }, selection: { anchor: at.from + insert.length }, userEvent: "input" });
-  };
-  const edit = view.state.readOnly ? null : {
-    words: span.kind === "new" ? span.words : spanWords(span), isNew: span.kind === "new",
-    canRemove: span.kind === "ref" || span.kind === "md", excludeId: blockId,
-    onSave: write, onRemove: () => write({ remove: true, shown: info.title }),
-  };
-  const anchorRect = () => {
-    const len = view.state.doc.length;
-    const a = view.coordsAtPos(Math.min(span.from, len), 1), b = view.coordsAtPos(Math.min(span.to, len), -1) || a;
-    if (!a) return view.dom.getBoundingClientRect();
-    return { left: a.left, right: b.right, top: Math.min(a.top, b.top), bottom: Math.max(a.bottom, b.bottom) };
-  };
-  return <LinkCardSurface info={info} edit={edit} pinned editing={card.editing} anchorRect={anchorRect}
-    onEditing={onEditing} onClose={onClose} />;
-}
+// What `formatting` gives an editor's keys: bold, italic, link… (Ctrl+B, I,
+// K…), not the block commands, which are a note row's.
+const FORMAT_COMMANDS = BLOCK_COMMANDS.filter((cmd) => cmd.group === GROUP_FORMAT);
 
 const noteCopy = (view) => sourceCopied(copiedText(view.state),
   { marks: codeMarksAt(view.state.doc.toString(), view.state.selection.main.from) });
@@ -1140,24 +1021,37 @@ const noteCopy = (view) => sourceCopied(copiedText(view.state),
 // no block), and `ariaLabel` names its text box; both are read when it
 // mounts, as `placeholder` is. `renderTable(source, refLabels)`: a table as
 // the rendered view draws it (BlockTree's renderNoteTable), which the
-// editor's table widgets show.
+// editor's table widgets show. `selectAll`: it opens with its whole text
+// selected (a table cell a key moved to), read when it mounts.
+//
+// `formatting`: the editor edits a note's text — a row's, a table cell's, a
+// comment's, a text box's — and has a note's formatting: the selection
+// toolbar over selected text (SelectionToolbar.jsx; useSelectionToolbar.js
+// decides when it shows) and the Formatting group's keys of
+// blockCommands.js, under the account's keybindings (KeybindingsContext).
+// Escape over the toolbar puts it away before `onKeyDown` sees the key; a
+// formatting key runs after it, when it left the key alone.
 let tableKeys = 0;
 const BlockCmEditor = React.forwardRef(function BlockCmEditor({
   value, onChange, onSelect, onKeyDown, onBlur, onPaste, onUndo, ownHistory = false, ariaLabel,
-  placeholder, autoFocus, clickPos, pinScroll = false, dataBlockId, className, refLabels, mentions, remoteCursors,
-  onObjectDrag, onObjectDragOver, onObjectDrop, onTableCell, renderTable,
+  placeholder, autoFocus, clickPos, selectAll = false, pinScroll = false, dataBlockId, className, refLabels, mentions, remoteCursors,
+  onObjectDrag, onObjectDragOver, onObjectDrop, onTableCell, renderTable, formatting = false,
 }, forwardedRef) {
   const hostRef = useRef(null);
   const viewRef = useRef(null);
   const cbRef = useRef({});
   cbRef.current = { onChange, onSelect, onKeyDown, onBlur, onPaste, onUndo, onObjectDragOver, onObjectDrop };
+  const keybindings = useContext(KeybindingsContext);
+  const selTools = useSelectionToolbar(formatting);
+  // What the editor's listeners read of `formatting`: null without it.
+  const formatRef = useRef(null);
+  formatRef.current = formatting ? { tools: selTools, keybindings } : null;
   // What the decoration pass reads lazily (see buildInlineDecos).
   const decoCtx = useRef({ labels: refLabels, mentions, objectDrag: onObjectDrag, tableCell: onTableCell }).current;
   decoCtx.labels = refLabels;
   decoCtx.mentions = mentions;
   decoCtx.objectDrag = onObjectDrag;
   decoCtx.tableCell = onTableCell;
-  decoCtx.linkCtx = useContext(LinkCardContext);
   // The boxes the table widgets drew, each showing its table as a portal.
   const [tables, setTables] = useState([]); // [{box, source, key}]
   decoCtx.mountTable = (box, source) => setTables((ts) => [...ts, { box, source, key: (tableKeys += 1) }]);
@@ -1167,61 +1061,8 @@ const BlockCmEditor = React.forwardRef(function BlockCmEditor({
   // starts it afresh (see the sync below).
   const historyCompartment = useRef(new Compartment()).current;
   const ownHistoryRef = useRef(ownHistory);
-  // The link card ({span, editing}: EditorLinkCard). It shows while the
-  // caret, put there by a press or a key, stands inside a link, and after a
-  // press on a link's chip, until the caret moves; typing hides it. Its form
-  // (Ctrl+K, a Link button, its ✎) holds it until it closes.
-  const [linkCard, setLinkCard] = useState(null);
-  const linkCardRef = useRef(null);
-  linkCardRef.current = linkCard;
-  // A press on a link chip (LinkChipWidget): the caret after the link, and
-  // its card, pinned.
-  decoCtx.pressLink = (view, from) => {
-    const doc = view.state.doc.toString();
-    const span = linkSpans(doc).find((s) => s.from === from);
-    if (!span) return;
-    view.focus();
-    view.dispatch({ selection: { anchor: span.to } });
-    setLinkCard({ span: { ...span, text: doc.slice(span.from, span.to) }, editing: null });
-  };
-  const linkCardUpdate = useRef(null);
-  linkCardUpdate.current = (u) => {
-    const cur = linkCardRef.current;
-    if (cur?.editing) return;
-    if (u.docChanged) { if (cur) setLinkCard(null); return; }
-    if (!u.selectionSet && !u.focusChanged) return;
-    const sel = u.state.selection.main;
-    const doc = u.state.doc.toString();
-    const span = u.view.hasFocus && sel.empty ? linkSpanAt(doc, sel.head) : null;
-    if (!span || !(span.from < sel.head && sel.head < span.to)) { if (cur) setLinkCard(null); return; }
-    if (cur && cur.span.from === span.from && cur.span.to === span.to) return;
-    setLinkCard({ span: { ...span, text: doc.slice(span.from, span.to) }, editing: null });
-  };
-  // Ctrl+K and the Link buttons (linkCardHost.js): the form, on the link the
-  // caret is on, else a new link on the selected words.
-  const openLinkForm = useRef(null);
-  openLinkForm.current = () => {
-    const view = viewRef.current;
-    if (!view || view.state.readOnly) return;
-    const doc = view.state.doc.toString();
-    const sel = view.state.selection.main;
-    const span = sel.empty ? linkSpanAt(doc, sel.head) : linkSpans(doc).find((s) => s.from <= sel.from && sel.to <= s.to);
-    const text = span ? doc.slice(span.from, span.to) : doc.slice(sel.from, sel.to);
-    setLinkCard(span ? { span: { ...span, text }, editing: "text" }
-      : { span: { kind: "new", from: sel.from, to: sel.to, words: text, text }, editing: "link" });
-  };
-  // A press outside the editor and its open form closes the form, and the
-  // editor too (its blur skipped the card's fields).
-  useEffect(() => {
-    if (!linkCard?.editing) return undefined;
-    const away = (e) => {
-      if (e.target.closest?.(".linkCard")) return;
-      setLinkCard(null);
-      if (!hostRef.current?.contains(e.target)) cbRef.current.onBlur?.();
-    };
-    document.addEventListener("pointerdown", away, true);
-    return () => document.removeEventListener("pointerdown", away, true);
-  }, [!!linkCard?.editing]);
+  // The link card under the link the caret is in (editorLinks.jsx).
+  const links = useEditorLinkCard({ viewRef, hostRef, cbRef, decoCtx, labels: refLabels, blockId: dataBlockId });
 
   const api = useMemo(() => ({
     get value() { return viewRef.current ? viewRef.current.state.doc.toString() : ""; },
@@ -1257,8 +1098,12 @@ const BlockCmEditor = React.forwardRef(function BlockCmEditor({
     get view() { return viewRef.current; },
   }), []);
   useImperativeHandle(forwardedRef, () => api, [api]);
+  // What the toolbar's commands run with: this editor.
+  const toolbarContext = () => ({ editor: api });
 
   useLayoutEffect(() => {
+    // Whether the editor has placed its caret as it opens (below).
+    let placed = false;
     const state = EditorState.create({
       doc: value || "",
       extensions: [
@@ -1274,12 +1119,14 @@ const BlockCmEditor = React.forwardRef(function BlockCmEditor({
         Prec.highest(EditorView.domEventHandlers({
           keydown: (e) => {
             // The link card takes Escape before the editor closes.
-            if (e.key === "Escape" && linkCardRef.current && !linkCardRef.current.editing) {
+            if (e.key === "Escape" && links.escape()) {
               e.preventDefault();
-              setLinkCard(null);
               return true;
             }
+            const format = formatRef.current;
+            if (format?.tools.keyDown(e)) return true;
             cbRef.current.onKeyDown?.(e);
+            if (format && !e.defaultPrevented) dispatchHotkey(FORMAT_COMMANDS, e, { editor: api }, format.keybindings);
             return e.defaultPrevented;
           },
           paste: (e, view) => {
@@ -1300,7 +1147,9 @@ const BlockCmEditor = React.forwardRef(function BlockCmEditor({
           // The focus going into the link card's form keeps the session.
           blur: (e) => {
             if (e.relatedTarget?.closest?.(".linkCard")) return;
-            if (document.hasFocus()) cbRef.current.onBlur?.();
+            if (!document.hasFocus()) return;
+            formatRef.current?.tools.close();
+            cbRef.current.onBlur?.();
           },
           // The iPad keyboard's undo and redo keys (and three-finger
           // swipes) arrive as these input types, not as Ctrl+Z: an editor
@@ -1346,6 +1195,10 @@ const BlockCmEditor = React.forwardRef(function BlockCmEditor({
         chipCompartment.of(inlineRenderField(decoCtx)),
         remoteCursorField,
         EditorView.updateListener.of((u) => {
+          // The toolbar follows every edit and caret move but the
+          // editor's own as it opens: the bar waits for a selection the
+          // person made.
+          if (placed && (u.docChanged || u.selectionSet)) formatRef.current?.tools.update(api);
           if (u.transactions.some((tr) => tr.annotation(externalSync))) {
             // Not our edit, but it moved our caret (a remote change before
             // it, a merged save): tell the others where we are now.
@@ -1356,16 +1209,17 @@ const BlockCmEditor = React.forwardRef(function BlockCmEditor({
             // The selection the change started from — the history stores it
             // with the entry so undo can put the cursor back there.
             const s = u.startState.selection.main;
-            cbRef.current.onChange?.({ target: api, selectionBefore: { from: s.from, to: s.to } });
+            const fold = u.transactions.some((tr) => tr.annotation(foldEdit));
+            cbRef.current.onChange?.({ target: api, selectionBefore: { from: s.from, to: s.to }, fold });
           }
           else if (u.selectionSet) cbRef.current.onSelect?.({ target: api });
         }),
-        EditorView.updateListener.of((u) => linkCardUpdate.current?.(u)),
+        EditorView.updateListener.of((u) => links.update(u)),
       ],
     });
     const view = new EditorView({ state, parent: hostRef.current });
     viewRef.current = view;
-    setLinkCardHost(view, () => openLinkForm.current?.());
+    setLinkCardHost(view, links.openForm);
     if (autoFocus) view.focus();
     // Caret placement on entering edit mode: at the clicked character when
     // the click mapped to a source offset (clickToSource.js), else at the
@@ -1379,7 +1233,13 @@ const BlockCmEditor = React.forwardRef(function BlockCmEditor({
     if (clickPos?.insertLine) view.dispatch({ changes: { from: pos, insert: "\n" }, selection: { anchor: pos } });
     // A key opened this editor, under the editing bar perhaps: focus scrolls
     // nothing, so the caret is brought clear of the bar here.
-    else view.dispatch({ selection: { anchor: pos }, scrollIntoView: autoFocus && !clickPos && editBarSpace() > 0 });
+    else {
+      view.dispatch({
+        selection: selectAll ? { anchor: 0, head: view.state.doc.length } : { anchor: pos },
+        scrollIntoView: autoFocus && !clickPos && editBarSpace() > 0,
+      });
+    }
+    placed = true;
     if (clickPos && !pinScroll) keepUnderPointer(view, pos, clickPos.y);
     // Opened by a press on the rendered text: while the button stays down
     // the drag selects, as in any editor — the press landed on the rendered
@@ -1511,14 +1371,8 @@ const BlockCmEditor = React.forwardRef(function BlockCmEditor({
         data-guide="notes.editor"
       />
       {tables.map(({ box, source, key }) => createPortal(renderTable(source, refLabels), box, key))}
-      {linkCard && viewRef.current ? (
-        <EditorLinkCard view={viewRef.current} card={linkCard} labels={refLabels} blockId={dataBlockId}
-          onEditing={(field) => {
-            setLinkCard((c) => (c ? { ...c, editing: field } : c));
-            if (!field) viewRef.current?.focus();
-          }}
-          onClose={() => { setLinkCard(null); viewRef.current?.focus(); }} />
-      ) : null}
+      {links.element}
+      {selTools.selection ? <SelectionToolbar context={toolbarContext} selection={selTools.selection} keybindings={keybindings} /> : null}
     </>
   );
 });

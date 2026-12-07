@@ -29,7 +29,7 @@ from pydantic import BaseModel
 from fractional_indexing import generate_n_keys_between
 
 from .. import bibtex as bibtex_mod
-from .. import import_staging, jobs, picture, storage, upload_gc, upload_parts
+from .. import import_staging, jobs, page_reading, picture, storage, upload_gc, upload_parts
 from ..auth import actor_of, require_user_id, require_ws
 from ..db import connect_pages_db, page_now, safe_doc_id
 from ..blocks_store import (BLOCK_COLUMNS, FOLDERS, LABELS, create_page, existing_in, filed_folders, filing,
@@ -436,6 +436,8 @@ def import_logseq(
     with connect_pages_db(ws) as conn:
         write_lock(conn)
         row = page_for_doc(conn, digest)
+        if row and page_reading.reading(conn, request.state.user_id, row[0]):
+            raise page_reading.PageReading(row[0])  # a page the importer set to Reading takes nothing in
         block_id = row[0] if row else create_page(conn, title, {"doc": document(digest)}, actor=actor)["id"]
 
         # 5. Append blocks, skipping what an earlier import of these files
@@ -669,22 +671,21 @@ def import_selected_gamma(request: Request, file: UploadFile = File(...), select
 
 class MarkdownBlocksRequest(BaseModel):
     text: str
-    outline: bool = False
 
 
 @router.post("/markdown-blocks")
 def markdown_blocks(payload: MarkdownBlocksRequest, request: Request):
     """Parse markdown text into a ``{content, children}`` block tree — the
-    editor's "paste as blocks" helper, same parser as the .md file import.
-    ``outline``: the text is Gamma's own copy of a block and its sub-blocks,
-    every ``- `` of it a block (editor/sourceCopy.js). Nothing is stored; the
-    client inserts the tree through its normal tree-edit/autosave path. 413
-    past 5 MB or MAX_BLOCKS blocks: the paste stays text."""
+    editor's "paste as blocks" helper for another app's text, same parser as
+    the .md file import (notes copied in Gamma carry their own tree,
+    editor/blockClipboard.js). Nothing is stored; the client inserts the
+    tree through its normal tree-edit/autosave path. 413 past 5 MB or
+    MAX_BLOCKS blocks: the paste stays text."""
     require_user_id(request)
     if len(payload.text.encode("utf-8", errors="ignore")) > MAX_MARKDOWN_BYTES:
         raise HTTPException(status_code=413, detail="text exceeds 5 MB")
     try:
-        return {"blocks": md_to_blocks(payload.text, outline=payload.outline)}
+        return {"blocks": md_to_blocks(payload.text)}
     except TooManyBlocks as exc:
         raise HTTPException(status_code=413, detail=f"text has {exc}")
 
@@ -1604,11 +1605,18 @@ def import_embedded_annotations(ws: str, block_id: str, name: str, pdf_path, str
 # Sync endpoint: pypdf parsing is CPU-bound; the threadpool keeps the loop free.
 @router.post("/import/pdf-annotations")
 def import_pdf_annotations(payload: PdfAnnotsRequest, request: Request):
+    """The annotations embedded in the page's stored PDF added to it
+    (``import_embedded_annotations``). 423 ``page_reading`` for a page the
+    importer set to Reading (gamma/page_reading.py), nothing read."""
     ws = require_ws(request, write=True)
     try:
         name = stored_name(safe_doc_id(payload.doc_id), ".pdf")
     except ValueError:
         raise HTTPException(status_code=400, detail="invalid document id")
+    with connect_pages_db(ws) as conn:
+        page_id = page_root_id(conn, payload.block_id)
+        if page_id and page_reading.reading(conn, request.state.user_id, page_id):
+            raise page_reading.PageReading(page_id)
     pdf_path = find_upload_file(name, ws)
     if pdf_path is None:
         raise HTTPException(status_code=404, detail="PDF not stored on the server")
@@ -2198,8 +2206,10 @@ def _commit_zotero(ws, actor, data, meta, selection, progress=jobs.no_progress):
     of their collections (below the destination folder) and the labels of
     their tags made first (``ops.ensure_filing``), then pages upserted item
     by item, new ones written ZOTERO_PAGES_PER_COMMIT at a time, then the
-    annotations embedded in their PDFs. A stopped job keeps what it wrote
-    (the staged new pages are written first). A review's commit hashes no
+    annotations embedded in their PDFs. An item whose page the importer set
+    to Reading (gamma/page_reading.py) is skipped, its page left as it is.
+    A stopped job keeps what it wrote (the staged new pages are written
+    first). A review's commit hashes no
     PDF its preview hashed (``meta["zotero_digests"]``, its ``stage``)."""
     _refuse_linked(ws)
     strip = bool(meta.get("strip"))
@@ -2241,6 +2251,10 @@ def _commit_zotero(ws, actor, data, meta, selection, progress=jobs.no_progress):
 
             def run(item):
                 try:
+                    there = _zotero_existing_page(conn, item)
+                    if there and page_reading.reading(conn, actor, there[0]):
+                        skip(item, page_reading.DETAIL)  # its page takes nothing in
+                        return
                     prep = _zotero_prepare(conn, ws, zf, item, dest, report)
                     if prep["created"]:
                         staged.append(prep)

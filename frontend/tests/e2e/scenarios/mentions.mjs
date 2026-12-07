@@ -37,9 +37,10 @@ export async function mentionScenarios(env) {
       await page.getByRole("option", { name: new RegExp(title) }).click();
       await input.press("Enter");
       await until(() => requests.length === 1);
-      const reference = page.locator(".chatBubble.user .chatMsgPdfs .crumbBtn").last();
+      // the sent message's pill for the page (chat/paperMentions.js sentChips), a button
+      const reference = page.locator(".chatBubble.user .chatMsgPdfs button.chatPdfChip").last();
       await reference.waitFor();
-      for (const selector of [".chatReferenceChip", ".chatReferenceChip .crumbBtn", ".chatBubble.user .chatMsgPdfs .crumbBtn"]) {
+      for (const selector of [".chatReferenceChip", ".chatReferenceChip .crumbBtn", ".chatBubble.user .chatMsgPdfs button.chatPdfChip"]) {
         const fits = await page.locator(selector).last().evaluate((el) => el.scrollWidth <= el.clientWidth + 1);
         assert(fits, `${selector} truncates long titles without overflowing`);
       }
@@ -308,6 +309,44 @@ export async function mentionScenarios(env) {
         { block_id: block.id, from: bold, to: bold + 13, text: "Noise is low." },
       ]), "both selections as exact source ranges, the editor's first");
       assertEq(requests[0].focus_block_id, block.id);
+      assertNoProblems(page);
+    } finally { await ctx.close(); }
+  });
+
+  await step("mentions: a Ctrl+drag across notes attaches each note's part as its own exact source range", async () => {
+    const notes = await user.api("/api/pages", { method: "POST", body: { title: "Across check" } });
+    const texts = ["First note here.", "## Middle", "Last note ends."];
+    await user.api(`/api/pages/${notes.id}/ops`, { method: "POST", body: { client: "e2e", ops: texts.map((content, i) => (
+      { op: "insert", id: `across${i}`, parent: notes.id, position: `a${i}`, content })) } });
+    const { ctx, page, input, requests } = await setup({}, notes.id);
+    try {
+      const rendered = (i) => page.locator(`[data-block-id="across${i}"] .blockRendered`);
+      await rendered(2).waitFor();
+      // The left edge of character `at` of the note's first paragraph.
+      const before = (i, at) => rendered(i).locator("p").evaluate((el, at) => {
+        const r = document.createRange();
+        r.setStart(el.firstChild, at); r.setEnd(el.firstChild, at + 1);
+        const b = r.getBoundingClientRect();
+        return { x: b.left + 1, y: (b.top + b.bottom) / 2 };
+      }, at);
+      const from = await before(0, 6), to = await before(2, 9);
+      await page.keyboard.down("ControlOrMeta");
+      await page.mouse.move(from.x, from.y);
+      await page.mouse.down();
+      await page.mouse.move(to.x, to.y, { steps: 12 });
+      await page.mouse.up();
+      await page.keyboard.up("ControlOrMeta");
+      await until(async () => (await page.locator(".chatSelChips .isNote").count()) === 3, { what: "a chip for each note's part" });
+      assertEq(await page.locator(".blockEditorCm").count(), 0, "a Ctrl+drag never opens the editor");
+
+      await input.fill("tighten these");
+      await input.press("Enter");
+      await until(() => requests.length === 1);
+      assertEq(JSON.stringify(requests[0].note_selections), JSON.stringify([
+        { block_id: "across0", from: 6, to: texts[0].length, text: "note here." },
+        { block_id: "across1", from: 0, to: texts[1].length, text: "## Middle" },
+        { block_id: "across2", from: 0, to: 9, text: "Last note" },
+      ]), "the first note from the press, the middle one whole with its markup, the last up to the release");
       assertNoProblems(page);
     } finally { await ctx.close(); }
   });

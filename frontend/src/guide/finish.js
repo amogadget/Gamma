@@ -2,7 +2,7 @@
 // what the run made, read from what happened during it. Pure, so node
 // tests it.
 //
-// finishCard: { title, lead, made: [item], next: ["ai", "tours"], footnote }
+// finishCard: { title, lead, made: [item], next: ["ai", "help"], footnote }
 // item: { icon, text, plural?, args?, event? | step? } — shown when the run
 //   saw `event` (its count is {n}, its first payload fills the rest: the
 //   paper's {title}) or completed `step` (a demo that ran to its end, a

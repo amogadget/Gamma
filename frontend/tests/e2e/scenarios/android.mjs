@@ -4,7 +4,8 @@
 // over a stand-in for its message port that carries JSON strings both ways
 // (../shells.mjs). It covers what the Android host changes for the page:
 // the host found and spoken to through its script's `post`, the theme, the
-// layout by orientation; the stylus's claim and stroke over the port, a
+// layout by orientation and kept through a docked keyboard; the stylus's
+// claim and stroke over the port, a
 // declined claim left to the page, the hold and its tick, the pen's two
 // buttons; the Stylus settings and their search, gated by the gestures the
 // host forwards, and no Lock angle without a barrel roll; the saves the app
@@ -23,6 +24,7 @@ import path from "node:path";
 import { Account, ROOT } from "../harness.mjs";
 import { decodeStroke } from "../../../src/ink/ink.js";
 import { newInkStrokes, savedInkStrokes } from "./ink.mjs";
+import { closeEditor, editRow, tree } from "./notes.mjs";
 import { waitForPdf } from "./pdf.mjs";
 import { ANDROID_UA, T_SNAP, androidShell, heldLine, shellPaper } from "../shells.mjs";
 
@@ -82,6 +84,47 @@ export async function androidScenarios(env) {
       assertEq(await page.evaluate(() => window.e2eHellos), 1, "one hello per document");
       assertNoProblems(page);
     } finally { await ctx.close(); }
+  });
+
+  // The app's frame ends above a docked keyboard, so the page's viewport
+  // loses the keyboard's height (docs/dev/android.md "The shell"): upright,
+  // 800 × 1280 becomes wider than tall; in landscape, 1280 × 800 becomes
+  // shorter than a phone's 500px. Swapping the layout then took the note
+  // beside the PDF away, and the keyboard closed as it opened (#189).
+  await step("android shell: a docked keyboard keeps the layout and the note it types into, upright and in landscape; the height back, the layout is as it was, and a turn still swaps it", async () => {
+    const { paper } = await pdfPage("Android keyboard paper", "A paper read with the keyboard up.");
+    await alice.api(`/api/pages/${paper.id}/ops`, { method: "POST", body: { client: "e2e", ops: [
+      { op: "insert", id: "kbdnote01", parent: paper.id, position: "a0", content: "typed under the keyboard" }] } });
+    const editing = (page) => page.evaluate(() => !!document.activeElement?.closest(".blockEditorCm"));
+    const settled = (page) => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    for (const [what, open, shown, compact] of [["upright", { width: 800, height: 1280 }, { width: 800, height: 780 }, 1],
+      ["landscape", LANDSCAPE, { width: 1280, height: 420 }, 0]]) {
+      const { ctx, page } = await androidPage(`${server.base}/?ws=${alice.ws}&block=${paper.id}`, {}, open);
+      try {
+        await waitForPdf(page, 1);
+        assertEq(await page.locator(".app.phoneUI").count(), compact, `${what}: the layout before the keyboard`);
+        if (compact) await page.getByRole("button", { name: "Notes", exact: true }).tap();
+        await editRow(page, "typed under the keyboard");
+        await page.keyboard.press("Control+End"); // the note wraps in the dock: End is its first line's
+        await page.setViewportSize(shown);
+        await settled(page);
+        await sleep(300); // a layout swap would have taken the note away by now
+        assertEq(await page.locator(".app.phoneUI").count(), compact, `${what}: the keyboard is no turn of the screen`);
+        assert(await editing(page), `${what}: the note keeps the focus, so the keyboard stays`);
+        await page.keyboard.type(` ${what}`);
+        await page.setViewportSize(open);
+        await settled(page);
+        assert(await editing(page), `${what}: the keyboard put away, the note still has the focus`);
+        assertEq(await page.locator(".app.phoneUI").count(), compact, `${what}: the height back`);
+        await closeEditor(page);
+        await until(async () => (await tree(alice, paper.id))[0]?.content.endsWith(` ${what}`), { what: `${what}: the typing saved` });
+        // a turn while typing is a change of the window: the shell swaps
+        await editRow(page, "typed under the keyboard");
+        await page.setViewportSize({ width: open.height, height: open.width });
+        await until(async () => (await page.locator(".app.phoneUI").count()) === 1 - compact, { what: `${what}: turned` });
+        assertNoProblems(page);
+      } finally { await ctx.close(); }
+    }
   });
 
   await step("android shell: a stylus stroke is claimed and committed from the host's samples with their tilt; a cancelled touch saves nothing; the pen's button and its second button switch tools, ticking", async () => {
@@ -372,8 +415,12 @@ export async function androidScenarios(env) {
       await page.locator('[data-guide="header.account"]').click();
       await page.getByRole("menuitem", { name: "Settings…", exact: true }).click();
       await page.getByRole("navigation", { name: "Settings categories" }).getByRole("button", { name: "Backups", exact: true }).click();
-      const row = page.locator(".aiProvRow", { hasText: "e2e-android" });
-      await row.getByRole("button", { name: "Download", exact: true }).click();
+      // the snapshot's line on the open workspace's timeline (the newest, selected
+      // already: a press on it would fold a narrow pane's detail), then its detail's Download
+      const line = page.locator(".settingsPane .tlLine", { hasText: "e2e-android" });
+      await line.waitFor();
+      if ((await line.getAttribute("aria-selected")) !== "true") await line.click();
+      await page.locator(".settingsPane :is(.tlPanel, .tlInline)").getByRole("button", { name: "Download", exact: true }).click();
       const [save] = await until(async () => {
         const all = await page.evaluate(() => window.e2eSaved);
         return all.length ? all : null;
@@ -479,10 +526,15 @@ export async function androidScenarios(env) {
       await page.getByRole("menuitem", { name: "Settings…", exact: true }).click();
       await page.getByRole("dialog", { name: "Settings", exact: true }).waitFor();
       await page.getByRole("navigation", { name: "Settings categories" }).getByRole("button", { name: "Server", exact: true }).click();
-      const updates = page.locator('.settingsPane [data-setting="Updates"]').first();
-      await updates.getByText("part of the Gamma app on this device, which brings its updates").waitFor();
-      await page.locator(".settingsPane .setStats").getByText("inside the Gamma app", { exact: true }).waitFor();
-      assertEq(await updates.getByRole("button", { name: "Check now", exact: true }).count(), 0, "nothing to check");
+      // the Version tile says it, and is a reading: This server has no update row to lead to
+      const version = page.locator(".settingsPane .setStats .setStatText").filter({ hasText: "Version" }).first();
+      await version.getByText("Inside the Gamma app", { exact: true }).waitFor();
+      await version.getByText("Updated with the app", { exact: true }).waitFor();
+      assertEq(await page.locator(".settingsPane .setStats").getByRole("button", { name: /^Version: / }).count(), 0, "the tile leads nowhere");
+      assertEq(await page.locator('.settingsPane [data-setting="Latest version"]').count(), 0, "no update row");
+      const thisServer = page.locator('.settingsPane .setSection[data-setting="This server"] + .setGroup');
+      await thisServer.locator('[data-setting="Public server URL"]').waitFor();
+      assertEq(await thisServer.getByRole("button", { name: "Check now", exact: true }).count(), 0, "nothing to check");
       assertEq(await page.locator(".settingsPane").getByText(/does not update itself|pull /).count(), 0, "nothing to pull");
       assertNoProblems(page);
     } finally { await ctx.close(); }
@@ -504,16 +556,16 @@ export async function androidScenarios(env) {
       await page.getByRole("menuitem", { name: "Settings…", exact: true }).click();
       await page.getByRole("dialog", { name: "Settings", exact: true }).waitFor();
       await page.getByRole("button", { name: "Account & sync", exact: true }).click();
-      await row("Gamma Cloud").waitFor();
+      await row("Cloud account").waitFor();
     };
     const consoleLink = async (what, issuer = "https://account.example.org") => {
-      const link = row("Gamma Cloud").getByRole("link", { name: "Visit console", exact: true });
+      const link = row("Cloud account").getByRole("link", { name: "Visit console", exact: true });
       assertEq(await link.getAttribute("href"), `${issuer}/?gamma_app=1`, `${what}: the account server, marked as the app's`);
       assertEq(await link.getAttribute("target"), "_blank", `${what}: opened outside the app`);
     };
     try {
       await openAccount();
-      const cloud = row("Gamma Cloud");
+      const cloud = row("Cloud account");
       await cloud.getByText("alice-cloud", { exact: false }).waitFor();
       assert(await cloud.getByRole("button", { name: "Unlink", exact: true }).count(), "Unlink stays");
       await consoleLink("linked");
@@ -531,7 +583,7 @@ export async function androidScenarios(env) {
       // not linked here: the person may have made the account through the app's sign-in all the same
       status = { identity: null, enabled: true, issuer: "https://account.example.org", connected: true };
       await openAccount();
-      await row("Gamma Cloud").getByRole("button", { name: "Link Gamma Cloud account", exact: true }).waitFor();
+      await row("Cloud account").getByRole("button", { name: "Link Gamma Cloud account", exact: true }).waitFor();
       await consoleLink("not linked");
       status = { identity: null, enabled: false, issuer: "", connected: null };
       await openAccount();

@@ -44,7 +44,11 @@
 .transferFiles > div { display: flex; flex-direction: column; gap: 3px; }
 .transferFiles strong { font-weight: 500; color: var(--text-secondary); }
 .transferPreviewExtra { font-size: 10px; color: var(--text-muted); margin-top: 8px; }
-.appearancePdfPaper { fill: var(--pdf-paper, #fff); stroke: var(--border); }
+/* The Dark PDF pages row's sample (PdfPreview): off, a light page whatever
+   the theme, as the viewer draws one (white, or the paper of a theme whose
+   viewer tints its pages: app.css's multiply rules); on, a dark page. */
+.appearancePdfPaper { fill: #fff; stroke: var(--border); }
+:is([data-theme="sepia"], [data-theme="solarized"], [data-theme="gray"], [data-theme="gamma-light"]) .appearancePdfPreview:not(.isDark) .appearancePdfPaper { fill: var(--pdf-paper); }
 .appearancePdfPreview { color: #2e2c29; }
 .appearancePdfPreview.isDark { color: #efefef; }
 .appearancePdfPreview.isDark .appearancePdfPaper { fill: #101010; stroke: #383838; }
@@ -54,5 +58,6 @@
 .themeScene .themeChrome { fill: var(--bg-page); }
 .themeScene .themeContent { fill: var(--bg-surface); stroke: var(--border); }
 .themeScene .themeInk { stroke: var(--text-primary); }
-.themeScene .themeAccentLine { stroke: var(--accent); }
+.themeScene .themeInkFill { fill: var(--text-primary); }
+.themeScene .themeAccentSoft { fill: var(--accent-bg); }
 .themeScene .themeAccent { fill: var(--accent); }

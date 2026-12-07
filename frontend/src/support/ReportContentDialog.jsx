@@ -4,7 +4,7 @@
 // Gamma Cloud to Gamma's developer too, without leaving the app.
 import React, { useState } from "react";
 import { API, apiJson } from "../shared/lib/utils";
-import { Field, SubDialog } from "../settings/SettingsKit";
+import { Field, SubDialog } from "../settings/DialogKit";
 import { t } from "../shared/i18n/i18n.js";
 import { MAX_DETAILS, REPORT_REASONS, reportAuthor, reportBody, reportPreview, reportTitle } from "./reportContent.js";
 

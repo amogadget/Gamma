@@ -99,12 +99,28 @@ def test_render_cuts_the_arguments_first():
 
 def test_turn_text_renders_by_id_and_notes_a_missing_skill():
     catalog = [{"id": "abc", "name": "sum", "body": "Do $ARGUMENTS.", "model": True}]
-    message = "> this\n\nthis\n\nSelected: p. 2"
+    message = "> this\n\n/old-name this\n\nSelected: p. 2"
     # By id: the catalog's name, the body rendered with the stored args, then the message whole.
-    turn = skills.turn_text({"id": "abc", "name": "old-name", "args": "this"}, message, catalog)
-    assert turn.endswith('<skill name="sum">\nDo this.\n</skill>\n\n' + message)
-    gone = skills.turn_text({"id": "zzz", "name": "sum", "args": "this"}, "hello", catalog)
+    turn = skills.turn_text([{"id": "abc", "name": "old-name", "args": "this"}], message, catalog)
+    assert turn == ("The user ran the skill /sum with this message. Follow its instructions.\n\n"
+                    '<skill name="sum">\nDo this.\n</skill>\n\n' + message)
+    gone = skills.turn_text([{"id": "zzz", "name": "sum", "args": "this"}], "hello", catalog)
     assert "/sum" in gone and "<skill" not in gone and "Do " not in gone and gone.endswith("\n\nhello")
+
+
+def test_turn_text_of_several_skills_reads_each_in_order_and_notes_the_gone_one():
+    catalog = [{"id": "a", "name": "sum", "body": "Sum $ARGUMENTS."}, {"id": "b", "name": "rev", "body": "Review."}]
+    ran = [{"id": "b", "name": "rev", "args": "it"}, {"id": "zzz", "name": "gone", "args": ""},
+           {"id": "a", "name": "sum", "args": "the rest"}]
+    turn = skills.turn_text(ran, "/rev it /gone /sum the rest", catalog)
+    assert turn.startswith("The user ran the skills /rev and /sum with this message. Follow their instructions.\n\n"
+                           '<skill name="rev">\nReview.\n</skill>\n\n<skill name="sum">\nSum the rest.\n</skill>\n\n'
+                           "[This message used the skill /gone")
+    assert turn.endswith("\n\n/rev it /gone /sum the rest")
+    # The blocks share the bound one has: long bodies are cut so the turn's skill text stays within it.
+    long = [{"id": str(i), "name": f"s{i}", "body": "x" * skills.MAX_BODY} for i in range(skills.MAX_PER_MESSAGE)]
+    head = skills.turn_text([{"id": s["id"], "name": s["name"], "args": ""} for s in long], "", long)
+    assert len(head) <= skills.MAX_RENDERED and head.count("<skill name=") == skills.MAX_PER_MESSAGE
 
 
 def test_invocation_keeps_strings_and_caps_the_arguments():
@@ -113,6 +129,11 @@ def test_invocation_keeps_strings_and_caps_the_arguments():
     assert kept == {"id": "abc", "name": "sum", "args": "y" * skills.MAX_RENDERED}
     assert skills.invocation({"id": 3, "name": ["sum"]}) == {"id": "", "name": "", "args": ""}
     assert skills.safe_name({"name": "Not A Name"}) == "skill" and skills.safe_name({"name": "sum"}) == "sum"
+    # A message's list: each kept so, a skill once, at most MAX_PER_MESSAGE.
+    many = [{"id": f"s{i}", "name": f"s{i}"} for i in range(skills.MAX_PER_MESSAGE + 2)]
+    assert [s["id"] for s in skills.invocations([many[1], many[0], many[1], *many])] == [
+        "s1", "s0", *[f"s{i}" for i in range(2, skills.MAX_PER_MESSAGE)]]
+    assert skills.invocations("x") == [] and skills.invocations(None) == []
 
 
 # The rule the client's skillText and skillTitle (chat/skills.js) follow too.
@@ -120,14 +141,16 @@ SKILLTITLES = json.loads((Path(__file__).resolve().parents[2] / "tests" / "share
                          .read_text(encoding="utf-8"))
 
 
-@pytest.mark.parametrize("case", SKILLTITLES["cases"], ids=lambda case: repr(case["text"])[:40])
+@pytest.mark.parametrize("case", SKILLTITLES["cases"], ids=lambda case: repr(case["message"]["text"])[:40])
 def test_display_and_title_follow_the_shared_cases(case):
-    assert skills.display(case["skill"], case["text"]) == case["display"]
-    assert skills.title(case["skill"], case["text"]) == case["title"]
+    message = case["message"]
+    assert [one["id"] for one in skills.of_message(message)[0]] == case["skills"]
+    assert skills.display(message) == case["display"]
+    assert skills.title(message) == case["title"]
 
 
 def test_a_title_is_cut():
-    assert len(skills.title({"name": "sum"}, "word " * 50)) == skills.MAX_TITLE
+    assert len(skills.title({"text": "word " * 50})) == skills.MAX_TITLE
 
 
 def test_listing_is_sorted_model_only_and_capped():
