@@ -1,0 +1,4 @@
+# Keep real env files outside the build context. Ignore accidental local copies.
+/.env
+/compose.env
+/worker.env

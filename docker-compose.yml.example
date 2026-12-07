@@ -10,12 +10,57 @@ services:
       # a real folder next to this file instead, use a bind mount:
       #   - ./data:/data
       - gamma-data:/data
-    # With a bind mount, set these to your host user's ids (`id -u` / `id -g`)
-    # so the files Gamma creates belong to you instead of root:
     # environment:
-    #   PUID: 1000
-    #   PGID: 1000
+      # With a bind mount, set these to your host user's ids (`id -u` / `id -g`)
+      # so the files Gamma creates belong to you instead of root:
+      # PUID: 1000
+      # PGID: 1000
+      # Behind a reverse proxy (Caddy, nginx for a domain with TLS), the
+      # proxy's address, so Gamma believes its X-Forwarded-For and rate
+      # limits count each visitor instead of the proxy. For a proxy container
+      # in this file, the subnet of the network below (pinned, so it is
+      # known). Leave it unset when nothing sits in front of the port. The
+      # proxy needs no compression of its own for the app's files: Gamma
+      # sends the Brotli or gzip copies its build made.
+      # FORWARDED_ALLOW_IPS: 10.203.0.0/24
+      # Off-site copies of the databases and uploaded files to an S3-compatible
+      # bucket are set up by an admin in Settings -> Backups; a container can
+      # set them with GAMMA_S3_BUCKET and the other GAMMA_S3_* / GAMMA_OFFSITE*
+      # variables instead (docs/dev/debugging.md "Off-site copies in a bucket").
+      # Recognizing the text of a scanned PDF (Document -> Recognize text in
+      # this PDF) runs on this machine's CPU, one PDF at a time on one core.
+      # Settings -> Server -> Text recognition lets more run at once on a
+      # machine with cores to spare (each holds about 50 MB of memory) or
+      # turns it off; GAMMA_OCR turns it off here, the Settings row then
+      # read-only.
+      # GAMMA_OCR: "off"
+    restart: unless-stopped
+
+  # Keeps the gamma container on the newest image: Watchtower polls the
+  # registry every six hours, pulls a new image and restarts gamma, which
+  # runs an upgrade's global steps as it starts and each workspace's own as
+  # the workspace is first opened (a snapshot of the databases is taken
+  # first; see docs/dev/migrations.md). Scoped to this container, so it
+  # never touches others on the host. The image is the maintained fork of
+  # Watchtower (github.com/nicholas-fedor/watchtower), pinned to its major
+  # version; it holds the Docker socket, which is root on the host. Remove
+  # the service to update by hand with
+  # `docker compose pull && docker compose up -d`.
+  watchtower:
+    container_name: gamma-watchtower
+    image: nickfedor/watchtower:1
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    command: --cleanup --interval 21600 gamma
     restart: unless-stopped
 
 volumes:
   gamma-data:
+
+# With a proxy container next to gamma, pin the compose network's subnet and
+# name it in FORWARDED_ALLOW_IPS above:
+# networks:
+#   default:
+#     ipam:
+#       config:
+#         - subnet: 10.203.0.0/24

@@ -1,0 +1,320 @@
+/* The document panes of documents/viewers/ (docs/dev/documents.md
+   "Viewers"): the code view (TextViewer.jsx), the picture, the player and
+   the file pane (FileViews.jsx). Layout and the CodeMirror chrome on the
+   tokens; the code's colours are app.css's .hljs-* palette. */
+
+/* The pane's place while its chunk loads, and its "Loading…"
+   (.docViewSkeleton, .docViewHint), are app.css's: drawn before this
+   sheet is in. */
+
+/* --- the code view ------------------------------------------------------ */
+.docTextView {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  background: var(--bg-surface);
+  color: var(--text-primary);
+}
+.docTextBar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+  padding: var(--space-2) var(--space-4);
+  border-bottom: 1px solid var(--border-subtle);
+  font-size: var(--fs-sm);
+  color: var(--text-secondary);
+}
+.docTextLang { font-weight: 600; color: var(--text-primary); }
+.docTextMeta { color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.docTextBar .docTextSpacer { flex: 1; }
+.docTextNote {
+  padding: var(--space-2) var(--space-4);
+  font-size: var(--fs-xs);
+  color: var(--text-secondary);
+  background: var(--bg-raised);
+  border-bottom: 1px solid var(--border-subtle);
+}
+/* A line link's notice (TextViewer.jsx): where the mark went, when its line
+   moved or is past the end; the plain "Line N marked" is for a screen reader
+   alone (.srOnly). */
+.docMarkNotice {
+  padding: var(--space-2) var(--space-4);
+  font-size: var(--fs-xs);
+  color: var(--text-primary);
+  background: var(--bg-elevated);
+  border-bottom: 1px solid var(--border-subtle);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+.docTextBody { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.docTextBody .textScaleBadge { padding-right: var(--space-4); }
+.docTextHost { flex: 1; min-height: 0; }
+.docTextFoot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-4);
+  flex-wrap: wrap;
+  padding: var(--space-3) var(--space-4);
+  font-size: var(--fs-xs);
+  color: var(--text-secondary);
+  border-top: 1px solid var(--border-subtle);
+  background: var(--bg-raised);
+}
+
+/* CodeMirror's chrome on the tokens. The editor fills its host; the text is
+   the monospace stack at the small size, scaled by Ctrl+wheel through
+   --text-scale (shared/ui/Widgets.jsx useTextScale). The scroller keeps
+   room at its foot for the × and the full-screen box over the pane. Each
+   rule names the code's own editor by its children: the comment column
+   (TextOverlay.jsx) stands inside that editor, and its fields are
+   CodeMirror editors of their own, which none of this reaches. */
+.docTextHost > .cm-editor { height: 100%; font-size: calc(var(--fs-sm) * var(--text-scale, 1)); line-height: 1.5; color: var(--text-primary); background: var(--bg-surface); }
+.docTextHost > .cm-editor.cm-focused { outline: none; }
+.docTextHost > .cm-editor > .cm-scroller { font-family: var(--font-mono); padding-bottom: 56px; overflow: auto; }
+.docTextHost > .cm-editor > .cm-scroller > .cm-content { padding: var(--space-3) 0; caret-color: transparent; }
+.docTextHost > .cm-editor > .cm-scroller > .cm-content > .cm-line { padding: 0 var(--space-4); }
+.docTextHost > .cm-editor > .cm-scroller > .cm-gutters { background: var(--bg-surface); color: var(--text-muted); border-right: 1px solid var(--border-subtle); }
+.docTextHost > .cm-editor > .cm-scroller > .cm-gutters .cm-lineNumbers .cm-gutterElement { padding: 0 var(--space-3) 0 var(--space-4); min-width: 3ch; font-variant-numeric: tabular-nums; }
+.docTextHost > .cm-editor > .cm-scroller > .cm-content .cm-specialChar { color: var(--text-muted); }
+.docTextHost > .cm-editor > .cm-panels { background: var(--bg-raised); color: var(--text-primary); border-color: var(--border-subtle); }
+.docTextHost > .cm-editor > .cm-panels.cm-panels-top { border-bottom: 1px solid var(--border-subtle); }
+/* Find (FindPanel.jsx): the app's find row, the search popover's pieces
+   (app.css .searchInputWrap, .searchToggle, .searchNavBtn, and the fields'
+   focus ring), at the interface's size, not the text's; the field takes
+   up to 360 px and the × goes to the row's end. */
+.docFindRow { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-4); font-size: var(--fs-sm); }
+.docFindRow .searchInputWrap { flex: 0 1 360px; }
+.docFindRow .uiClose { margin-left: auto; }
+.docTextView .cm-searchMatch { background: color-mix(in srgb, var(--accent) 22%, transparent); border-radius: 2px; }
+.docTextView .cm-searchMatch.cm-searchMatch-selected { background: color-mix(in srgb, var(--accent) 45%, transparent); }
+.docTextView .cm-selectionMatch { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+/* The lines a line link marks: the PDF citation mark's accent wash
+   (app.css .pdfCitationMark), still, with an accent bar at the gutter's
+   edge; a wrapped line is marked whole. */
+.docTextHost > .cm-editor > .cm-scroller > .cm-content > .cm-line.docLineMark {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+/* The highlights of the file (textMarks.js, textAnchors.js markSpec): the
+   PDF's looks on a themed page. The colour vars come on each mark (--hl,
+   --hl-dark and --hl-dark-line for a dark theme, --hl-mark its line tone);
+   a dark scheme reads the dark-tuned ones, as a dark PDF page does. A wash
+   of the colour; commented a stronger wash over a line at the foot; the
+   active card's the strong mix; one to check outlined dashed; one
+   measured on another version, which the server has not placed again yet,
+   faint; a link a line in the theme's accent (the PDF's link blue on a
+   themed page); a jump's flash the PDF's. A line style is app.css's line,
+   the PDF's own rule, and wins over every state but the active card's,
+   which lays the PDF's faint wash under it: the states set
+   background-color alone, so the line, the background's image, stays.
+   Lines at the foot are box-shadows, so no line box moves. The dark-tuned
+   vars are taken with !important, as app.css takes them on a PDF page:
+   each mark carries its own in its inline style, which a plain rule never
+   beats. */
+:is([data-scheme="dark"], [data-theme="gamma-dark"]) .docTextView :is(.docHl, .docHlLost) {
+  --hl: var(--hl-dark) !important;
+  --hl-mark: var(--hl-dark-line) !important;
+}
+:is([data-scheme="dark"], [data-theme="gamma-dark"]) .docTextView .cm-line.docHlLine {
+  --hl-mark: var(--hl-dark-line) !important;
+}
+.docTextView .docHl {
+  background-color: color-mix(in srgb, var(--hl) 45%, transparent);
+  border-radius: 2px;
+  cursor: pointer;
+}
+.docTextView .docHl.docHlCommented {
+  background-color: color-mix(in srgb, var(--hl) 55%, transparent);
+  box-shadow: inset 0 -2px 0 var(--hl-dark-line, var(--hl));
+}
+.docTextView .docHl.docHlActive { background-color: color-mix(in srgb, var(--hl-dark-line, var(--hl)) 35%, var(--hl)); }
+.docTextView .docHl.docHlApprox { outline: 1px dashed var(--hl-dark-line, var(--hl)); outline-offset: -1px; }
+.docTextView .docHl.docHlPending { background-color: color-mix(in srgb, var(--hl) 25%, transparent); }
+/* a line style (app.css draws the line): no wash under it, no foot line */
+.docTextView .docHl[data-hl-style] { position: relative; background-color: transparent; box-shadow: none; }
+.docTextView .docHl[data-hl-style].docHlActive { background-color: color-mix(in srgb, var(--hl) 45%, transparent); }
+.docTextView .docHl.docHlLink { box-shadow: inset 0 -2px 0 var(--accent); }
+.docTextView :is(.docHl, .docHlLost).docHlFlash { animation: pdfHlFlash 1s ease-out; }
+@media (prefers-reduced-motion: reduce) {
+  .docTextView :is(.docHl, .docHlLost).docHlFlash { animation: none; box-shadow: 0 0 0 3px var(--hl-dark-line, var(--hl)); }
+}
+/* A lost range's tag at the start of its old first line: an empty box the
+   line's height, dashed in its colour's line tone, its quote as the title;
+   the line's own text is not marked. */
+.docTextView .docHlLost {
+  display: inline-block;
+  box-sizing: border-box;
+  width: 1.2em;
+  height: 1.2em;
+  margin-right: 0.4em;
+  vertical-align: text-bottom;
+  border: 2px dashed var(--hl-dark-line, var(--hl));
+  border-radius: 2px;
+  cursor: pointer;
+}
+.docTextView .docHlLost.docHlActive { background: color-mix(in srgb, var(--hl) 35%, transparent); }
+/* The line cue: a bar in the range's line tone on every line of every
+   range, placed or lost (dashed), fainter for one to check: how a file is
+   scanned for its commented lines. It stands inside the line's padding,
+   beside a line link's bar (.docLineMark) at the gutter's edge. */
+.docTextView .cm-line.docHlLine { position: relative; }
+.docTextView .cm-line.docHlLine::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: var(--space-2);
+  width: 3px;
+  background: var(--hl-mark, var(--accent));
+  pointer-events: none;
+}
+.docTextView .cm-line.docHlLine.lost::before {
+  background: repeating-linear-gradient(to bottom, var(--hl-mark, var(--accent)) 0 4px, transparent 4px 7px);
+}
+.docTextView .cm-line.docHlLine.approx::before { opacity: 0.6; }
+/* The selection in the armed text highlighter's colour (TextViewer sets
+   --selection-color), as over a PDF's text. */
+.docTextView.tinted .docTextHost > .cm-editor > .cm-scroller > .cm-content ::selection,
+.docTextView.tinted .docTextHost > .cm-editor > .cm-scroller > .cm-content::selection {
+  background: var(--selection-color);
+}
+
+/* The layers beside the text (TextOverlay.jsx). While the comment column
+   stands (--doc-margin-w: the gap, the card and the edge) the scroller ends
+   where it begins, so a long line scrolls sideways inside the text's own
+   box and the column stands beside it, as the PDF's stands beside its page.
+   The editor clips what rides past it. The badges lie over the content's
+   box inside the scroller, scrolling with the text both ways, under the
+   gutters (only they take the pointer there); the column's host fills the
+   band the scroller leaves, beside the scroller and not beside Find's
+   panel, clipping the cards scrolled past it, its track a line of no width
+   at the band's left edge, moved with the text's vertical scroll, so the
+   cards stand the gap past it (CommentMargin's left: 100% + the gap). */
+.docTextHost > .cm-editor { overflow: hidden; }
+.docTextView.withMargin .docTextHost > .cm-editor > .cm-scroller { margin-right: var(--doc-margin-w); }
+.docTextOverlay {
+  position: absolute;
+  z-index: 2;
+  pointer-events: none;
+}
+.docTextOverlay .pdfNoteAnchor { pointer-events: auto; }
+.docTextMarginHost {
+  position: absolute;
+  right: 0;
+  width: var(--doc-margin-w);
+  z-index: 3;
+  overflow: hidden;
+}
+.docTextMarginTrack { position: absolute; top: 0; left: 0; width: 0; will-change: transform; }
+
+/* --- the picture -------------------------------------------------------- */
+.imgViewer {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: auto;
+  background: var(--bg-page);
+}
+/* The zoom layer: the scroller's first in-flow child at its content origin
+   (shared/lib/viewerZoom.js), as wide as the box it holds at least, so a
+   box narrower than the viewer centres and a wider one scrolls. */
+.imgLayer {
+  transform-origin: 0 0;
+  box-sizing: border-box;
+  min-width: 100%;
+  width: max-content;
+  padding: 16px;
+}
+/* The picture's box, scaledPx(frame) at the layer's zoom; a checkerboard of
+   the surface tones under a transparent picture, the same in every theme. */
+.imgBox {
+  --viewer-scale: inherit;
+  position: relative;
+  box-shadow: var(--shadow-2);
+  background: repeating-conic-gradient(var(--bg-raised) 0 25%, var(--bg-card) 0 50%) 0 0 / 16px 16px;
+}
+.imgBox.loading { width: 100%; min-height: 120px; box-shadow: none; background: none; }
+.imgBox.loading > img { visibility: hidden; }
+.imgBox.regionMode { touch-action: none; }
+.imgBox > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-user-drag: none;
+}
+/* A region (docs/dev/api.md "The highlight shape", image_position): drawn
+   as the PDF draws an area, an outline in its colour's line tone and a
+   wash of it; `commented` and `active` as the PDF's; dashed when drawn on
+   an earlier version of the picture; flashed once by a jump (app.css's
+   pdfHlFlash keyframes). */
+.imgRegion {
+  position: absolute;
+  z-index: 2;
+  box-sizing: border-box;
+  border: 2px solid var(--hl-line, var(--hl));
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--hl) 25%, transparent);
+  cursor: pointer;
+}
+.imgRegion.active { background: color-mix(in srgb, var(--hl) 50%, transparent); }
+.imgRegion.earlier { border-style: dashed; }
+.imgRegion.passive { cursor: default; }
+.imgRegion.imgRegionFlash { animation: pdfHlFlash 1s ease-out; }
+@media (prefers-reduced-motion: reduce) {
+  .imgRegion.imgRegionFlash { animation: none; box-shadow: 0 0 0 3px var(--hl-line, var(--hl)); }
+}
+/* The rubber band while a region is dragged, and the drawn box while its
+   tip is open (shared/ui/regionDrag.js). */
+.regionMarquee {
+  position: absolute;
+  z-index: 4;
+  pointer-events: none;
+  box-sizing: border-box;
+  border: 1.5px dashed var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  border-radius: 2px;
+}
+
+/* --- the player and the file pane --------------------------------------- */
+.mediaViewer {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  padding: 16px 16px 72px;
+  box-sizing: border-box;
+  background: var(--bg-page);
+}
+.mediaViewer > audio { width: min(100%, 560px); }
+.mediaViewer > video { max-width: 100%; max-height: 100%; }
+.filePane {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  padding: 16px 16px 72px;
+  box-sizing: border-box;
+  overflow: auto;
+  background: var(--bg-surface);
+  color: var(--text-primary);
+}
+.filePaneCard {
+  display: grid;
+  gap: var(--space-3);
+  justify-items: center;
+  text-align: center;
+  max-width: 400px;
+}
+.filePaneCard .tileGlyph { width: 72px; height: 72px; margin-bottom: var(--space-2); }
+.filePaneName { font-weight: 600; overflow-wrap: anywhere; }
+.filePaneMeta { font-size: var(--fs-sm); color: var(--text-muted); }
+.filePaneHint { margin: var(--space-2) 0 var(--space-3); font-size: var(--fs-sm); line-height: var(--lh-ui); color: var(--text-secondary); }
+.filePaneActions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-4); }

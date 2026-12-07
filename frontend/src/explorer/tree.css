@@ -1,0 +1,121 @@
+/* A tree's rows (explorer/TreeRow.jsx): the Files window's, a synced
+   folder's folder view and the folder browser's (folderBrowser.css). Each is indented by its depth (--level, set on the
+   row), 28px tall under a pointer and 44px under a finger on a phone, with
+   a guide line down the middle of each folder's chevron above it. The "⋯"
+   shows on hover through .rowMenuHost (shared/styles/app.css). */
+.fileTreeRow {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 28px;
+  padding: 0 8px 0 calc(8px + (var(--level, 1) - 1) * 14px);
+  border: 1px solid transparent;
+  background: none;
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: var(--fs-sm);
+  text-align: left;
+  cursor: pointer;
+}
+.fileTreeRow::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 20px;
+  width: calc((var(--level, 1) - 1) * 14px);
+  background: repeating-linear-gradient(to right, var(--border-subtle) 0 1px, transparent 1px 14px);
+  pointer-events: none;
+}
+.fileTreeRow:hover { background: var(--bg-hover); }
+.fileTreeRow.selected { background: var(--bg-selected); }
+/* rows that fill a list draw the ring inside (ui-design.md "Keyboard focus") */
+.fileTreeRow:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.fileTreeRow.dragOver {
+  background: var(--accent-bg);
+  border-color: var(--accent-fill);
+  border-style: dashed;
+}
+.fileTreeRow > svg { flex-shrink: 0; }
+.fileTreeRow > svg:not(.fileGlyph) { color: var(--accent); }
+.fileTreeChevron {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  color: var(--text-muted);
+}
+.fileTreeName {
+  flex: 1 1 auto;
+  min-width: 4em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fileTreeCount { color: var(--text-muted); font-size: var(--fs-xs); }
+/* a synced folder's root: the computer that keeps it and its sync (a
+   StateTag, .keeperTag), giving way before the name does */
+.fileTreeKeeper {
+  display: flex;
+  flex: 0 10 auto;
+  min-width: 0;
+  max-width: 45%;
+}
+.fileTreeMore { color: var(--accent); }
+.fileTreeMore[aria-disabled="true"] { opacity: 0.6; cursor: default; }
+.fileTreeNote { color: var(--text-muted); cursor: default; }
+.fileTreeNote:hover { background: none; }
+.phoneUI .fileTreeRow { min-height: 44px; }
+.phoneUI .fileTreeRow::before { left: 30px; }
+.phoneUI .fileTreeChevron { width: 44px; height: 44px; }
+
+/* The folder view (explorer/FolderTree.jsx), in the listing's place: the
+   rows a little taller, the name larger, and after it the columns the
+   header names (library.css's .fileRowFormat, .fileRowSize, .fileRowDate,
+   .fileRowComments, the pin slot and the "⋯"), which line up under it. */
+.folderTree .fileTreeRow { min-height: 32px; gap: 10px; padding-right: 10px; border-radius: var(--radius-md); }
+.folderTree .fileTreeRow:hover { background: var(--bg-block); }
+.folderTree .fileTreeRow.selected { background: var(--accent-bg-light); border-color: var(--accent-fill); }
+.folderTree .fileTreeName { font-size: var(--fs-md); }
+.folderTree .fileTreeChevron { margin-right: -4px; }
+.folderTreeHead { padding-left: 65px; padding-right: 11px; }
+.folderTree .fileRowRename { padding: 1px 6px; }
+/* a row's cells: in the row's own line, as if they had no box */
+.folderTreeCells { display: contents; }
+.phoneUI .folderTree .fileTreeRow { min-height: 44px; }
+/* On a phone a row is the name, wrapping, over a muted line of its cells
+   (Format and File size; the date and comments where the width shows
+   them), the glyph, the pin and the "⋯" beside both; a folder's chevron
+   keeps its 44 px, a file's slot the 24 px that keeps its indent. The
+   header's columns no longer line up, so it goes. */
+.phoneUI .folderTreeHead { display: none; }
+.phoneUI .folderTree .fileTreeRow:is([data-kind="folder"], [data-kind="file"]) {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  row-gap: 1px;
+  padding-block: 4px;
+}
+.phoneUI .folderTree .fileTreeRow > * { grid-row: 1 / 3; }
+.phoneUI .folderTree .fileTreeRow > .fileTreeChevron { grid-column: 1; }
+.phoneUI .folderTree .fileTreeRow[data-kind="file"] > .fileTreeChevron { width: 24px; height: auto; }
+.phoneUI .folderTree .fileTreeRow > .fileTreeName {
+  grid-column: 3;
+  grid-row: 1;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 20px;
+}
+.phoneUI .folderTree .fileTreeRow > .folderTreeCells {
+  display: flex;
+  grid-column: 3;
+  grid-row: 2;
+  gap: 8px;
+  min-width: 0;
+}
+.phoneUI .folderTree .folderTreeCells > * { flex: 0 1 auto; text-align: left; }
+.phoneUI .folderTree .folderTreeCells > :empty { display: none; }
+.phoneUI .folderTree .fileTreeRow > :is(.fileRowPin, .fileRowPinSlot) { grid-column: 4; }
+.phoneUI .folderTree .fileTreeRow > .fileTreeMenu { grid-column: 5; }

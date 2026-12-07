@@ -1,46 +1,32 @@
 // In-place editing tools for the rendered notes: the image hover toolbar
 // (drag-resize writing the Obsidian `![alt|300]` size, caption = the alt
-// text, lightbox, delete)
-// and the table hover controls (add/delete row & column, alignment). Every
-// operation is a text transform on the block's markdown source — scanImages/
-// scanTables locate the nth rendered construct so the components can address
-// "their" source range without a position map from the renderer.
-import React, { useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
-import { scanMathSpans } from "./BlockCmEditor";
-import { scanFences } from "./codeHighlight";
-import { scanImageSyntax } from "./mdMarks";
+// text, lightbox, delete) and the table hover controls (add/delete row &
+// column, alignment). Selecting, moving and deleting a whole image / table /
+// diagram is the object frame around them, MdObject.jsx. Every operation is
+// a text transform on the block's markdown source — scanImages / scanTables
+// (mdScan.js) locate the nth rendered construct so the components can
+// address "their" source range without a position map from the renderer.
+import React, { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { parseTable, scanImages, scanTables, serializeTable } from "./mdScan";
+import { tablePipe } from "./linkEdit.js";
+import { uploadFilesAsLines } from "../transfers/FileChip";
 import { ContextMenu, MenuItem } from "../shared/ui/Menus";
-import { ResizeGrip, useDragResize } from "../shared/ui/ResizeGrip";
+import { ObjectMenuButton, useObjectMenu } from "./MdObject";
+import { doublePress, DRAG_MIN } from "../shared/ui/press.js";
+import { Lightbox } from "../shared/ui/Lightbox";
+import { ResizeGrips, useDragResize } from "../shared/ui/ResizeGrip";
 import { Segmented } from "../settings/SettingsKit";
+import { t } from "../shared/i18n/i18n.js";
+import { guideEvents } from "../guide/events.js";
+import { copyText } from "../shared/lib/utils";
+import { saveLinkClick } from "../shared/lib/saveFile.js";
+import { composing } from "../shared/lib/hotkeys.js";
 import {
-  AlignCenterIcon, AlignLeftIcon, AlignRightIcon, CaptionIcon, DownloadIcon,
-  PlusIcon, Trash2Icon, ZoomInIcon,
+  AlignCenterIcon, AlignLeftIcon, AlignRightIcon, CaptionIcon, CopyIcon, DownloadIcon,
+  GridIcon, PlusIcon, Trash2Icon, ZoomInIcon,
 } from "../shared/ui/Icons";
 
-// ---------------------------------------------------------------- source scan
-
-// Ranges an image regex must not fire inside — mirrors mdPreprocess's span
-// protection (math, ``` fences, inline code) so the nth scanned image is the
-// nth rendered one.
-function protectedSpans(content) {
-  const spans = scanMathSpans(content).map((s) => ({ from: s.from, to: s.to }));
-  for (const f of scanFences(content)) spans.push({ from: f.from, to: f.to });
-  for (const m of content.matchAll(/`[^`\n]+`/g)) {
-    spans.push({ from: m.index, to: m.index + m[0].length });
-  }
-  return spans.sort((a, b) => a.from - b.from);
-}
-const inSpan = (spans, pos) => spans.some((s) => pos >= s.from && pos < s.to);
-
-// The images the rendered view shows, in order. The syntax (Obsidian
-// `![alt|300]` size, legacy Logseq `{:width N}` suffix) is scanImageSyntax in
-// mdMarks.js, shared with the block editor's live rendering; both forms
-// render, edits write the Obsidian form.
-export function scanImages(content) {
-  const spans = protectedSpans(content);
-  return scanImageSyntax(content).filter((im) => !inSpan(spans, im.from));
-}
+// --------------------------------------------------------- source transforms
 
 // actions: "width" (payload px, 0 clears), "alt" (payload caption), "delete".
 // Returns the new content, or null when the nth image can't be located (the
@@ -49,10 +35,12 @@ export function scanImages(content) {
 export function applyImageEdit(content, idx, action, payload) {
   const im = scanImages(content)[idx];
   if (!im) return null;
-  // Edits always write the Obsidian form (`![alt|300](url)`), so a legacy
-  // `{:width N}` image is normalized the first time it's touched.
+  // Edits write the Obsidian form (`![alt|300](url)`, `![alt\|300](url)` in
+  // a table's cell). A Logseq `{:width N}` after the image is inside its
+  // range, so it goes too.
+  const pipe = tablePipe(content, im.from);
   const rebuild = (alt, width) =>
-    `![${alt}${width ? `|${width}` : ""}](${im.url})`;
+    `![${alt}${width ? `${pipe}${width}` : ""}](${im.url})`;
   if (action === "width") {
     const w = Math.round(Number(payload) || 0);
     return content.slice(0, im.from) + rebuild(im.alt, w) + content.slice(im.to);
@@ -73,90 +61,6 @@ export function applyImageEdit(content, idx, action, payload) {
   return null;
 }
 
-// GFM row → trimmed cells (outer pipes dropped, unescaped | splits — per the
-// spec a | inside `code` still delimits cells unless written \|).
-function splitCells(line) {
-  let s = line.trim();
-  if (s.startsWith("|")) s = s.slice(1);
-  if (s.endsWith("|") && !s.endsWith("\\|")) s = s.slice(0, -1);
-  return s.split(/(?<!\\)\|/).map((c) => c.trim());
-}
-const DELIM_CELL_RE = /^:?-+:?$/;
-
-// Table line-groups in source order (matching remark-gfm's render order).
-// Tables inside blockquotes are still counted — the nth rendered table must
-// stay the nth entry — but marked editable:false (ops would have to re-prefix
-// every line with ">"; not worth it).
-export function scanTables(content) {
-  // Only multi-line spans can hide a fake "table" (a ``` fence or $$ display
-  // math with | characters on its lines); inline spans can't span rows.
-  const spans = scanFences(content).concat(
-    scanMathSpans(content).filter((s) => content.slice(s.from, s.to).includes("\n")),
-  );
-  const lines = [];
-  let off = 0;
-  for (const text of content.split("\n")) {
-    lines.push({ text, start: off, end: off + text.length });
-    off += text.length + 1;
-  }
-  const hidden = (l) => spans.some((s) => l.start < s.to && l.end > s.from);
-  const out = [];
-  for (let i = 0; i + 1 < lines.length; ) {
-    const H = lines[i], D = lines[i + 1];
-    const quoted = /^\s*>/.test(H.text);
-    const strip = (t) => (quoted ? t.replace(/^[\s>]+/, "") : t);
-    const head = strip(H.text), delim = strip(D.text);
-    const ok =
-      head.includes("|") && !hidden(H) && !hidden(D) &&
-      /^\s*>/.test(D.text) === quoted &&
-      delim.includes("-") &&
-      (() => {
-        const dc = splitCells(delim);
-        return dc.length === splitCells(head).length && dc.every((c) => DELIM_CELL_RE.test(c));
-      })();
-    if (!ok) { i += 1; continue; }
-    let j = i + 2;
-    while (
-      j < lines.length && lines[j].text.includes("|") && !hidden(lines[j]) &&
-      /^\s*>/.test(lines[j].text) === quoted
-    ) j += 1;
-    out.push({ from: H.start, to: lines[j - 1].end, editable: !quoted });
-    i = j;
-  }
-  return out;
-}
-
-export function parseTable(text) {
-  const rows = text.split("\n").map(splitCells);
-  const aligns = rows[1].map((c) =>
-    c.startsWith(":") && c.endsWith(":") ? "center"
-      : c.endsWith(":") ? "right"
-        : c.startsWith(":") ? "left" : null);
-  return { header: rows[0], aligns, body: rows.slice(2) };
-}
-
-// Pretty-printed GFM: cells padded to the column width so the source stays
-// readable after every edit.
-export function serializeTable({ header, aligns, body }) {
-  const nCols = Math.max(header.length, 1, ...body.map((r) => r.length));
-  const pad = (r) => { while (r.length < nCols) r.push(""); return r; };
-  pad(header);
-  body.forEach(pad);
-  while (aligns.length < nCols) aligns.push(null);
-  const w = Array.from({ length: nCols }, (_, c) =>
-    Math.max(3, header[c].length, ...body.map((r) => r[c].length)));
-  const row = (r) => `| ${r.map((t, c) => t + " ".repeat(w[c] - t.length)).join(" | ")} |`;
-  const dcell = (c) => {
-    const a = aligns[c];
-    if (a === "center") return ":" + "-".repeat(Math.max(1, w[c] - 2)) + ":";
-    if (a === "right") return "-".repeat(Math.max(1, w[c] - 1)) + ":";
-    if (a === "left") return ":" + "-".repeat(Math.max(1, w[c] - 1));
-    return "-".repeat(w[c]);
-  };
-  const delim = `| ${Array.from({ length: nCols }, (_, c) => dcell(c)).join(" | ")} |`;
-  return [row(header), delim, ...body.map(row)].join("\n");
-}
-
 // ops: {type:"addRow",at} {type:"delRow",at} (at = body index),
 // {type:"addCol",at} {type:"delCol",at}, {type:"align",col,dir},
 // {type:"moveRow",from,to} {type:"moveCol",from,to} (body/col indices),
@@ -164,6 +68,10 @@ export function serializeTable({ header, aligns, body }) {
 export function applyTableEdit(content, idx, op) {
   const t = scanTables(content)[idx];
   if (!t || !t.editable) return null;
+  // The whole table goes, and the blank lines it leaves close up.
+  const withoutTable = () => (content.slice(0, t.from) + content.slice(t.to))
+    .replace(/\n{3,}/g, "\n\n").replace(/^\n+|\n+$/g, "");
+  if (op.type === "deleteTable") return withoutTable();
   const tbl = parseTable(content.slice(t.from, t.to));
   const clampAt = (at, len) => Math.max(0, Math.min(len, at));
   switch (op.type) {
@@ -182,11 +90,7 @@ export function applyTableEdit(content, idx, op) {
       break;
     }
     case "delCol": {
-      if (tbl.header.length <= 1) {
-        // last column: the whole table goes
-        const out = content.slice(0, t.from) + content.slice(t.to);
-        return out.replace(/\n{3,}/g, "\n\n").replace(/^\n+|\n+$/g, "");
-      }
+      if (tbl.header.length <= 1) return withoutTable(); // the last column: the table goes
       if (op.at < 0 || op.at >= tbl.header.length) return null;
       tbl.header.splice(op.at, 1);
       tbl.aligns.splice(op.at, 1);
@@ -286,25 +190,25 @@ export function tsvToMarkdown(text) {
 
 // ------------------------------------------------------------------ MdImage
 
-// A rendered ![alt](url): click zooms (lightbox), and with onEdit a hover
-// toolbar (caption / download / delete) plus a right-edge drag handle that
-// writes the `|width` back into the source. The alt text doubles as a visible
+// A rendered ![alt](url), centred on its row: click zooms (shared/ui/Lightbox), and
+// with onEdit a hover toolbar (caption / download / delete) plus a drag grip
+// on each side that writes the `|width` back into the source. The alt text doubles as a visible
 // caption, Obsidian-style — no new syntax. Spans only: images live inside <p>.
 export function MdImage({ src, alt, width, idx, onEdit }) {
-  const [lightbox, setLightbox] = useState(false);
+  const [zoomed, setZoomed] = useState(false);
   const [caption, setCaption] = useState(null); // null | draft text
   const imgRef = useRef(null);
   const { dragW, gripProps } = useDragResize({
     measure: () => imgRef.current?.getBoundingClientRect().width,
+    // The room to grow into: the note's column, past the object frame
+    // (MdObject, fit-content — it would bound the picture to its own width).
+    bound: () => {
+      const wrap = imgRef.current?.closest(".mdImgWrap");
+      const outer = wrap?.parentElement?.classList.contains("mdObject") ? wrap.parentElement : wrap;
+      return outer?.parentElement;
+    },
     onCommit: (w) => onEdit(idx, "width", w),
   });
-
-  useEffect(() => {
-    if (!lightbox) return;
-    const onKey = (e) => { if (e.key === "Escape") setLightbox(false); };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [lightbox]);
 
   const stop = (e) => e.stopPropagation();
   const w = dragW != null ? dragW : (width ? Number(width) : null);
@@ -324,33 +228,38 @@ export function MdImage({ src, alt, width, idx, onEdit }) {
           alt={alt || ""}
           width={w || undefined}
           draggable={false}
-          onMouseDown={stop}
-          onClick={(e) => { e.stopPropagation(); setLightbox(true); }}
+          // Editable: the press selected the object (its frame) and a drag
+          // moves it, so zoom is a double-click or double tap (or the
+          // toolbar). Read-only: a click zooms.
+          onClick={onEdit ? undefined : (e) => { e.stopPropagation(); setZoomed(true); }}
+          {...doublePress(onEdit ? (e) => { e.stopPropagation(); setZoomed(true); } : null)}
         />
         {onEdit ? (
           <span className="mdImgTools" onMouseDown={stop} onClick={stop}>
-            <button type="button" className="ctlBtn" title="Zoom"
-              onClick={() => setLightbox(true)}><ZoomInIcon /></button>
-            <button type="button" className="ctlBtn" title={alt ? "Edit caption" : "Add caption"}
+            <button type="button" className="ctlBtn" title={t("Zoom")}
+              onClick={() => setZoomed(true)}><ZoomInIcon /></button>
+            <button type="button" className="ctlBtn" title={alt ? t("Edit caption") : t("Add caption")}
               onClick={() => setCaption(alt || "")}><CaptionIcon /></button>
-            <a className="ctlBtn" title="Download" href={src} download><DownloadIcon /></a>
-            <button type="button" className="ctlBtn danger" title="Remove image"
+            <a className="ctlBtn" title={t("Download")} href={src} download onClick={saveLinkClick(src)}><DownloadIcon /></a>
+            <button type="button" className="ctlBtn danger" title={t("Remove image")}
               onClick={() => onEdit(idx, "delete")}><Trash2Icon /></button>
+            <ObjectMenuButton />
           </span>
         ) : null}
-        {onEdit ? <ResizeGrip {...gripProps} /> : null}
+        {onEdit ? <ResizeGrips gripProps={gripProps} /> : null}
       </span>
       {caption != null ? (
         <input
           className="mdImgCaptionInput"
           autoFocus
           value={caption}
-          placeholder="Caption…"
+          placeholder={t("Caption…")}
           onChange={(e) => setCaption(e.target.value)}
           onMouseDown={stop}
           onClick={stop}
           onKeyDown={(e) => {
             e.stopPropagation();
+            if (composing(e)) return;
             if (e.key === "Enter") commitCaption(caption);
             else if (e.key === "Escape") setCaption(null);
           }}
@@ -359,30 +268,28 @@ export function MdImage({ src, alt, width, idx, onEdit }) {
       ) : alt ? (
         <span className="mdImgCaption">{alt}</span>
       ) : null}
-      {lightbox
-        ? createPortal(
-          <div
-            className="mdLightbox"
-            onMouseDown={stop}
-            onClick={(e) => { e.stopPropagation(); setLightbox(false); }}
-          >
-            <img src={src} alt={alt || ""} draggable={false} />
-            {alt ? <div className="mdLightboxCaption">{alt}</div> : null}
-          </div>,
-          document.body)
-        : null}
+      {zoomed ? <Lightbox src={src} alt={alt || ""} caption={alt} onClose={() => setZoomed(false)} /> : null}
     </span>
   );
 }
 
 // --------------------------------------------------------------- MdTableWrap
 
+// The width `text` takes on one line in the font of a computed style.
+let measureCtx = null;
+function textWidth(text, cs) {
+  measureCtx ||= document.createElement("canvas").getContext("2d");
+  measureCtx.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+  return measureCtx.measureText(text).width;
+}
+
 // Wrapper around every rendered table: a horizontal scroller, and with onEdit
 // the Notion-style controls — "+" strips on the right/bottom edges, small
-// handles above the hovered column / left of the hovered row opening a menu
+// handles above the hovered or touched column / left of its row opening a menu
 // (insert, align, delete), and click-a-cell in-place editing (Tab/Shift-Tab
-// move between cells, Enter commits, Esc cancels; every commit re-serializes
-// the table pretty-printed). Handle positions are measured from the live DOM
+// and the arrow keys move between cells, Enter commits, Esc cancels; every
+// commit re-serializes the table pretty-printed). Handle positions are
+// measured from the live DOM
 // at hover time, so the source mapping stays purely index-based. `model` is
 // the parsed source table (cells stay raw markdown, not rendered text).
 //
@@ -391,6 +298,27 @@ export function MdImage({ src, alt, width, idx, onEdit }) {
 // checkboxes) — so a Tab-move records where to resume in this module-level
 // map, keyed by block id + table index, and the mount effect reopens there.
 const _tableEditSession = new Map(); // editKey → {row, col}
+// The block editor's table widget hands a press on one of its cells here as
+// the editor closes, so the table rendered in its place opens on that cell.
+export function openTableCell(editKey, cell) { _tableEditSession.set(editKey, cell); }
+
+// Blocks that just got a table from /table or a paste, and where in the
+// block it went: when that table first renders as an editable one, the guide
+// hears "table.created" — the tables tour is offered beside the table the
+// user made, never merely for opening a page that has one. `source` is the
+// block's text before the insert at `at`; the tables starting before `at`
+// give the new table's index.
+const _madeTables = new Map(); // block id → index of the new table in it
+export function noteTableMade(blockId, source, at) {
+  _madeTables.set(blockId, scanTables(source || "").filter((tb) => tb.from < at).length);
+}
+// The table made most recently (its editKey) carries data-guide-recent, so
+// the guide's table anchors pick that one (anchors.js, pick: "recent"), not
+// the page's first table.
+let _recentTable = null;
+const _recentListeners = new Set();
+const subscribeRecentTable = (fn) => { _recentListeners.add(fn); return () => _recentListeners.delete(fn); };
+const recentTable = () => _recentTable;
 
 export function MdTableWrap({ idx, onEdit, model, editKey, children }) {
   const wrapRef = useRef(null);
@@ -398,6 +326,26 @@ export function MdTableWrap({ idx, onEdit, model, editKey, children }) {
   const [menu, setMenu] = useState(null); // {x,y,kind,at}
   const [cellEdit, setCellEdit] = useState(null); // {row,col,text,rect}
   const [drag, setDrag] = useState(null); // drop-line: {kind, x|y, top/left, size}
+  // The corner handle selects the whole table and opens its menu. Inside an
+  // MdObject frame (the notes) that is the object menu — source, move, copy,
+  // delete — and the frame owns the selection + Delete key; elsewhere (an
+  // embed card) a small copy / delete menu of its own.
+  const objectMenu = useObjectMenu();
+  const editable = !!onEdit;
+  useEffect(() => {
+    if (!editable) return;
+    guideEvents.emit("table.shown");
+    const blockId = editKey?.slice(0, editKey.lastIndexOf(":"));
+    if (editKey && _madeTables.get(blockId) === idx) {
+      _madeTables.delete(blockId);
+      _recentTable = editKey;
+      _recentListeners.forEach((fn) => fn());
+      guideEvents.emit("table.created");
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editable]);
+  const recentKey = useSyncExternalStore(subscribeRecentTable, recentTable);
+  const recent = !!editKey && recentKey === editKey;
   const dragRef = useRef(null); // {kind, at, from, startX, startY, moved, to}
 
   const stop = (e) => e.stopPropagation();
@@ -409,13 +357,17 @@ export function MdTableWrap({ idx, onEdit, model, editKey, children }) {
     const raw = row === 0 ? model.header[col] : model.body[row - 1]?.[col];
     return (raw || "").replace(/\\\|/g, "|");
   };
+  // Where the field goes: over the cell, and `room` the width from the
+  // cell's left edge to the right of the column the table lays out in.
   const measureCell = (row, col) => {
     const wrap = wrapRef.current;
     const cell = wrap?.querySelector("table")?.rows[row]?.cells[col];
     if (!cell || !wrap) return null;
     const wr = wrap.getBoundingClientRect();
     const cr = cell.getBoundingClientRect();
-    return { left: cr.left - wr.left, top: cr.top - wr.top, width: cr.width, height: cr.height };
+    const column = (wrap.closest(".mdObject") || wrap).parentElement;
+    const room = (column?.getBoundingClientRect().right ?? wr.right) - cr.left;
+    return { left: cr.left - wr.left, top: cr.top - wr.top, width: cr.width, height: cr.height, room };
   };
   const openCell = (row, col) => {
     const rect = measureCell(row, col);
@@ -429,10 +381,66 @@ export function MdTableWrap({ idx, onEdit, model, editKey, children }) {
     const p = ce.row * nCols + ce.col + (back ? -1 : 1);
     return p < 0 || p >= nCells ? null : { row: Math.floor(p / nCols), col: p % nCols };
   };
+  // An arrow key's cell, as in a spreadsheet: ↑ / ↓ step a row (the field
+  // is one line, they have nothing else to do), ← / → a column once the
+  // caret is at that end of the text or the whole text is selected, as a
+  // cell opens. None past the table's edge or with a modifier, which keeps
+  // the field's own (Shift selects, Ctrl / Alt / Cmd jump).
+  const arrowCell = (e, ce) => {
+    if (e.shiftKey || e.ctrlKey || e.altKey || e.metaKey) return null;
+    const { selectionStart: a, selectionEnd: b, value } = e.currentTarget;
+    const all = a === 0 && b === value.length;
+    const step = {
+      ArrowUp: [-1, 0], ArrowDown: [1, 0],
+      ArrowLeft: all || b === 0 ? [0, -1] : null,
+      ArrowRight: all || a === value.length ? [0, 1] : null,
+    }[e.key];
+    if (!step) return null;
+    const row = ce.row + step[0], col = ce.col + step[1];
+    const nRows = (model?.body.length || 0) + 1, nCols = model?.header.length || 1;
+    return row >= 0 && row < nRows && col >= 0 && col < nCols ? { row, col } : null;
+  };
+  // A cell reached without a rewrite keeps the same field: select its text
+  // as a newly mounted one does (onFocus), so every cell opens alike.
+  const cellInput = useRef(null);
+  useEffect(() => { cellInput.current?.select(); }, [cellEdit?.row, cellEdit?.col]);
+  // The field is the cell while its text fits, then grows right with it, up
+  // to the edge of the note's column (`room`), past which the text wraps and
+  // the field grows down over the rows below: a long address or a picture's
+  // source shows whole and the table keeps its shape. A caret asked for (a
+  // paste's) goes after what came in.
+  useLayoutEffect(() => {
+    const el = cellInput.current;
+    if (!el) return;
+    const { width, room } = cellEdit.rect;
+    const cs = getComputedStyle(el);
+    const chrome = el.offsetWidth - el.clientWidth + parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight);
+    const line = Math.ceil(textWidth(cellEdit.text, cs)) + chrome + 1;
+    el.style.width = `${Math.max(width, Math.min(line, room))}px`;
+    el.style.height = "auto";
+    el.style.height = `${el.scrollHeight + el.offsetHeight - el.clientHeight}px`;
+    if (cellEdit.caret != null) el.setSelectionRange(cellEdit.caret, cellEdit.caret);
+  }, [cellEdit?.text, cellEdit?.row, cellEdit?.col, cellEdit?.caret]);
+  // A picture (or any file) pasted into the field is uploaded and goes in at
+  // the caret as its markdown, as a paste in the note's editor brings one;
+  // the field moved on or closed by then, it is left out.
+  const pasteFiles = async (e) => {
+    const files = Array.from(e.clipboardData?.files || []);
+    if (!files.length) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const { selectionStart: a, selectionEnd: b } = e.currentTarget;
+    const { row, col } = cellEdit;
+    const md = (await uploadFilesAsLines(files)).join(" ");
+    if (!md) return;
+    setCellEdit((ce) => (ce && ce.row === row && ce.col === col
+      ? { ...ce, text: ce.text.slice(0, a) + md + ce.text.slice(b), caret: a + md.length } : ce));
+  };
   // Commit the open cell; `next` = cell to reopen after the rewrite (Tab).
   const commitCell = (next) => {
     const ce = cellEdit;
     if (!ce) return;
+    guideEvents.emit("table.edited");
     setCellEdit(null);
     if (next) _tableEditSession.set(editKey, next);
     else _tableEditSession.delete(editKey);
@@ -456,20 +464,36 @@ export function MdTableWrap({ idx, onEdit, model, editKey, children }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // The block row starts RAW editing on mousedown — intercept cell presses
-  // there (this wrapper is deeper, its mousedown bubbles first) so a table
-  // click edits the cell in place instead of dropping into markdown source.
-  function onCellMouseDown(e) {
-    if (!onEdit || !model || e.button !== 0) return;
+  // The cell a press or click on the table's text is on, or null.
+  const cellAt = (e) => {
+    if (!onEdit || !model || e.button !== 0) return null;
     const cell = e.target.closest?.("td,th");
-    if (!cell || !wrapRef.current?.contains(cell)) return;
-    if (e.target.closest("button, input, a")) return;
+    if (!cell || !wrapRef.current?.contains(cell) || e.target.closest("button, input, a")) return null;
+    return { row: cell.closest("tr").rowIndex, col: cell.cellIndex };
+  };
+  // The block row starts RAW editing on mousedown — a press on a cell stops
+  // there (this wrapper is deeper, its mousedown bubbles first), so a drag
+  // over the table's text selects it like any text, and a click (a press
+  // that did not move) edits the cell in place instead of dropping into the
+  // markdown source. With a cell open, a press on another moves the field
+  // there at once: a commit's rewrite remounts the table, and the click
+  // would land on the table it replaced.
+  const pressAt = useRef(null); // {x, y} of the press on a cell the click ends
+  function onCellMouseDown(e) {
+    const pos = cellAt(e);
+    pressAt.current = pos ? { x: e.clientX, y: e.clientY } : null;
+    if (!pos) return;
     e.stopPropagation();
+    if (!cellEdit) return;
     e.preventDefault();
-    const tr = cell.closest("tr");
-    const pos = { row: tr.rowIndex, col: cell.cellIndex };
-    if (cellEdit) commitCell(pos); // switch cells: commit, then reopen there
-    else openCell(pos.row, pos.col);
+    commitCell(pos);
+  }
+  function onCellClick(e) {
+    const pos = cellAt(e), at = pressAt.current;
+    pressAt.current = null;
+    if (!pos || !at || cellEdit || e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (Math.hypot(e.clientX - at.x, e.clientY - at.y) >= DRAG_MIN) return; // a drag: it selected text
+    openCell(pos.row, pos.col);
   }
   const counts = () => {
     const table = wrapRef.current?.querySelector("table");
@@ -519,7 +543,7 @@ export function MdTableWrap({ idx, onEdit, model, editKey, children }) {
   function handleDragMove(e) {
     const d = dragRef.current;
     if (!d) return;
-    if (!d.moved && Math.abs(e.clientX - d.startX) + Math.abs(e.clientY - d.startY) <= 4) return;
+    if (!d.moved && Math.abs(e.clientX - d.startX) + Math.abs(e.clientY - d.startY) < DRAG_MIN) return;
     d.moved = true;
     const wrap = wrapRef.current;
     const table = wrap?.querySelector("table");
@@ -579,32 +603,42 @@ export function MdTableWrap({ idx, onEdit, model, editKey, children }) {
   return (
     <div
       className={`mdTableWrap${onEdit ? " mdTableEditable" : ""}`}
+      data-guide={onEdit ? "notes.table" : undefined}
+      data-guide-recent={recent ? "" : undefined}
       ref={wrapRef}
-      onMouseOver={onOver}
+      // A finger's touch places the handles as a pointer's hover does, and
+      // they stay after it lifts (its pointerleave comes with the lift).
+      onPointerOver={onOver}
       onMouseLeave={() => setHover(null)}
       onMouseDown={onCellMouseDown}
+      onClick={onCellClick}
     >
       <div className="mdTableScroll">
         <table>{children}</table>
       </div>
       {cellEdit ? (
-        <input
+        <textarea
+          ref={cellInput}
           className="mdTableCellInput"
-          style={{
-            left: cellEdit.rect.left, top: cellEdit.rect.top,
-            width: cellEdit.rect.width, height: cellEdit.rect.height,
-          }}
+          rows={1}
+          style={{ left: cellEdit.rect.left, top: cellEdit.rect.top, minHeight: cellEdit.rect.height }}
           autoFocus
           value={cellEdit.text}
-          onChange={(e) => setCellEdit({ ...cellEdit, text: e.target.value })}
+          onChange={(e) => setCellEdit({ ...cellEdit, text: e.target.value, caret: null })}
+          onPaste={pasteFiles}
           onFocus={(e) => e.target.select()}
           onMouseDown={stop}
           onClick={stop}
           onKeyDown={(e) => {
             e.stopPropagation();
+            if (composing(e)) return;
             if (e.key === "Enter") { e.preventDefault(); commitCell(null); }
             else if (e.key === "Escape") { e.preventDefault(); _tableEditSession.delete(editKey); setCellEdit(null); }
             else if (e.key === "Tab") { e.preventDefault(); commitCell(nextCell(cellEdit, e.shiftKey)); }
+            else {
+              const next = arrowCell(e, cellEdit);
+              if (next) { e.preventDefault(); commitCell(next); }
+            }
           }}
           // Window-level blur (Alt+Tab) keeps the cell session; the browser
           // refocuses the input when the app returns.
@@ -613,22 +647,31 @@ export function MdTableWrap({ idx, onEdit, model, editKey, children }) {
       ) : null}
       {onEdit ? (
         <>
-          <button type="button" className="mdTableAdd mdTableAddCol" title="Add column"
+          <button type="button" className="mdTableAdd mdTableAddCol" title={t("Add column")}
             onMouseDown={stop}
             onClick={(e) => { stop(e); onEdit(idx, { type: "addCol", at: counts().nCols }); }}>+</button>
-          <button type="button" className="mdTableAdd mdTableAddRow" title="Add row"
+          <button type="button" className="mdTableHandle mdTableCorner" data-guide="notes.tableCorner"
+            title={t("Select the table: move, copy or delete it")} aria-label={t("Table options")}
+            onClick={(e) => {
+              stop(e);
+              if (objectMenu) objectMenu.openMenu(e);
+              else setMenu({ x: e.clientX, y: e.clientY, kind: "table" });
+            }}>
+            <GridIcon size={10} aria-hidden="true" />
+          </button>
+          <button type="button" className="mdTableAdd mdTableAddRow" title={t("Add row")} data-guide="notes.tableAdd"
             onMouseDown={stop}
             onClick={(e) => { stop(e); onEdit(idx, { type: "addRow", at: counts().nBody }); }}>+</button>
           {hover ? (
             <>
               <button type="button" className="mdTableHandle mdTableColHandle"
-                style={{ left: hover.colX }} title="Drag to move · click for options"
+                style={{ left: hover.colX }} title={t("Drag to move · click for options")}
                 onMouseDown={stop}
                 onPointerDown={handleDown("col")} onPointerMove={handleDragMove}
                 onPointerUp={handleUp} onPointerCancel={cancelDrag}>⋯</button>
               <button type="button" className="mdTableHandle mdTableRowHandle"
                 style={{ top: hover.rowY }}
-                title={hover.row > 0 ? "Drag to move · click for options" : "Row options"}
+                title={hover.row > 0 ? t("Drag to move · click for options") : t("Row options")}
                 onMouseDown={stop}
                 onPointerDown={handleDown("row")} onPointerMove={handleDragMove}
                 onPointerUp={handleUp} onPointerCancel={cancelDrag}>⋮</button>
@@ -646,24 +689,30 @@ export function MdTableWrap({ idx, onEdit, model, editKey, children }) {
                 <Segmented
                   value={model?.aligns?.[menu.at] ?? null}
                   onChange={(dir) => pick({ type: "align", col: menu.at, dir })}
-                  options={[["left", "", AlignLeftIcon, "Align left"],
-                    ["center", "", AlignCenterIcon, "Align center"],
-                    ["right", "", AlignRightIcon, "Align right"]]}
+                  options={[["left", "", AlignLeftIcon, t("Align left")],
+                    ["center", "", AlignCenterIcon, t("Align center")],
+                    ["right", "", AlignRightIcon, t("Align right")]]}
                 />
               </div>
-              <MenuItem icon={PlusIcon} onClick={() => pick({ type: "addCol", at: menu.at })}>Insert left</MenuItem>
-              <MenuItem icon={PlusIcon} onClick={() => pick({ type: "addCol", at: menu.at + 1 })}>Insert right</MenuItem>
-              <MenuItem danger icon={Trash2Icon} onClick={() => pick({ type: "delCol", at: menu.at })}>Delete column</MenuItem>
+              <MenuItem icon={PlusIcon} onClick={() => pick({ type: "addCol", at: menu.at })}>{t("Insert left")}</MenuItem>
+              <MenuItem icon={PlusIcon} onClick={() => pick({ type: "addCol", at: menu.at + 1 })}>{t("Insert right")}</MenuItem>
+              <MenuItem danger icon={Trash2Icon} onClick={() => pick({ type: "delCol", at: menu.at })}>{t("Delete column")}</MenuItem>
+            </ContextMenu>
+          ) : null}
+          {menu?.kind === "table" ? (
+            <ContextMenu x={menu.x} y={menu.y} onClose={() => setMenu(null)} aria-label={t("Table options")}>
+              <MenuItem icon={CopyIcon} onClick={() => { setMenu(null); if (model) copyText(serializeTable(model)); }}>{t("Copy table")}</MenuItem>
+              <MenuItem danger icon={Trash2Icon} onClick={() => pick({ type: "deleteTable" })}>{t("Delete table")}</MenuItem>
             </ContextMenu>
           ) : null}
           {menu?.kind === "row" ? (
             <ContextMenu x={menu.x} y={menu.y} onClose={() => setMenu(null)}>
               {menu.at > 0 ? (
-                <MenuItem icon={PlusIcon} onClick={() => pick({ type: "addRow", at: menu.at - 1 })}>Insert above</MenuItem>
+                <MenuItem icon={PlusIcon} onClick={() => pick({ type: "addRow", at: menu.at - 1 })}>{t("Insert above")}</MenuItem>
               ) : null}
-              <MenuItem icon={PlusIcon} onClick={() => pick({ type: "addRow", at: menu.at })}>Insert below</MenuItem>
+              <MenuItem icon={PlusIcon} onClick={() => pick({ type: "addRow", at: menu.at })}>{t("Insert below")}</MenuItem>
               {menu.at > 0 ? (
-                <MenuItem danger icon={Trash2Icon} onClick={() => pick({ type: "delRow", at: menu.at - 1 })}>Delete row</MenuItem>
+                <MenuItem danger icon={Trash2Icon} onClick={() => pick({ type: "delRow", at: menu.at - 1 })}>{t("Delete row")}</MenuItem>
               ) : null}
             </ContextMenu>
           ) : null}

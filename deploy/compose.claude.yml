@@ -1,0 +1,15 @@
+# Optional overlay; do not include this in the initial Gamma bootstrap.
+services:
+  gamma:
+    environment:
+      PUID: "${GAMMA_WEB_UID:?Set the host worker UID}"
+      PGID: "${GAMMA_WEB_GID:?Set the host worker GID}"
+      GAMMA_CLAUDE_TEST_OWNER: "${GAMMA_CLAUDE_TEST_OWNER:?Set the Gamma account ID}"
+      GAMMA_CLAUDE_TEST_SOCKET: /run/gamma-claude/worker.sock
+    volumes:
+      - type: bind
+        source: "${GAMMA_CLAUDE_SOCKET_DIR:-/var/lib/gamma-claude-socket}"
+        target: /run/gamma-claude
+        read_only: true
+        bind:
+          create_host_path: false

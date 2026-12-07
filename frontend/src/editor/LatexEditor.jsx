@@ -1,16 +1,20 @@
 // LaTeX editing aids for the block editor, modeled on Overleaf/VSCode:
 // a live KaTeX preview of the math span being typed, docked to the editor
-// column above the caret line, and \command autocompletion (Tab/Enter to
-// accept). The catalog and matching live in editor/latexCompletion.js
+// column above the caret line, and \command autocompletion (Tab accepts;
+// Enter keeps its own job). The catalog and matching live in editor/latexCompletion.js
 // (re-exported here); this file holds the two presentational components and
 // their placement. editor/BlockTree.jsx owns the state and key handling.
-import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
+import React, { useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import katex from "katex";
 import { escapedAt } from "./latexInput";
+import { editBarSpace } from "./EditBar";
+import { useFloatingPosition, surfaceSize } from "../shared/ui/placement.js";
+import { t } from "../shared/i18n/i18n.js";
+import { guideEvents } from "../guide/events.js";
 
 export {
-  latexCompletions, envCompletions, fuzzyScore, insertionFor,
+  latexCompletions, envCompletions, insertionFor,
   latexCompletionEdit, findMathAtCursor, mathTabJump,
 } from "./latexCompletion";
 
@@ -39,8 +43,10 @@ const sampleFor = (c) => c.sample
 
 // Placement of a caret-anchored tip: measure its ACTUAL size after render (a
 // worst-case clamp against max-width shoved narrow tips far left of the
-// caret near the right window edge) and keep it inside the viewport.
-// useLayoutEffect runs pre-paint, so the off-screen first pass never shows.
+// caret near the right window edge) and keep it inside the viewport. It is
+// placed before it is painted, so the off-screen first pass never shows,
+// and again in the frame its size changes or the page scrolls
+// (useFloatingPosition, shared/ui/placement.js).
 //
 // The anchor is {left, top, bottom} of the caret, optionally with
 // getRect() for a fresh measurement. A `dock` rect ({left, right} of the
@@ -53,53 +59,30 @@ const sampleFor = (c) => c.sample
 // screen), then to the viewport edge.
 export function useCaretAnchored(anchor, preferAbove, deps) {
   const ref = useRef(null);
-  const [style, setStyle] = useState({ left: -9999, top: 0 });
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    let frame;
+  const pos = useFloatingPosition(ref, (el) => {
     const viewport = window.visualViewport;
-    const place = () => {
-      const x = viewport?.offsetLeft || 0, y = viewport?.offsetTop || 0;
-      const width = viewport?.width || window.innerWidth;
-      const height = viewport?.height || window.innerHeight;
-      const rect = anchor.getRect?.() || anchor;
-      const dock = rect.dock && rect.dock.right - rect.dock.left >= 240 ? rect.dock : null;
-      el.style.setProperty("--caret-max-width",
-        `${Math.max(0, dock ? Math.min(dock.right - dock.left, width - 16) : width - 16)}px`);
-      el.style.setProperty("--caret-max-height", `${Math.max(0, height - 16)}px`);
-      const { width: w, height: h } = el.getBoundingClientRect();
-      const left = Math.max(x + 8, Math.min(dock ? dock.left : rect.left, x + width - w - 8));
-      const fits = (t) => t >= y + 8 && t + h <= y + height - 8;
-      const above = (b) => b - h - 6, below = (b) => b + 6;
-      const first = preferAbove ? above(rect.top) : below(rect.bottom);
-      const second = preferAbove ? below(rect.bottom) : above(rect.top);
-      const spans = rect.caretTop != null && (rect.caretTop !== rect.top || rect.caretBottom !== rect.bottom);
-      const candidates = [first, second,
-        ...(spans ? [above(rect.caretTop), below(rect.caretBottom)] : [])];
-      const desired = candidates.find(fits) ?? first;
-      const top = Math.max(y + 8, Math.min(desired, y + height - h - 8));
-      setStyle((prev) => prev.left === left && prev.top === top ? prev : { left, top });
-    };
-    const schedule = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(place); };
-    place();
-    const observer = new ResizeObserver(schedule);
-    observer.observe(el);
-    window.addEventListener("resize", schedule);
-    window.addEventListener("scroll", schedule, true);
-    viewport?.addEventListener("resize", schedule);
-    viewport?.addEventListener("scroll", schedule);
-    return () => {
-      cancelAnimationFrame(frame);
-      observer.disconnect();
-      window.removeEventListener("resize", schedule);
-      window.removeEventListener("scroll", schedule, true);
-      viewport?.removeEventListener("resize", schedule);
-      viewport?.removeEventListener("scroll", schedule);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [anchor.left, anchor.top, anchor.bottom, anchor.getRect, preferAbove, ...deps]);
-  return [ref, style];
+    const x = viewport?.offsetLeft || 0, y = viewport?.offsetTop || 0;
+    const width = viewport?.width || window.innerWidth;
+    // the touch editing bar takes the bottom of the view (EditBar.jsx)
+    const height = (viewport?.height || window.innerHeight) - editBarSpace();
+    const rect = anchor.getRect?.() || anchor;
+    const dock = rect.dock && rect.dock.right - rect.dock.left >= 240 ? rect.dock : null;
+    el.style.setProperty("--caret-max-width",
+      `${Math.max(0, dock ? Math.min(dock.right - dock.left, width - 16) : width - 16)}px`);
+    el.style.setProperty("--caret-max-height", `${Math.max(0, height - 16)}px`);
+    const { width: w, height: h } = surfaceSize(el);
+    const left = Math.max(x + 8, Math.min(dock ? dock.left : rect.left, x + width - w - 8));
+    const fits = (t) => t >= y + 8 && t + h <= y + height - 8;
+    const above = (b) => b - h - 6, below = (b) => b + 6;
+    const first = preferAbove ? above(rect.top) : below(rect.bottom);
+    const second = preferAbove ? below(rect.bottom) : above(rect.top);
+    const spans = rect.caretTop != null && (rect.caretTop !== rect.top || rect.caretBottom !== rect.bottom);
+    const candidates = [first, second,
+      ...(spans ? [above(rect.caretTop), below(rect.caretBottom)] : [])];
+    const desired = candidates.find(fits) ?? first;
+    return { left, top: Math.max(y + 8, Math.min(desired, y + height - h - 8)) };
+  }, [anchor.left, anchor.top, anchor.bottom, anchor.getRect, preferAbove, ...deps], { follow: true });
+  return [ref, pos || { left: -9999, top: 0 }];
 }
 
 // A caret mark for the preview (LaTeX Workshop's hover preview draws one
@@ -109,7 +92,10 @@ export function useCaretAnchored(anchor, preferAbove, deps) {
 // a \begin{…}/\end{…} name, or an optional [] argument — and the preview
 // falls back to the unmarked source when KaTeX still rejects the marked one
 // (its render carries a katex-error span; both renders are memoized).
-const CARET_MARK = "\\textcolor{#3b82f6}{\\vert}";
+// The bar is `|`, not `\vert`: `|` is a bar in math and in text mode alike,
+// while `\vert` is math-only and inside \text{…} KaTeX prints it as red
+// source, which carries no katex-error span to fall back on.
+const CARET_MARK = "\\textcolor{#3b82f6}{|}";
 export function withCaretMark(tex, caret) {
   if (caret == null || caret < 0 || caret > tex.length) return null;
   const before = tex.slice(0, caret), after = tex.slice(caret);
@@ -135,13 +121,16 @@ export function MathLivePreview({ tex, display, anchor, caret }) {
     if (!html || html.includes("katex-error")) html = renderKatex(src, display);
   }
   const [ref, style] = useCaretAnchored(anchor, true, [tex, display, html]);
+  const shown = !!html;
+  useEffect(() => { if (shown) guideEvents.emit("math.previewed"); }, [shown]);
   if (!html) return null;
   return createPortal(
     <div
       ref={ref}
       className="mathPreviewTip"
+      data-guide="editor.mathPreview"
       role="region"
-      aria-label="Equation preview"
+      aria-label={t("Equation preview")}
       onMouseDown={(e) => { e.preventDefault(); e.stopPropagation(); }}
       onClick={(e) => e.stopPropagation()}
       style={style}
@@ -150,7 +139,28 @@ export function MathLivePreview({ tex, display, anchor, caret }) {
   );
 }
 
-// The \command completion popup: rendered glyph + command name per row.
+// `text` with the letters at `at` (ascending indices) marked in search's
+// look (mark.searchMark), a run of neighbours one mark: what the typed
+// letters matched in a caret popup's row (this one's, the "/" menu's).
+export function Matched({ text, at }) {
+  if (!at?.length) return text;
+  const parts = [];
+  let from = 0;
+  for (let k = 0; k < at.length;) {
+    let end = k;
+    while (end + 1 < at.length && at[end + 1] === at[end] + 1) end++;
+    if (at[k] > from) parts.push(text.slice(from, at[k]));
+    parts.push(<mark key={k} className="searchMark">{text.slice(at[k], at[end] + 1)}</mark>);
+    from = at[end] + 1;
+    k = end + 1;
+  }
+  parts.push(text.slice(from));
+  return parts.map((p, i) => <React.Fragment key={i}>{p}</React.Fragment>);
+}
+
+// The \command completion popup: rendered glyph + command name per row, the
+// letters the typed ones matched marked (latexCompletion.js `match.at`), so
+// "\rm" shows why it offers \mathrm.
 export function LatexAcPopup({ items, selected, anchor, onPick }) {
   const [listRef, style] = useCaretAnchored(anchor, false, [items]);
   useEffect(() => {
@@ -175,7 +185,8 @@ export function LatexAcPopup({ items, selected, anchor, onPick }) {
           >
             <span className="latexAcGlyph" dangerouslySetInnerHTML={{ __html: glyph || "" }} />
             <span className="latexAcName">
-              {c.env ? `\\begin{${c.name}}${c.arg}` : `\\${c.name}${"{}".repeat(c.args || 0)}`}
+              {c.env ? "\\begin{" : "\\"}<Matched text={c.name} at={c.match?.at} />
+              {c.env ? `}${c.arg}` : "{}".repeat(c.args || 0)}
             </span>
           </button>
         );

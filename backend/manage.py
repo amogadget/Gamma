@@ -4,27 +4,44 @@ from the backend/ directory, with the server STOPPED for anything that moves
 files (migrate on Windows, delete-user).
 
 Usage:
-  python manage.py create-user <username> [password]
+  python manage.py create-user <username> [password]   # no password: set one later with set-password
   python manage.py set-password <username> <password>
   python manage.py set-admin <username> <on|off>   # admin = privilege flag, manages users in the GUI
   python manage.py list-identities | link-identity <user> <sub> <username> [email] | unlink-identity <user>
                                                    # Sign in with Gamma Cloud (docs/dev/cloud_accounts.md)
+  python manage.py hosted-sync                     # a hosted container (GAMMA_HOSTED=1): fetch the plan's
+                                                   #   limits from Gamma Cloud now and print them
   python manage.py rename-user <old> <new>
-  python manage.py delete-user <username>          # + the workspaces only they owned
+  python manage.py delete-user <username>          # + the workspaces only they owned (guests too;
+                                                   #   a final copy of each goes to backups/deleted/)
   python manage.py list-users
   python manage.py list-workspaces                 # every workspace, access, members, size
   python manage.py create-workspace <name> <owner> [shared [public [viewer|editor]]]
   python manage.py set-member <workspace-id> <username> <owner|editor|viewer|none>
   python manage.py set-access <workspace-id> <private|public> [viewer|editor]
-  python manage.py reset-guest                     # wipe guest data (auto-runs daily)
-  python manage.py setup                           # idempotent: guest account + missing workspace files
-  python manage.py migrate [--status] [--dry-run]  # upgrade the data directory (also runs at server start)
+  python manage.py sweep-guests [--all]            # delete expired guest accounts now (--all: every guest)
+  python manage.py set-option <name> <value> ...   # server options of Settings (gamma/server_options.py)
+  python manage.py cloud-client drive [--desktop] <id> <secret>  # this server's own Google app for Drive, in place of Gamma's
+  python manage.py cloud-client onedrive <id>                    # ... its own Microsoft app for OneDrive (no secret)
+  python manage.py cloud-client <drive|onedrive> [--desktop] --remove  # back to Gamma's
+  python manage.py setup                           # idempotent: missing personal workspaces + workspace files
+  python manage.py migrate [--status] [--dry-run] [--global-only]
+                                                   # upgrade the data directory (also runs at server start),
+                                                   #   then every workspace (--global-only: leave those to the
+                                                   #   server, which upgrades each as it is opened)
   python manage.py backups                         # list the snapshots under backups/
   python manage.py backups --create [--uploads] [--label x]   # take one now (databases; + uploads)
   python manage.py backups --restore <name>        # copy one back over the data dir (server stopped!)
-  python manage.py backups --delete <name> | --prune
+  python manage.py backups --delete <name> | --prune   # --prune: old pre-upgrade snapshots only
+  python manage.py offsite --list [<workspace-id>|users]   # the off-site copies in the bucket
+  python manage.py offsite --restore <workspace-id|users|all> [--at <stamp>] [--uploads]
+                                                   # put copies back in place (server stopped!); the files
+                                                   #   there are moved aside as <name>.pre-restore-<time>;
+                                                   #   --uploads: also the files uploads/ lacks
+  python manage.py litestream-config [--out <path>]   # a litestream.yml for the off-site bucket
 
-Respects GAMMA_DATA_DIR (defaults to the repo's data/ folder).
+Respects GAMMA_DATA_DIR (defaults to the repo's data/ folder). Commands
+name accounts by username; storage names them by id (``users.id``).
 """
 
 import re
@@ -34,9 +51,9 @@ import bcrypt
 
 import json
 
-from gamma import backups as backups_mod, cloud_auth, migrations, workspaces
-from gamma.db import SchemaOutdated, connect_users_db, page_now, ws_dir
-from gamma.seed import create_account, ensure_guest_user, reset_guest_data
+from gamma import backups as backups_mod, cloud_auth, cloud_sync, guests, migrations, net_proxy, workspaces
+from gamma.db import SchemaOutdated, account_id, connect_users_db, ws_dir
+from gamma.seed import create_account
 
 
 def _guard_schema():
@@ -58,7 +75,7 @@ def create_user(username, password=None):
             print(f"User '{username}' already exists.")
             return
     ws = create_account(username, password)
-    tag = " (no password)" if not password else ""
+    tag = " (no password yet: set one with set-password)" if not password else ""
     print(f"Created user '{username}'{tag} with personal workspace {ws}")
 
 
@@ -93,20 +110,28 @@ def set_member(ws, username, role):
     if not workspaces.get(ws):
         print(f"Workspace '{ws}' not found.")
         return
+    account = _account(username)
+    if not account:
+        print(f"User '{username}' not found.")
+        return
     try:
         if role == "none":
-            workspaces.remove_member(ws, username)
+            workspaces.remove_member(ws, account[0])
             print(f"Removed '{username}' from workspace {ws}.")
         else:
-            workspaces.set_member(ws, username, role, by="manage.py")
+            workspaces.set_member(ws, account[0], role, by="")
             print(f"'{username}' is now {role} of workspace {ws}.")
     except ValueError as e:
         print(f"Refused: {e}")
 
 
 def create_workspace(name, owner, kind="personal", access="private", public_role="viewer"):
+    account = _account(owner)
+    if not account:
+        print(f"User '{owner}' not found.")
+        return
     try:
-        info = workspaces.create(name, owner, kind=kind, by="manage.py", access=access, public_role=public_role)
+        info = workspaces.create(name, account[0], kind=kind, access=access, public_role=public_role)
     except ValueError as e:
         print(f"Refused: {e}")
         return
@@ -127,73 +152,124 @@ def set_access(ws, access, public_role=None):
           + (f" (everyone {info['public_role']})." if info["access"] == "public" else "."))
 
 
+def _account(username) -> tuple[str, bool] | None:
+    """``(id, is_guest)`` of the account named ``username``, None when there
+    is no such account."""
+    with connect_users_db() as conn:
+        row = conn.execute("SELECT id, is_guest FROM users WHERE username = ?", (username,)).fetchone()
+    return (row[0], bool(row[1])) if row else None
+
+
 def set_admin(username, value):
     if value not in ("on", "off"):
         print("Usage: python manage.py set-admin <username> <on|off>")
         return
-    if username == "guest":
-        print("The guest account cannot be an admin.")
+    account = _account(username)
+    if not account:
+        print(f"User '{username}' not found.")
+        return
+    if account[1]:
+        print("A guest account cannot be an admin.")
         return
     with connect_users_db() as conn:
-        if not conn.execute("SELECT 1 FROM users WHERE username = ?", (username,)).fetchone():
-            print(f"User '{username}' not found.")
-            return
-        conn.execute("UPDATE users SET is_admin = ? WHERE username = ?",
-                     (1 if value == "on" else 0, username))
+        conn.execute("UPDATE users SET is_admin = ? WHERE id = ?", (1 if value == "on" else 0, account[0]))
         conn.commit()
     print(f"Admin privilege {'granted to' if value == 'on' else 'revoked from'} '{username}'.")
 
 
 def delete_user(username):
-    if username == "guest":
-        print("Use 'reset-guest' to reset the guest account.")
+    account = _account(username)
+    if not account:
+        print(f"User '{username}' not found.")
         return
-    with connect_users_db() as conn:
-        if not conn.execute("SELECT 1 FROM users WHERE username = ?", (username,)).fetchone():
-            print(f"User '{username}' not found.")
-            return
-        held = cloud_auth.refresh_token_of(username)
-        conn.execute("DELETE FROM sessions WHERE username = ?", (username,))
-        conn.execute("DELETE FROM identities WHERE username = ?", (username,))
-        conn.commit()
-    cloud_auth.revoke_refresh(held)
-    deleted = workspaces.delete_account_workspaces(username)
-    with connect_users_db() as conn:
-        conn.execute("DELETE FROM users WHERE username = ?", (username,))
-        conn.commit()
-    print(f"Deleted user '{username}'" + (f" and workspace(s) {', '.join(deleted)}" if deleted else ""))
+    try:
+        deleted = workspaces.delete_account(account[0], release_now=True)
+    except workspaces.FinalCopyError as e:
+        print(f"Refused: {e}")
+        sys.exit(2)
+    print(f"Deleted user '{username}'" + (f" and workspace(s) {', '.join(deleted)}" if deleted else "")
+          + (" (a final copy of each is in backups/deleted/)" if deleted else ""))
 
 
-def reset_guest():
-    """Wipe guest databases and sessions, then recreate fresh."""
-    with connect_users_db() as conn:
-        conn.execute("DELETE FROM sessions WHERE username = 'guest'")
-        conn.commit()
-    ensure_guest_user()
-    reset_guest_data()
-    print("Guest account reset.")
+def sweep_guests(everyone=False):
+    """Delete the guest accounts past their lifetime now (the server's
+    sweeper does it every 10 minutes); ``--all`` deletes every guest."""
+    gone = guests.delete_expired(everyone=everyone)
+    print(f"Deleted {len(gone)} guest account(s)" + (f": {', '.join(gone)}" if gone else "."))
+
+
+def cloud_client(args):
+    """An OAuth client of this server's own for a cloud's backups, in place
+    of Gamma's (gamma/cloud_account.py): ``drive`` takes a Google client's
+    ID and secret, the "TVs and Limited Input devices" one a code is asked
+    through, or with ``--desktop`` the "Desktop app" one of Google's page on
+    this computer; ``onedrive`` a Microsoft public client's ID, no secret,
+    which does both. ``--remove`` goes back to Gamma's. A change of client
+    disconnects that cloud."""
+    from gamma import cloud_account
+
+    desktop = "--desktop" in args
+    args = [a for a in args if a != "--desktop"]
+    usage = ("Usage: python manage.py cloud-client drive [--desktop] <client-id> <client-secret> | "
+             "cloud-client onedrive <client-id> | cloud-client <cloud> [--desktop] --remove")
+    if not args or args[0] not in cloud_account.ACCOUNTS:
+        print(usage)
+        sys.exit(1)
+    cloud, rest = cloud_account.ACCOUNTS[args[0]], args[1:]
+    try:
+        if rest == ["--remove"]:
+            cloud.remove_client(desktop=desktop)
+            print(f"{cloud.name} uses Gamma's app again.")
+        elif 1 <= len(rest) <= 2:
+            cloud.set_client(*rest, desktop=desktop)
+            print(f"{cloud.name} uses this server's own app.")
+        else:
+            print(usage)
+            sys.exit(1)
+    except ValueError as e:
+        print(e)
+        sys.exit(1)
+
+
+def set_options(args):
+    """Server options of Settings (gamma/server_options.py) as name/value
+    pairs, all checked before any is saved: an admin's way without the
+    page, and the browser suite's before a server starts."""
+    from gamma import server_options
+
+    if not args or len(args) % 2:
+        print("Usage: python manage.py set-option <name> <value> [<name> <value> ...]; names: "
+              + ", ".join(server_options.OPTIONS))
+        sys.exit(1)
+    try:
+        server_options.update(dict(zip(args[::2], args[1::2])))
+    except ValueError as e:
+        print(e)
+        sys.exit(1)
+    print("Set " + ", ".join(args[::2]) + ".")
 
 
 def rename_user(old, new):
-    """Rename an account: every row that names it. Sessions and share tokens
-    keep working; no files move (workspace directories are named by id)."""
-    from gamma.routers.admin import rename_account_rows
+    """Rename an account: its username (and a personal workspace named
+    after it). Everything else names the account by its id, so sessions,
+    share links, tokens and tasks keep working and no file moves."""
+    from gamma.routers.admin import rename_account
 
-    if old == "guest":
-        print("The guest account cannot be renamed.")
+    account = _account(old)
+    if not account:
+        print(f"User '{old}' not found.")
+        return
+    if account[1]:
+        print("A guest account cannot be renamed.")
         return
     if not re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", new):
         print("New username must be 1-64 chars of letters, digits, '_', '.', '-'.")
         return
     with connect_users_db() as conn:
-        if not conn.execute("SELECT 1 FROM users WHERE username = ?", (old,)).fetchone():
-            print(f"User '{old}' not found.")
-            return
-        if conn.execute("SELECT 1 FROM users WHERE username = ?", (new,)).fetchone():
+        if account_id(conn, new):
             print(f"User '{new}' already exists.")
             return
-        rename_account_rows(conn, old, new)
-        conn.commit()
+        rename_account(conn, account[0], new)
     print(f"Renamed user '{old}' -> '{new}'")
 
 
@@ -202,14 +278,15 @@ def set_password(username, password):
         print("Password cannot be empty.")
         return
     with connect_users_db() as conn:
-        if not conn.execute("SELECT 1 FROM users WHERE username = ?", (username,)).fetchone():
+        user_id = account_id(conn, username)
+        if not user_id:
             print(f"User '{username}' not found.")
             return
         pwhash = bcrypt.hashpw(password.encode(), bcrypt.gensalt()).decode()
-        conn.execute("UPDATE users SET password_hash = ? WHERE username = ?", (pwhash, username))
+        conn.execute("UPDATE users SET password_hash = ? WHERE id = ?", (pwhash, user_id))
         # Match the admin API: a password reset invalidates existing access.
-        conn.execute("DELETE FROM sessions WHERE username = ?", (username,))
-        conn.execute("DELETE FROM integration_tokens WHERE username = ?", (username,))
+        conn.execute("DELETE FROM sessions WHERE user_id = ?", (user_id,))
+        conn.execute("DELETE FROM integration_tokens WHERE user_id = ?", (user_id,))
         conn.commit()
     print(f"Password set for '{username}'.")
 
@@ -217,8 +294,9 @@ def set_password(username, password):
 def list_identities():
     """Which accounts are linked to a Gamma Cloud account."""
     with connect_users_db() as conn:
-        rows = conn.execute("SELECT username, subject, email, claims, last_login_at FROM identities "
-                            "WHERE provider = ? ORDER BY username", (cloud_auth.PROVIDER,)).fetchall()
+        rows = conn.execute("SELECT u.username, i.subject, i.email, i.claims, i.last_login_at FROM identities i "
+                            "JOIN users u ON u.id = i.user_id WHERE i.provider = ? ORDER BY u.username",
+                            (cloud_auth.PROVIDER,)).fetchall()
     if not rows:
         print("No account is linked to Gamma Cloud.")
     for username, subject, email, claims, last in rows:
@@ -229,75 +307,123 @@ def list_identities():
 def link_identity(username, subject, cloud_username, email=""):
     """Link an account to a Gamma Cloud subject by hand (the sign-in flow
     does it itself; this is for a locked-out admin)."""
+    account = _account(username)
+    if not account:
+        print(f"User '{username}' not found.")
+        return
+    if account[1]:
+        print("A guest account cannot be linked.")
+        return
     with connect_users_db() as conn:
-        row = conn.execute("SELECT is_guest FROM users WHERE username = ?", (username,)).fetchone()
-        if not row:
-            print(f"User '{username}' not found.")
-            return
-        if row[0]:
-            print("The guest account cannot be linked.")
-            return
-        cloud_auth.link(conn, username, {"sub": subject, "preferred_username": cloud_username, "email": email,
-                                         "email_verified": True})
+        cloud_auth.link(conn, account[0], {"sub": subject, "preferred_username": cloud_username, "email": email,
+                                           "email_verified": True})
         conn.commit()
     print(f"Linked '{username}' to Gamma Cloud subject {subject} (cloud username {cloud_username}).")
 
 
 def unlink_identity(username):
     """Detach an account's Gamma Cloud identity and sign it out everywhere."""
-    held = cloud_auth.refresh_token_of(username)
+    account = _account(username)
+    if not account:
+        print(f"User '{username}' not found.")
+        return
+    subject, held = cloud_auth.grant_of(account[0])
     with connect_users_db() as conn:
-        if not cloud_auth.unlink(conn, username):
+        if not cloud_auth.unlink(conn, account[0]):
             print(f"'{username}' is not linked to Gamma Cloud.")
             return
-        conn.execute("DELETE FROM sessions WHERE username = ?", (username,))
+        conn.execute("DELETE FROM sessions WHERE user_id = ?", (account[0],))
         conn.commit()
-    cloud_auth.revoke_refresh(held)
+    cloud_sync.release(subject, held)
     print(f"Unlinked '{username}'. Set a password with set-password if it has none.")
 
 
+def hosted_sync():
+    """One sync of a hosted container's plan limits (gamma/hosted.py). A
+    running server keeps the answer in memory: it takes this one at its own
+    next sync (Settings → Server → Plan → Sync now, or within the hour)."""
+    from gamma import hosted
+
+    if not hosted.enabled():
+        print("GAMMA_HOSTED is not set: this is not a hosted Gamma server.")
+        sys.exit(1)
+    found = hosted.sync_now()
+    if found is None:
+        print(f"The sync failed (the last answer stands): {hosted.pane()['last_failure']['error']}")
+        sys.exit(2)
+    print(json.dumps(found, indent=2))
+
+
 def setup():
-    """Idempotent setup: the guest account, a personal workspace for every
-    account, missing workspace files recreated."""
+    """Idempotent setup: a personal workspace for every account, missing
+    workspace files recreated. Guest accounts are made per visitor by the
+    server (gamma/guests.py), never here."""
     with connect_users_db() as conn:
-        rows = conn.execute("SELECT username FROM users").fetchall()
-    for (user,) in rows:
-        ws = workspaces.ensure_personal(user, welcome=user == "guest")
+        rows = conn.execute("SELECT id, username, is_guest FROM users").fetchall()
+    for user_id, user, is_guest in rows:
+        ws = workspaces.ensure_personal(user_id, welcome=bool(is_guest))
         if not (ws_dir(ws) / "pages.db").exists():
             print(f"  repaired: created missing files for '{user}' ({ws})")
-    if not any(r[0] == "guest" for r in rows):
-        ensure_guest_user()
-        print("  created guest account")
     print("Setup complete.")
 
 
-def migrate(status_only: bool = False, dry_run: bool = False):
+def migrate(status_only: bool = False, dry_run: bool = False, global_only: bool = False):
     """Upgrade the data directory to this Gamma's schema version (also done
-    at every server start). ``--status`` only reports; ``--dry-run`` reports
-    what would run. On Windows stop the server first: an upgrade may move
-    directories that open database handles would lock."""
+    at every server start), then every workspace still behind on its own
+    steps, which the server otherwise runs as each workspace is opened and
+    in a background walk (``--global-only`` leaves them to it). ``--status``
+    only reports, with how many workspaces are behind; ``--dry-run``
+    reports what would run. On Windows stop the server first: an upgrade
+    may move directories that open database handles would lock."""
     st = migrations.status()
     if st["fresh"]:
         print("No data directory yet — nothing to migrate.")
         return
     print(f"Data directory schema version: {st['version']} (this Gamma: {st['target']})")
-    if not st["pending"]:
+    upgrade = st["version"] != st["target"]
+    pending = [f"{p['version']} {p['name']}" for p in st["pending"]] + [
+        f"{p['version']} {p['name']} (per workspace)" for p in st["workspace_steps"] if p["version"] > st["version"]]
+    if not upgrade:
         print("Up to date.")
-    else:
-        print("Pending steps: " + ", ".join(f"{p['version']} {p['name']}" for p in st["pending"]))
-    if status_only or not st["pending"]:
+    elif pending:  # none: a newer data directory, refused below
+        print("Pending steps: " + ", ".join(pending))
+    if st["workspace_steps"] and (status_only or dry_run):  # one read of every workspace's pages.db
+        print(f"Workspaces behind on their own steps: {len(migrations.workspaces_behind())}")
+    if status_only:
         return
-    try:
-        result = migrations.ensure_current(dry_run=dry_run)
-    except migrations.MigrationError as e:
-        print(f"Refused: {e}")
-        sys.exit(2)
+    if upgrade:
+        try:
+            result = migrations.ensure_current(dry_run=dry_run)
+        except migrations.MigrationError as e:
+            guide = migrations.guidance(e)
+            print(f"{guide['title']}.\n{guide['status']} {guide['summary']}")
+            for n, step in enumerate(guide["steps"], 1):
+                print(f"  {n}. {step}")
+            if guide["fallback"]["steps"]:
+                print(guide["fallback"]["lead"])
+                for step in guide["fallback"]["steps"]:
+                    print(f"  - {step}")
+            for line in guide["details"]:
+                print(f"  - {line}")
+            sys.exit(2)
+        if not dry_run:
+            print(f"Snapshot of the databases before the upgrade: {result['backup']}")
+            print("Applied: " + (", ".join(result["applied"]) or "no global step"))
+            print(f"Now at schema version {result['to']}.")
     if dry_run:
         print("Dry run: nothing changed.")
         return
-    print(f"Snapshot of the databases before the upgrade: {result['backup']}")
-    print("Applied: " + ", ".join(result["applied"]))
-    print(f"Now at schema version {result['to']}.")
+    if not st["workspace_steps"]:
+        return
+    if global_only:
+        print("The workspaces behind on their own steps are left to the server: it upgrades each as it is opened.")
+        return
+    done = migrations.upgrade_workspaces()
+    print(f"Workspaces upgraded: {len(done['upgraded'])}")
+    for ws, error in sorted(done["failed"].items()):
+        print(f"  {ws} failed: {error}")
+    if done["failed"]:
+        sys.exit(2)
 
 
 def backups(args: list):
@@ -310,6 +436,9 @@ def backups(args: list):
             b = backups_mod.create(label, uploads="--uploads" in args)
         except ValueError as e:
             print(f"Refused: {e}")
+            sys.exit(2)
+        except OSError as e:  # a full disk: the half-written copy is removed
+            print(f"The backup could not be written: {e}")
             sys.exit(2)
         print(f"Created {b['name']} ({b['size_bytes'] // (1024 * 1024)} MB, "
               f"{'with' if b.get('uploads') else 'without'} uploads)")
@@ -335,13 +464,95 @@ def backups(args: list):
         print("No backups.")
     for b in rows:
         print(f"  {b['name']}  schema v{b.get('schema_version', '?')}  {len(b.get('files', []))} db file(s)"
-              f"{' + uploads' if b.get('uploads') else ''}  {b['size_bytes'] // (1024 * 1024)} MB")
-    if "--prune" in args:
+              f"{' + uploads' if b.get('uploads') else ''}  {b['size_bytes'] // (1024 * 1024)} MB"
+              f"{'  (automatic)' if backups_mod.is_auto(b) else ''}"
+              f"{'  DAMAGED: ' + ', '.join(b['damaged']) if b.get('damaged') else ''}")
+    if "--prune" in args:  # the automatic (pre-upgrade) ones only; hand-made backups stay
         removed = backups_mod.prune_backups()
-        print("Pruned: " + (", ".join(removed) if removed else "nothing"))
+        print("Pruned automatic snapshots: " + (", ".join(removed) if removed else "nothing"))
+
+
+def offsite(args: list):
+    """List the off-site copies in the bucket, or restore some
+    (gamma/offsite.py; docs/dev/debugging.md "Off-site copies in a
+    bucket"). The bucket is the saved one or, after a lost disk, the one
+    the GAMMA_S3_* variables name."""
+    from gamma import offsite as off, s3
+
+    def arg(flag):
+        i = args.index(flag) if flag in args else -1
+        return args[i + 1] if 0 <= i < len(args) - 1 and not args[i + 1].startswith("--") else ""
+    files = None
+    try:
+        if "--restore" in args:
+            target = arg("--restore")
+            if not target:
+                print("Usage: python manage.py offsite --restore <workspace-id|users|all> [--at <stamp>] [--uploads]")
+                sys.exit(1)
+            done = off.restore(target, arg("--at") or None, uploads="--uploads" in args)
+            for r in done:
+                if "files" in r:
+                    print(f"Put {r['files']} file(s) ({r['bytes'] / (1 << 20):.1f} MB) from the bucket into "
+                          f"{r['label']}")
+                else:
+                    print(f"Restored {r['label']} from {r['stamp']}" +
+                          (f" (the file there is now {r['aside']})" if r["aside"] else ""))
+            print("Start the server; it migrates a copy older than this Gamma as it opens it.")
+            return
+        if "--list" not in args:
+            print("Usage: python manage.py offsite --list [<workspace-id>|users] | "
+                  "--restore <workspace-id|users|all> [--at <stamp>] [--uploads]")
+            sys.exit(1)
+        group = arg("--list") or None
+        held = off.listing(group)
+        if group and group != "users":
+            files = off.uploads_held(group)
+    except s3.S3ConfigError as e:
+        print(f"The bucket cannot be used: {e}")
+        sys.exit(2)
+    except ValueError as e:  # a RestoreError (nothing was changed), a bad workspace id
+        print(f"Refused: {e}")
+        sys.exit(2)
+    except OSError as e:  # the bucket out of reach, a file that would not move
+        print(f"Failed: {e}")
+        sys.exit(2)
+    if not held:
+        print("No copies." if group else
+              "No copies (Settings → Backups → Off-site copies, or GAMMA_S3_BUCKET; docs/dev/debugging.md).")
+    for label, gens in held.items():
+        if group:  # every copy of the group's databases
+            for stamp, size in reversed(gens):
+                print(f"  {stamp}  {label}  {size / (1 << 20):.1f} MB")
+        else:
+            stamp, size = gens[-1]
+            print(f"  {label}  {len(gens)} cop{'y' if len(gens) == 1 else 'ies'}, the newest {stamp} "
+                  f"({size / (1 << 20):.1f} MB)")
+    if files is not None:
+        print(f"  {group}/uploads  {files[0]} file(s) ({files[1] / (1 << 20):.1f} MB)")
+
+
+def litestream_config(args: list):
+    """Print, or write to ``--out``, a litestream.yml for the off-site
+    bucket naming every database there is now."""
+    from gamma import offsite as off
+
+    try:
+        text, count = off.litestream_config()
+    except ValueError as e:
+        print(f"Refused: {e}")
+        sys.exit(2)
+    out = args[args.index("--out") + 1] if "--out" in args and args.index("--out") + 1 < len(args) else ""
+    if not out:
+        sys.stdout.write(text)
+        return
+    from pathlib import Path
+
+    Path(out).write_text(text, encoding="utf-8")
+    print(f"Wrote {out}: {count} database(s). Restart Litestream to replicate them.")
 
 
 def main():
+    net_proxy.install()  # the commands' bare urlopens (Gamma Cloud) take the network proxy, as the server's do
     if len(sys.argv) < 2:
         print(__doc__)
         sys.exit(1)
@@ -349,10 +560,16 @@ def main():
     cmd = sys.argv[1]
     args = sys.argv[2:]
     if cmd == "migrate":
-        migrate(status_only="--status" in args, dry_run="--dry-run" in args)
+        migrate(status_only="--status" in args, dry_run="--dry-run" in args, global_only="--global-only" in args)
         return
     if cmd == "backups":
         backups(args)
+        return
+    if cmd == "offsite":  # also on an empty data directory: the restore after a lost disk
+        offsite(args)
+        return
+    if cmd == "litestream-config":
+        litestream_config(args)
         return
     _guard_schema()
     if cmd == "create-user":
@@ -382,6 +599,8 @@ def main():
         delete_user(args[0])
     elif cmd == "list-users":
         list_users()
+    elif cmd == "hosted-sync":
+        hosted_sync()
     elif cmd == "list-identities":
         list_identities()
     elif cmd == "link-identity":
@@ -414,8 +633,12 @@ def main():
             print("Usage: python manage.py set-member <workspace-id> <username> <owner|editor|viewer|none>")
             sys.exit(1)
         set_member(args[0], args[1], args[2])
-    elif cmd == "reset-guest":
-        reset_guest()
+    elif cmd == "sweep-guests":
+        sweep_guests(everyone="--all" in args)
+    elif cmd == "set-option":
+        set_options(args)
+    elif cmd == "cloud-client":
+        cloud_client(args)
     elif cmd == "setup":
         setup()
     else:

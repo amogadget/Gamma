@@ -1,0 +1,275 @@
+/* --- Text boxes (markup/TextBoxLayer.jsx, docs/dev/text_boxes.md) ---------- */
+/* A surface's boxes sit over the page's own marks (highlights 2, note
+   badges 4, link boxes 5), so a click on a box is the box's, and under the
+   ink: the ink layer follows this one at the same z-index (app.css). The
+   layer is the size container its boxes resolve in: --tb-pt (set on it)
+   is one point of the surface, so position, text and padding follow the
+   zoom. The frame, the band and the handle stay in screen pixels. The
+   dark-page filter is ink's rule in app.css, on a box's body only, so its
+   frame keeps its colours. */
+.textBoxLayer {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  container-type: inline-size;
+  pointer-events: none;
+}
+.textBox {
+  position: absolute;
+  min-width: calc(24 * var(--tb-pt));
+  pointer-events: auto;
+  user-select: none;
+}
+/* The box as the page shows it, and as tall as its text whatever height
+   it stores: its padding, its size, colour and background (inline), and
+   for a Gamma box the PDF export's Helvetica, not the interface face:
+   these stacks are metric-compatible with it, so a Gamma box wraps on
+   screen as in the file. A Zotero box takes Zotero's face instead (below). */
+.textBoxBody {
+  padding: calc(4 * var(--tb-pt));
+  font-family: Helvetica, Arial, "Liberation Sans", "Noto Sans", sans-serif; /* ds-allow: metric-compatible with the PDF's Helvetica (text_boxes.md) */
+  font-size: calc(var(--tb-size) * var(--tb-pt));
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+/* A Zotero box (text_box.zotero) as Zotero's reader draws a text
+   annotation, so it breaks at the same words on the same machine: the
+   reader's textarea (.textAnnotation in its pdfjs/viewer.css) has no
+   padding and no line height of its own, so its text fills the rect at
+   the font's normal line height, and its font is the reader body's stack
+   (src/common/stylesheets/base/_base.scss), copied verbatim
+   (tests/shared/textbox.json zotero_font). The rest are the values a
+   textarea resets that a style around the box could change. Its wrap is
+   the box's overflow-wrap: anywhere, which is what the textarea's
+   word-break: break-word computes to. */
+.textBox.zotero .textBoxBody {
+  padding: 0;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif; /* ds-allow: Zotero's reader's stack, verbatim (text_boxes.md) */
+  line-height: normal;
+  font-weight: 400;
+  font-style: normal;
+  letter-spacing: normal;
+  word-spacing: normal;
+  text-indent: 0;
+  text-align: start;
+  text-transform: none;
+}
+/* Auto width: as wide as the longest line, up to the surface's edge (the
+   inline max-width). */
+.textBox.auto { width: max-content; }
+.textBox:not(.selected, .editing):hover { outline: 1px dashed var(--border-hover); }
+/* Selected, a finger drags it rather than scrolling the page. */
+.textBox.selected { outline: 1.5px solid var(--accent); touch-action: none; }
+.textBox.editing { outline: 1px dashed var(--accent); user-select: text; cursor: text; }
+/* While a box is edited the band around its frame moves it. It lies under
+   every box's body, so only the ring outside the frame takes a press. */
+.textBoxBand { position: absolute; inset: -6px; z-index: -1; cursor: move; touch-action: none; }
+/* The width handle, on the right edge. */
+.textBoxWidth {
+  position: absolute;
+  z-index: 1;
+  top: 50%;
+  right: 0;
+  width: 10px;
+  height: 24px;
+  padding: 0;
+  transform: translate(50%, -50%);
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-full);
+  background: var(--bg-elevated);
+  cursor: ew-resize;
+  touch-action: none;
+}
+@media (pointer: coarse) {
+  .textBoxBand { inset: -12px; }
+  .textBoxWidth { width: 16px; height: 32px; }
+}
+/* Read mode: the note's Markdown laid out as the PDF export lays a box out
+   (gamma/text_box.py): no margins, a line per source line (in a Zotero
+   box a blank one too, textBox.js shownText), headings at
+   1.45 / 1.25 / 1.1 em on the box's leading, each list level 1.5 em in
+   with its marker (a to-do's box too) in that indent, code in Courier,
+   and the export's code tint, link blue and mark yellow
+   (gamma/pdf_typeset.py), fixed colours on the page's paper. */
+.textBoxText :is(p, ul, ol, blockquote, pre, table, h1, h2, h3, h4, h5, h6, .katex-display) { margin: 0; }
+.textBoxText h1 { font-size: 1.45em; }
+.textBoxText h2 { font-size: 1.25em; }
+.textBoxText h3 { font-size: 1.1em; }
+.textBoxText :is(h4, h5, h6) { font-size: 1em; }
+.textBoxText :is(ul, ol) { padding-left: 1.5em; }
+.textBoxText ul { list-style-type: disc; }
+.textBoxText li:has(> .mdTaskCheckbox) { list-style: none; }
+.textBoxText .mdTaskCheckbox { font-size: inherit; width: 0.9em; height: 0.9em; margin: 0 0.3em 0 -1.2em; vertical-align: -0.1em; }
+.textBoxText blockquote { font-style: italic; }
+.textBoxText :is(code, pre) { font-family: "Courier New", Courier, "Liberation Mono", monospace; font-size: 1em; } /* ds-allow: the PDF export's Courier (text_boxes.md) */
+.textBoxText pre { white-space: pre-wrap; }
+/* ds-allow-start: the PDF export's colours for code, links and marks */
+.textBoxText code { background: #f0f0f2; }
+.textBoxText a { color: #2959ad; }
+.textBoxText mark { background: #ffed8c; color: inherit; }
+/* ds-allow-end */
+/* In a Zotero box a link's label, a [[ref]] and a citation read as their
+   text, which is what Zotero is sent (gamma/text_box.py plain_text), with
+   no chip around it: no icon, padding, border or face of its own, and
+   wrapping as the text around it does. A bare URL is text already
+   (textBox.js shownText). */
+.textBox.zotero .textBoxText :is(.linkChip, .gammaLinkCard, .citePill, .blockRefChip, .unlinkedRef) {
+  display: inline;
+  max-width: none;
+  height: auto;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  outline: 0;
+  background: none;
+  font: inherit; /* ui-allow font-inherit: links and spans, no zoomed control: they take the box's type whole */
+  vertical-align: baseline;
+  white-space: inherit;
+  overflow: visible;
+}
+.textBox.zotero .textBoxText :is(.linkChip, .gammaLinkCard) :is(svg, img),
+.textBox.zotero .textBoxText .gammaLinkSrc { display: none; }
+.textBox.zotero .textBoxText .linkChipText { white-space: inherit; overflow: visible; }
+/* A picture with no width of its own (![alt](…), not ![alt|300](…)) fills
+   a fixed-width box's text width, and so do its frames, so it zooms with
+   the page as the box's text does; a Notability picture's box is made to
+   its size (gamma/notability_map.py). In an auto-width box it keeps its
+   own size. */
+.textBox:not(.auto) :is(.mdObject-image, .mdImgWrap, .mdImgFrame):has(.mdImg:not([width])) {
+  display: block;
+  width: auto;
+  margin: 0;
+  padding: 0;
+}
+.textBox:not(.auto) .mdImg:not([width]) { width: 100%; height: auto; }
+/* The block editor in the box's own type, not the notes'. */
+.textBoxEditor.blockEditorCm { min-height: 0; }
+.textBoxEditor.blockEditorCm .cm-scroller { font-size: inherit; line-height: inherit; }
+.textBoxEditor.blockEditorCm .cm-content { color: inherit; caret-color: currentColor; }
+.textBoxEditor.blockEditorCm .cm-line.cmHeadLine { line-height: inherit; }
+/* Trailing spaces count toward an auto box's width, so the caret stays in it. */
+.textBoxEditor .cm-lineWrapping { white-space: break-spaces; }
+/* The outline after a jump from the notes. */
+.textBoxFlash {
+  position: absolute;
+  inset: -4px;
+  border: 1.5px dashed var(--accent);
+  border-radius: 2px;
+  pointer-events: none;
+  animation: inkFlashFade 1.8s ease-out forwards;
+}
+/* The box a drag with the Text tool is making. */
+.textBoxGhost { position: absolute; box-sizing: border-box; border: 1px dashed var(--accent); pointer-events: none; }
+/* The Text tool armed: the surface takes text, from fingers too. With an
+   ink tool armed, boxes are inert and ink draws over them. */
+:is(.pdfViewer, .nbViewer, .noteSheet).textArmed :is(.pdfPageWrap, .nbSheet) { cursor: text; touch-action: none; }
+:is(.pdfViewer, .nbViewer, .noteSheet).inkArmed .textBox { pointer-events: none; }
+
+/* --- Pictures (markup/PictureLayer.jsx, docs/dev/pictures.md) ------------- */
+/* A surface's pictures sit under its text boxes and its ink: the layer comes
+   before theirs at the same z-index, over the page's own marks. It is a size
+   container as the text boxes' is (--tb-pt is one point of the surface). A
+   picture's frame is placed in the surface's percentages and turned about
+   its centre; its inner box clips the image to the frame and mirrors it, so
+   the frame's outline (turned with it) and its flash are not clipped. The
+   selected picture's handles (the lasso's .inkTransformHandle, app.css, in
+   screen pixels) and its crop sit outside the layer, in the surface's
+   wrapper at z-index 7 as the lasso's handles do: over the text boxes and
+   the ink, which never take their presses. A picture is never inverted on
+   a dark page: the filter in app.css takes the ink and a box's body only. */
+.pictureLayer {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  container-type: inline-size;
+  pointer-events: none;
+}
+.pagePicture { position: absolute; box-sizing: border-box; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.pagePictureFlip { position: absolute; inset: 0; overflow: hidden; }
+.pagePictureFlip img { position: absolute; display: block; max-width: none; pointer-events: none; }
+.pictureLayer .pagePicture { pointer-events: auto; }
+.pictureLayer .pagePicture:not(.selected):hover { outline: 1px dashed var(--border-hover); }
+/* Selected, a drag moves it and a finger drags it rather than scrolling the page. */
+.pictureLayer .pagePicture.selected { outline: 1.5px solid var(--accent); cursor: move; touch-action: none; }
+/* Locked, it stays where it is, and a finger over it scrolls the page. */
+.pictureLayer .pagePicture.selected.locked { cursor: default; touch-action: auto; }
+/* In crop mode the crop draws the picture (.pictureCrop). */
+.pictureLayer .pagePicture.cropping { visibility: hidden; }
+.pagePicture.replayPending { opacity: 0.4; }
+/* The zoom window's copy of a page draws its pictures and nothing more
+   (StillPictures): the panel's presses go to its ink. */
+.pictureLayer.stillPictures .pagePicture { pointer-events: none; }
+/* The outline after a jump from the notes. */
+.pictureFlash {
+  position: absolute;
+  inset: -4px;
+  border: 1.5px dashed var(--accent);
+  border-radius: 2px;
+  pointer-events: none;
+  animation: inkFlashFade 1.8s ease-out forwards;
+}
+/* With an ink tool armed, pictures are inert and ink draws over them; the
+   one just placed (selected) still moves. */
+:is(.pdfViewer, .nbViewer, .noteSheet).inkArmed .pagePicture:not(.selected) { pointer-events: none; }
+/* A dark page leaves the photo as it is, a little dimmed, and a highlighter
+   over it multiplies into it as on a light page (app.css .inkOverPictures).
+   The zoom window's panel takes the page's treatment. */
+:is(.pdfViewer.pdfDark, [data-theme="gamma-dark"] .pdfViewer, .inkZoomPanel.pdfDark, [data-theme="gamma-dark"] .inkZoomPanel) .pagePicture img { filter: brightness(0.88); }
+/* The menu's crop bar, two buttons, and a locked picture's menu, three. */
+.inkEditMenu:is(.pictureCropBar, .pictureLockedMenu) { width: auto; }
+
+/* Crop mode: the whole image dimmed, placed, flipped and turned as the
+   picture is, the part kept bright (a second copy clipped to it) inside a
+   frame with a handle at each corner and side, which keep their screen
+   size, 12 px on every device, each taking presses 28 px across as the
+   picture's other handles do. The frame moves the crop, its handles move
+   its edges. */
+.pictureCrop { position: absolute; z-index: 7; pointer-events: auto; touch-action: none; user-select: none; -webkit-user-select: none; }
+.pictureCropFlip { position: absolute; inset: 0; }
+.pictureCropImage { position: absolute; }
+.pictureCropImage img { position: absolute; inset: 0; display: block; width: 100%; height: 100%; max-width: none; pointer-events: none; }
+.pictureCropDim { filter: brightness(0.45); }
+.pictureCropBox { position: absolute; box-sizing: border-box; outline: 1.5px solid var(--accent); cursor: move; touch-action: none; }
+.pictureCropHandle {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  box-sizing: border-box;
+  border: 1.5px solid var(--accent);
+  border-radius: 2px;
+  background: var(--bg-elevated);
+  transform: translate(-50%, -50%);
+  touch-action: none;
+}
+/* the hit area: 28 px across the 9 px inside the border */
+.pictureCropHandle::before { content: ""; position: absolute; inset: -9.5px; }
+.pictureCrop-nw { left: 0; top: 0; cursor: nwse-resize; }
+.pictureCrop-n { left: 50%; top: 0; cursor: ns-resize; }
+.pictureCrop-ne { left: 100%; top: 0; cursor: nesw-resize; }
+.pictureCrop-e { left: 100%; top: 50%; cursor: ew-resize; }
+.pictureCrop-se { left: 100%; top: 100%; cursor: nwse-resize; }
+.pictureCrop-s { left: 50%; top: 100%; cursor: ns-resize; }
+.pictureCrop-sw { left: 0; top: 100%; cursor: nesw-resize; }
+.pictureCrop-w { left: 0; top: 50%; cursor: ew-resize; }
+
+/* The picture in the notes (PictureCard): drawn as placed in its turned
+   frame's box, under the row's caption; a click shows it on its page. */
+.blockPictureCard {
+  position: relative;
+  display: block;
+  max-width: 100%;
+  margin: 4px 0 2px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  cursor: pointer;
+}
+.blockPictureCard .pagePicture { pointer-events: none; }
+.blockPictureMissing {
+  width: fit-content;
+  padding: 6px 10px;
+  color: var(--text-tertiary);
+  font-size: var(--fs-xs);
+  cursor: default;
+}

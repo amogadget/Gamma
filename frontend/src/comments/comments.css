@@ -1,0 +1,365 @@
+/* Comments (docs/dev/comments.md "In the app"): the row control, the page
+   title's, the PDF badge's variant, the thread popover, the PDF's margin
+   cards and the Comments window. Loaded with the startup bundle
+   (useComments.js imports it), since the rows need their control's rules
+   before any popover opens. */
+
+/* --- The row control (editor/BlockTree.jsx BlockRow) -----------------------
+   A ctlBtn after the body, beside the ×: shown with its count while the
+   block has open threads, else revealed with the row like the ×. Hidden, it
+   takes no press; where nothing hovers it is always there. */
+.blockRow .commentCtl {
+  align-self: flex-start;
+  flex-shrink: 0;
+  width: auto;
+  min-width: var(--ctl-icon-btn-xs);
+  height: var(--ctl-icon-btn-xs);
+  margin-top: 1px;
+  padding: 0 var(--space-2);
+  gap: var(--space-1);
+  font-size: var(--fs-2xs);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--dur-fast), background var(--dur-fast), color var(--dur-fast);
+}
+.blockRow:hover .commentCtl,
+.blockRow.focused .commentCtl,
+.blockRow .commentCtl:focus-visible,
+.blockRow .commentCtl.has,
+.blockRow .commentCtl.on {
+  opacity: 1;
+  pointer-events: auto;
+}
+.blockRow .commentCtl.has { color: var(--accent); }
+@media (hover: none) {
+  .blockRow .commentCtl { opacity: 1; pointer-events: auto; }
+}
+
+/* The page's own thread: a page action beside the title's buttons, with its
+   count when the page has open threads. */
+.pageActionBtn.pageCommentBtn { width: auto; min-width: var(--ctl-icon-btn); padding: 0 var(--space-2); gap: var(--space-1); }
+.pageActionBtn.pageCommentBtn.has { color: var(--accent); }
+.pageCommentCount { font-size: var(--fs-2xs); font-weight: 600; font-variant-numeric: tabular-nums; }
+
+/* A highlight with threads (pdf/PdfViewer.jsx NoteBadge): the badge in the
+   accent, whether or not the highlight has a note. */
+.pdfNoteBadge.hasThread {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+/* its tip's line counting them, under the note */
+.pdfNoteTipThreads { font-size: var(--fs-xs); color: var(--text-muted); }
+.pdfNoteTipThreads:not(:first-child) { margin-top: var(--space-2); }
+
+/* --- The thread popover (ThreadPopover.jsx) -------------------------------- */
+.popover.commentPopover {
+  position: fixed;
+  right: auto;
+  top: 0;
+  z-index: var(--z-popover);
+  box-sizing: border-box;
+  width: min(380px, calc(100vw - 16px));
+  max-height: min(70vh, 640px);
+  padding: 0;
+  gap: 0;
+  overflow: hidden;
+}
+.commentPopHead {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-3) var(--space-2) var(--space-5);
+  border-bottom: 1px solid var(--border);
+}
+.commentPopTitle {
+  flex: 1;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.commentPopBody {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.commentThread {
+  --comment-text-x: calc(20px + var(--space-3)); /* a comment's text, past its avatar */
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding-bottom: var(--space-4);
+  border-bottom: 1px solid var(--border);
+}
+.commentThread.resolved { opacity: 0.8; }
+/* A thread one may reply to shows its field once pressed: until then it
+   reads as something to press. */
+.commentThread.canReply {
+  cursor: pointer;
+  margin: 0 calc(-1 * var(--space-2));
+  padding-inline: var(--space-2);
+  padding-top: var(--space-2);
+  border-radius: var(--radius-md);
+  transition: background var(--dur-fast);
+}
+.commentThread.canReply:hover { background: var(--bg-hover); }
+.commentThread.canReply:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.commentThread.focused { animation: commentLanded 1.2s ease-out; border-radius: var(--radius-md); }
+@keyframes commentLanded {
+  0%, 25% { background: var(--accent-bg); }
+  100% { background: transparent; }
+}
+/* a resolved thread says so at its foot, where its reply field was */
+.commentThreadState { font-size: var(--fs-xs); color: var(--text-muted); }
+.commentItem {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+}
+.commentItem > .peerAvatar { flex-shrink: 0; margin-top: 2px; border: none; }
+/* a reply steps in under the first comment's text, its avatar under that name */
+.commentItem.reply { margin-left: var(--comment-text-x); }
+.commentMain { flex: 1; min-width: 0; }
+.commentMeta {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--ctl-icon-btn-xs);
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+}
+.commentMeta .rowMenuBtn { width: var(--ctl-icon-btn-xs); height: var(--ctl-icon-btn-xs); }
+/* Resolve / Reopen on the thread's first author line, beside the "⋯": always
+   shown (it is the thread's main action), quiet until pointed at; so is
+   the newest agent reply's Open in chat. */
+.commentMeta .commentResolve, .commentMeta .commentOpenChat {
+  width: var(--ctl-icon-btn-xs);
+  height: var(--ctl-icon-btn-xs);
+  flex-shrink: 0;
+  color: var(--text-muted);
+}
+.commentMeta .commentResolve:hover, .commentMeta .commentOpenChat:hover { color: var(--accent); }
+.commentMetaSpacer { flex: 1; }
+/* The reader's turn of the thread with an agent, at its foot (Thread.jsx):
+   its tag, then Answer in the chat while it asks, and Stop; a send that
+   started none, with Send again; why, on a line of its own. In a narrow
+   card the buttons wrap under the tag, whose words ellipsize. */
+.commentTurn {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  padding-left: var(--comment-text-x);
+}
+.commentTurn .commentTurnStop { width: var(--ctl-icon-btn-xs); height: var(--ctl-icon-btn-xs); flex-shrink: 0; }
+.commentTurn > .stateDetail { flex-basis: 100%; }
+/* "for bob" after a co-author's turn's tag */
+.commentTurnFor { font-size: var(--fs-xs); color: var(--text-muted); white-space: nowrap; }
+/* The note a turn's end wrote: the turn's state in place of its text, why under it. */
+.commentEnd { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-1); min-width: 0; }
+.commentAuthor { font-weight: 600; color: var(--text-primary); }
+/* the time never breaks; the agent's computer and person, after its name, give way first */
+.commentTime { white-space: nowrap; flex-shrink: 0; }
+.commentFor { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.commentEdited { font-style: italic; }
+.commentBody.blockRendered {
+  font-size: var(--fs-md);
+  line-height: var(--lh-ui);
+  cursor: auto;
+  overflow-wrap: anywhere;
+}
+.commentBody > :first-child { margin-top: 0; }
+.commentBody > :last-child { margin-bottom: 0; }
+.commentDeleted { font-size: var(--fs-sm); font-style: italic; color: var(--text-muted); }
+.commentShowResolved, .commentNewBtn { align-self: flex-start; gap: var(--space-2); }
+.commentSignIn {
+  display: flex;
+  justify-content: center;
+  padding: var(--space-3) 0;
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}
+
+/* --- The margin (CommentMargin.jsx) ----------------------------------------
+   A column beside the page, inside the page's box so it scrolls and zooms
+   with it; its width and its distance from the page are marginLayout.js's,
+   set inline. Each card stands where stackCards put it. At rest a card is
+   its thread's first comment, clamped, with the reply count; the active one
+   is lifted and holds the whole thread. A card moves to its new place on
+   --dur-slow, as everything that moves does, and comes and goes as
+   ListMotion has it (motion.css [data-entering="card"],
+   [data-leaving="card"]). The pages' columns stack as one (a page's cards
+   start under the ones above), and the one holding the active card is
+   drawn over the others. The page's own cursors (a crosshair while Ctrl
+   is held), its selection rules and its pens stop at the column. */
+.commentMargin {
+  position: absolute;
+  top: 0;
+  height: 0;
+  z-index: 5;
+  cursor: auto;
+  user-select: text;
+  -webkit-user-select: text;
+  touch-action: auto;
+}
+.commentMargin.hasActive { z-index: 6; }
+.commentCard {
+  position: absolute;
+  left: 0;
+  right: 0;
+  box-sizing: border-box;
+  padding: var(--space-3) var(--space-4);
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-1);
+  color: var(--text-primary);
+  transition: top var(--dur-slow) var(--ease-out), box-shadow var(--dur-fast);
+}
+.commentCard.active { z-index: 1; box-shadow: var(--shadow-2); border-color: var(--border-light); }
+/* The thread fills the card: no list rule under it, and its press area
+   is the card's. */
+.commentCard .commentThread { padding-bottom: 0; border-bottom: none; }
+.commentCard .commentThread.canReply { margin: calc(-1 * var(--space-3)) calc(-1 * var(--space-4)); padding: var(--space-3) var(--space-4); }
+.commentCard .commentThread.canReply:hover { background: transparent; }
+.commentCard:has(.commentThread.canReply:hover) { border-color: var(--border-light); }
+.commentThread.collapsed .commentBody {
+  max-height: calc(3em * var(--lh-ui));
+  overflow: hidden;
+}
+.commentReplies { font-size: var(--fs-xs); font-weight: 600; color: var(--text-muted); padding-left: var(--comment-text-x); } /* under the text, past the avatar */
+.commentCard .commentSignIn { padding-bottom: 0; }
+/* a new comment sent shows over its emptied field until its thread's card
+   takes the place */
+.commentNewCard { display: flex; flex-direction: column; gap: var(--space-3); }
+
+/* The composer (CommentComposer.jsx): one rounded box holding the note
+   editor and, for a new comment or a reply, the round send button at its
+   right, on the text's line while it is one line and at its last line once
+   it wraps (as Notion and the chat's composer have it). The text grows up to
+   40vh and then scrolls, in the rendered comment's type. An edit's Cancel and
+   Save, and the length warning, sit in a bar under the box. */
+.commentComposer { display: flex; flex-direction: column; gap: var(--space-2); }
+.commentBox {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-2);
+  box-sizing: border-box;
+  width: 100%;
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
+  cursor: text;
+  background: var(--bg-field);
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-lg);
+}
+.commentField {
+  flex: 1;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: var(--space-1) 0;
+}
+/* Over the note editor's own size and overflow; the border and the focus
+   ring are the box's (app.css), so the field draws none. */
+.commentField.blockEditorCm {
+  min-height: var(--ctl-icon-btn-xs);
+  max-height: 40vh;
+  overflow-y: auto;
+}
+/* The send button is the compact circle of a line of text, standing on
+   the field's last line. */
+.commentBox .uiBtn.chatCircleBtn.commentSend {
+  align-self: flex-end;
+  width: var(--ctl-icon-btn-xs);
+  height: var(--ctl-icon-btn-xs);
+}
+.commentField.blockEditorCm .cm-scroller {
+  font-size: var(--fs-md);
+  line-height: var(--lh-ui);
+  overflow-wrap: anywhere;
+}
+.commentField.blockEditorCm .cm-placeholder { font-style: normal; }
+.commentComposerBar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); }
+.commentComposerSpacer { flex: 1; }
+.commentTooLong { font-size: var(--fs-xs); color: var(--danger); }
+/* The Send to {agent} tick under a new comment's or a reply's field, and
+   its agent's menu where there are several (CommentComposer). */
+.commentSendTo { display: inline-flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.commentSendTick {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--fs-xs);
+  color: var(--text-secondary);
+  cursor: pointer;
+  white-space: nowrap;
+}
+/* Why the agent the comment is sent to cannot answer, or what saving an
+   edit that names an agent does (CommentComposer's hint). */
+.commentAgentHint { font-size: var(--fs-xs); }
+.commentAgentHint:not(.agentProblem) { color: var(--text-muted); }
+.commentComposerBar .commentSend.uiBtn.sm { min-width: var(--ctl-btn-sm); }
+
+/* --- The Comments window (CommentsPanel.jsx) ------------------------------- */
+.commentsPanel {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-3);
+}
+.commentsPanelRow {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  width: 100%;
+  padding: var(--space-4) var(--space-5);
+  text-align: left;
+  background: transparent;
+  border: none;
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.commentsPanelRow:hover { background: var(--bg-hover); }
+.commentsPanelRow.resolved { color: var(--text-muted); }
+.commentsPanelAnchor {
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  border-left: 2px solid var(--border-light);
+  padding-left: var(--space-3);
+}
+.commentsPanelFirst { display: flex; align-items: flex-start; gap: var(--space-3); min-width: 0; }
+.commentsPanelFirst > .peerAvatar { flex-shrink: 0; border: none; }
+.commentsPanelText {
+  min-width: 0;
+  font-size: var(--fs-md);
+  line-height: var(--lh-ui);
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+/* the turn's tag, the replies and the time: they wrap in a narrow window, the tag's words ellipsizing */
+.commentsPanelMeta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  min-width: 0;
+  gap: var(--space-2) var(--space-4);
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}

@@ -1,0 +1,6 @@
+# The S3-compatible bucket (AWS S3, Cloudflare R2, MinIO) of the off-site
+# copies (gamma/s3.py, gamma/offsite.py). boto3 is imported only when a
+# bucket is used, so a plain checkout needs none of this. The Docker image
+# and the desktop app's frozen backend (desktop.yml) install it beside
+# requirements.txt.
+boto3==1.43.108

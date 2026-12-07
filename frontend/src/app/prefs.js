@@ -1,267 +1,326 @@
-// Every localStorage-backed user preference (the state behind the Settings
-// dialog), declared in one hook so App.jsx doesn't carry thirty useState
-// lines. One entry per storage key; a codec clamps stored values back into
-// range so a stale or hand-edited localStorage never breaks the app.
-import { usePersistedState, usePersistedFlag } from "../shared/lib/utils";
-import { DEFAULT_TOOLS, normalizeTools } from "../ink/ink";
+// The user preferences behind the Settings dialog as React state: one
+// localStorage-backed state per entry of PREFS (app/prefDefs.js, where each
+// preference declares its key, default, codec and scope), plus the sync of
+// the account-scoped ones through the account's profile.
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { keepaliveFetch } from "../shared/lib/keepalive.js";
+import { API, apiJson, usePersistedState } from "../shared/lib/utils";
+import { PROFILE_SEEN_KEY } from "./boot.js";
+import { ACCOUNT_PREFS, PREFS, profileOf, readProfile, setterName } from "./prefDefs.js";
 
-// AI context-size preferences (chars of extracted PDF text): clamp stored
-// values to a sane range, fall back to the default otherwise.
-const CONTEXT_CHARS_CODEC = {
-  parse: (raw) => {
-    const value = Number.parseInt(raw, 10);
-    return Number.isFinite(value) && value >= 100 && value <= 1000000 ? value : undefined;
-  },
-};
+export { FREE_TRANSLATE_ENGINE, TRANSLATE_LANGS, TRANSLATE_PARALLEL_MAX, UI_SCALE, themeScheme } from "./prefDefs.js";
 
-// Organizer tool-round budget (home/folder chat agent loop), 1–100.
-const TOOL_ROUNDS_CODEC = {
-  parse: (raw) => {
-    const value = Number.parseInt(raw, 10);
-    return Number.isFinite(value) && value >= 1 && value <= 100 ? value : undefined;
-  },
-};
+const PREF_NAMES = Object.keys(PREFS);
 
-// Chip-display modes for home cards/rows; the codec and the Settings
-// MenuSelect both derive from this list.
-export const FILE_LABEL_MODES = ["off", "labels", "folders", "both"];
-
-// Target languages for the PDF translated view. Codes mirror the backend's
-// allowlist (TRANSLATE_LANGS in gamma/routers/ai.py) — keep the two in sync.
-export const TRANSLATE_LANGS = [
-  ["zh-CN", "中文（简体）"], ["zh-TW", "中文（繁體）"], ["en", "English"],
-  ["ja", "日本語"], ["ko", "한국어"], ["de", "Deutsch"], ["fr", "Français"],
-  ["es", "Español"], ["pt", "Português"], ["it", "Italiano"], ["ru", "Русский"],
-];
-
-// Agent per-tool permissions (Settings → Assistant → Tool configuration),
-// one map per chat KIND: "folder" (the home/folder chat), "pdf" (a page with
-// a PDF attached) and "notes" (a page without one). The chat picks its
-// kind's map (chat/ChatDock.jsx) and sends it as the request's `permissions`.
-// Missing keys mean allowed, so new tools default on for existing users;
-// a pre-kind flat map ({list, read, …}) is applied to every kind.
-export const CHAT_KINDS = ["folder", "pdf", "notes"];
-const TOOL_PERMS_DEFAULT = {
-  list: true, read: true, block_read: true, view: true, search: true,
-  web_search: true, web_read: true,
-  rename: true, move: true, block_edit: true,
-};
-const AGENT_PERMS_DEFAULT = Object.fromEntries(CHAT_KINDS.map((k) => [k, { ...TOOL_PERMS_DEFAULT }]));
-const AGENT_PERMS_CODEC = {
-  parse: (raw) => {
-    try {
-      const value = JSON.parse(raw);
-      if (!value || typeof value !== "object") return undefined;
-      const perKind = CHAT_KINDS.some((k) => value[k] && typeof value[k] === "object");
-      return Object.fromEntries(CHAT_KINDS.map((k) => [
-        k, { ...TOOL_PERMS_DEFAULT, ...(perKind ? value[k] || {} : value) },
-      ]));
-    } catch { return undefined; }
-  },
-  serialize: JSON.stringify,
-};
-
-// Handwriting: the strip's tool presets (docs/dev/handwriting.md) and the
-// eraser's S/M/L size index.
-const INK_TOOLS_CODEC = {
-  parse: (raw) => {
-    try { return normalizeTools(JSON.parse(raw)); } catch { return undefined; }
-  },
-  serialize: JSON.stringify,
-};
-const SIZE_INDEX_CODEC = {
-  parse: (raw) => {
-    const value = Number.parseInt(raw, 10);
-    return value >= 0 && value <= 2 ? value : undefined;
-  },
-  serialize: String,
-};
-
-export const THEMES = ["system", "light", "dark", "gamma-light", "gamma-dark", "sepia", "solarized", "gray"];
-
-// Interface size (Settings → Appearance): text and control boxes share
-// --ui-scale in app.css. Ctrl+scroll further resizes notes/chat text in place
-// per panel and never persists. PDF zoom remains independent. The
-// index.html pre-paint script repeats the bounds — keep them in step.
-export const UI_SCALE = { min: 0.7, max: 1.6, step: 0.1, default: 1 };
-
+// {name, setName} for every preference. The loop runs the same hooks in the
+// same order on every render (PREFS is a constant).
 export function useAppPrefs() {
-  // --- Appearance (Settings → General) ---
-  // System follows the OS; the other themes pin the appearance.
-  // Sepia, Solarized Light, and Gray also tint PDF pages (app.css).
-  // Theme and pdfDarkPage additionally follow the account through
-  // /api/prefs/appearance (App.jsx): server wins on login, changes push back,
-  // this localStorage copy stays the instant-paint cache.
-  const [theme, setTheme] = usePersistedState("gamma-theme", "system", {
-    parse: (raw) => (THEMES.includes(raw) ? raw : undefined),
-  });
-  // Flip page colors: display-only inverted (night) rendering of the PDF canvas.
-  const [pdfDarkPage, setPdfDarkPage] = usePersistedFlag("gamma-pdf-dark", false);
-  // Interface size: index.html applies the stored value before first paint,
-  // App.jsx keeps `--ui-scale` on the root in sync afterwards.
-  const [uiScale, setUiScale] = usePersistedState("gamma-ui-scale", 1, {
-    parse: (raw) => {
-      const n = Number.parseFloat(raw);
-      return Number.isFinite(n) && n >= UI_SCALE.min && n <= UI_SCALE.max ? Math.round(n * 100) / 100 : undefined;
-    },
-  });
-  // Recently-viewed cards on the home page (only — library cards always use
-  // the glyph): cover thumbnails (a snapshot of the PDF at the last-read
-  // spot). Off shows the file icon instead and stops capturing new ones.
-  const [recentThumbs, setRecentThumbs] = usePersistedFlag("gamma-recent-thumbs", true);
-  // Folder/label chips on home file cards and list rows.
-  const [fileLabels, setFileLabels] = usePersistedState("gamma-home-file-labels", "both", {
-    parse: (raw) => (FILE_LABEL_MODES.includes(raw) ? raw : undefined),
-  });
+  const prefs = {};
+  for (const name of PREF_NAMES) {
+    const def = PREFS[name];
+    // biome-ignore lint/correctness/useHookAtTopLevel: PREF_NAMES is a constant, so the loop runs the same hooks in the same order every render
+    const [value, setValue] = usePersistedState(def.key, def.default, def);
+    prefs[name] = value;
+    prefs[setterName(name)] = setValue;
+  }
+  return prefs;
+}
 
-  // --- Papers (Settings → General) ---
-  const [oaFallback, setOaFallback] = usePersistedFlag("gamma-oa-fallback", true);
-  const [metaAutoFetch, setMetaAutoFetch] = usePersistedFlag("gamma-meta-auto", true);
-  const [pdfSaveLocal, setPdfSaveLocal] = usePersistedFlag("gamma-pdf-save", true);
+const PROFILE_URL = `${API}/prefs/profile`;
 
-  // --- PDF viewer (Settings → Reading) ---
-  // Embedded PDF annotations (burned in by a Gamma export or another viewer)
-  // would render twice once imported as blocks — canvas + overlay. "hide"
-  // keeps them out of the canvas; "strip" removes them from the stored file
-  // at import time.
-  const [embAnnots, setEmbAnnots] = usePersistedState("gamma-embedded-annots", "hide", {
-    parse: (raw) => (raw === "hide" || raw === "strip" ? raw : undefined),
-  });
+// The first load's preference reads (the profile, open tabs, recents,
+// reading positions, the AI key) go out as one request, GET /api/prefs?keys=,
+// as soon as the session is known (App.jsx checkSession), right behind the
+// library listing: five requests would queue for the browser's six
+// connections to the server and hold the listing back. A key the answer
+// leaves out is read on its own: the server leaves out the profile of an
+// account whose profile syncs with Gamma Cloud, since reading it may wait
+// on that sync, a round trip to the account server. Each reader takes its
+// key's answer once, for the account it was read for; any later read asks
+// for its key alone. A guest's preferences stay in its browser, so it reads
+// no profile.
+const FIRST_LOAD_PREFS = ["profile", "open-tabs", "recent-views", "read-pos"];
+const preloads = new Map(); // key -> {user, read}
+export function preloadPrefs(user, { guest = false } = {}) {
+  const keys = FIRST_LOAD_PREFS.filter((key) => !guest || key !== "profile");
+  preloads.clear();
+  const all = apiJson(`${API}/prefs?keys=${keys.map(encodeURIComponent).join(",")}`);
+  for (const key of keys) {
+    const read = all.then((d) => d.prefs[key] || apiJson(`${API}/prefs/${key}`));
+    read.catch(() => {}); // its reader sees a failure; a key nobody reads is no error
+    preloads.set(key, { user, read });
+  }
+}
+export function readPref(key, user) {
+  const preload = preloads.get(key);
+  preloads.delete(key);
+  return preload && preload.user === user ? preload.read : apiJson(`${API}/prefs/${key}`);
+}
+// Changes are pushed once they settle, so a slider does not send one per tick.
+const PUSH_DELAY_MS = 1000;
+// Focus flaps must not hammer the server: wake pulls at most this often.
+const PULL_MIN_MS = 15000;
 
-  // --- Translation (Settings → Reading → PDF viewer) ---
-  // Master switch: off removes the translate button from the viewer.
-  const [translateEnabled, setTranslateEnabled] = usePersistedFlag("gamma-translate-enabled", true);
-  // Target language for the translated view (the 文A button in the viewer).
-  const [translateLang, setTranslateLang] = usePersistedState("gamma-translate-lang", "zh-CN", {
-    parse: (raw) => (TRANSLATE_LANGS.some(([code]) => code === raw) ? raw : undefined),
-  });
-  // Parallel translation requests: chunks of a page are translated this many
-  // at a time — the whole-document queue never exceeds it either. Typed in
-  // Settings, clamped to 1–32 (a chunk is ~1200 chars, so even 32 stays well
-  // under provider rate limits for most accounts).
-  const [translateParallel, setTranslateParallel] = usePersistedState("gamma-translate-parallel", 3, {
-    parse: (raw) => {
-      const n = Number.parseInt(raw, 10);
-      return Number.isFinite(n) && n >= 1 && n <= 32 ? n : undefined;
-    },
-  });
-  // Model for page translation. "" = follow the chat model; a stale pick
-  // (provider/model removed) also falls back.
-  const [translateModel, setTranslateModel] = usePersistedState("gamma-translate-model", "");
-  // Reasoning effort for translation calls. "" = provider default (param
-  // omitted — some models reject it outright, so that stays the safe
-  // default); Low/Minimal is the speed lever for reasoning models, which
-  // otherwise spend their thinking budget before the first output token.
-  const [translateEffort, setTranslateEffort] = usePersistedState("gamma-translate-effort", "", {
-    parse: (raw) => (["", "minimal", "low", "medium", "high"].includes(raw) ? raw : undefined),
-  });
+// Keeps the account-scoped preferences in step with the account's profile
+// (/api/prefs/profile, one object keyed by preference name). `user` is the
+// signed-in account, or "" for signed out, a guest and share views — those
+// keep working from localStorage alone.
+//
+// The server copy wins on load and on a focus pull; an account without a
+// profile is seeded from this browser. Local changes push after they settle,
+// and a pending push is flushed when the page is hidden. A push (PATCH)
+// carries only the entries that changed since the copy last seen, so this
+// tab's stale value of another entry — one Gamma Cloud brought in from
+// another server meanwhile — never undoes that change. Until the first load
+// succeeds nothing is pushed, so a session can't overwrite a copy it never
+// saw.
+//
+// Returns where that stands (the Settings dialog's section tags read it,
+// settings/syncState.js):
+// - `state`: "signed-out" (localStorage only), "loading" (the first pull),
+//   "loaded" (in step with the server), "pending" (a change settling),
+//   "pushing" (its PATCH in flight), "failed" (the last pull or push failed;
+//   `error` says why);
+// - Sets of preference names: `pending` (the value differs from the copy
+//   the server last confirmed), `inflight` (sent in the PATCH now on its
+//   way), `failed` (a push of exactly this value failed; the next change
+//   sends it again), `awaitingCloud` (pushed since Gamma Cloud last
+//   reported the profile synced);
+// - `flush()`: sends a settled or pending change now and resolves once the
+//   server has answered (at once when nothing is pending or signed out), for
+//   a caller about to remount or reload — a fresh instance pulls "server
+//   wins", so the change must be there first (the language switch);
+// - `noteCloud(profile)`: the dialog hands it every sync-status answer; a
+//   "synced" at a time after the last push clears `awaitingCloud`;
+// - `cloudChoice`: the server's first sync with Gamma Cloud found two
+//   different copies and waits for the person's choice (Settings → Account & sync);
+// - `reload()`: sends a pending change, then pulls — after a sync from
+//   Settings replaced entries on the server.
+const NONE = new Set();
+const perName = (values) => Object.fromEntries(ACCOUNT_PREFS.map((name) => [name, JSON.stringify(values[name])]));
+// The profile as this browser last took it from the server or sent it
+// there ({name: JSON}, perName's), whichever account it was
+// (`gamma-profile-seen`, PROFILE_SEEN_KEY): a local value equal to it came
+// from an account, not from this browser, even when another account signs
+// in next. One record for the browser, as its settings are one: the next
+// account's first pull writes over it. Without it (another browser
+// profile, storage cleared) every local value that is not the default
+// counts as this browser's. main.jsx reads it too: a stored language equal
+// to the seen one is the account's, so the app need not wait for the session.
+function seenOf() {
+  try {
+    const seen = JSON.parse(localStorage.getItem(PROFILE_SEEN_KEY) || "null");
+    return seen && typeof seen === "object" && !Array.isArray(seen) ? seen : {};
+  } catch { return {}; }
+}
+function rememberSeen(seen) {
+  try { localStorage.setItem(PROFILE_SEEN_KEY, JSON.stringify(seen)); } catch { /* the next load asks as if none were kept */ }
+}
+// failed: {name: the value whose push failed}; awaitingAt: the server time of the last push
+const IDLE = { inflight: NONE, failed: {}, awaiting: NONE, awaitingAt: "" };
 
-  // --- Search (Settings → Reading) ---
-  // Whether the search popover's result-detail lists start expanded, one
-  // default per place. Home page: expanded unless turned off — with no open
-  // PDF the compact find bar shows nothing. Page view: compact unless on.
-  const [searchDetailsHome, setSearchDetailsHome] = usePersistedFlag("gamma-search-details-home", true);
-  const [searchDetailsPaper, setSearchDetailsPaper] = usePersistedFlag("gamma-search-details", false);
+// `onReplaced({name, local})`, when given, is told on a load's first pull of
+// an account (once per entry) of an entry whose server value replaced a
+// local one this browser made itself: neither the default nor the value as
+// this browser last took it from an account or sent it (`seenOf` above).
+// The browser had its own and the account's won, so the caller can offer
+// to push the local value back (the strip's presets: "Use this browser's
+// pens instead?"). A later pull, or a later load, that finds the account
+// changed since is another device's change, so it never asks.
+export function useProfileSync(prefs, user, { onReplaced } = {}) {
+  const values = profileOf(prefs);
+  const snap = JSON.stringify(values);
+  const latest = useRef(null);
+  latest.current = { prefs, snap, user, onReplaced };
+  const syncedRef = useRef(null); // the server's profile as last seen/sent; null = not loaded
+  const confirmedRef = useRef(null); // {name: JSON} the server confirmed holding; null = not loaded
+  const timerRef = useRef(null);
+  const pushIdRef = useRef(0);
+  const sendingRef = useRef(0); // pushes not answered yet
+  const lastPushRef = useRef(Promise.resolve()); // the newest push, for flush()
+  const [status, setStatus] = useState(() => ({ state: user ? "loading" : "signed-out", error: "" }));
+  const [flight, setFlight] = useState(IDLE);
+  const [cloudChoice, setCloudChoice] = useState(false);
+  const mark = (state, error = "") => setStatus((was) => (was.state === state && was.error === error ? was : { state, error }));
 
-  // --- Notes (Settings → Reading) ---
-  // Enter key in the note editor: off (default) = Enter types a line break and
-  // Shift+Enter starts a new note; on = the Logseq-style swap of the two.
-  const [enterNewNote, setEnterNewNote] = usePersistedFlag("gamma-enter-new-note", false);
+  // The server's profile onto the settings, except the names in `keep`;
+  // `first` on the account's first pull of this load, the only one that can
+  // replace a value this browser had on its own.
+  function apply(value, keep = NONE, first = false) {
+    const read = readProfile(value);
+    const current = latest.current.prefs;
+    const seen = first ? seenOf() : {};
+    const replaced = [];
+    for (const [name, v] of Object.entries(read)) {
+      if (keep.has(name)) continue;
+      const local = JSON.stringify(current[name]);
+      if (local === JSON.stringify(v)) continue;
+      if (first && local !== JSON.stringify(PREFS[name].default) && local !== seen[name]) replaced.push({ name, local: current[name] });
+      current[setterName(name)](v);
+    }
+    for (const entry of replaced) latest.current.onReplaced?.(entry);
+    return JSON.stringify(read);
+  }
 
-  // --- Interface (Settings → Advanced) ---
-  // The always-on status bar under the tabs — off by default, the floating
-  // pill carries user-facing messages; the bar is a debugging aid.
-  const [statusBarVisible, setStatusBarVisible] = usePersistedFlag("gamma-status-bar", false);
+  function push(keepalive = false) {
+    const { snap: now, user: u } = latest.current;
+    const stopTimer = () => { clearTimeout(timerRef.current); timerRef.current = null; };
+    if (!u || syncedRef.current === null) { stopTimer(); return Promise.resolve(); }
+    if (now === syncedRef.current) { stopTimer(); mark("loaded"); return lastPushRef.current; } // changed back, or already on its way
+    const before = syncedRef.current;
+    const was = before ? JSON.parse(before) : {};
+    const changed = Object.entries(JSON.parse(now)).filter(([name, v]) => JSON.stringify(v) !== JSON.stringify(was[name]));
+    const request = {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ set: Object.fromEntries(changed) }),
+    };
+    const sent = perName(JSON.parse(now));
+    // The page is going away: keepalive when the page's keepalive room has
+    // space for it at the normal priority (shared/lib/keepalive.js), since
+    // it is small and losing it costs only the last change of a setting.
+    // An answer the page lives to read is remembered as a push's is. It is
+    // marked sent once it is sent, not before: a close flushes on pagehide
+    // and on going hidden, and Firefox can stop a pagehide listener part
+    // way, so the other one sends it again (the same values set twice).
+    if (keepalive) {
+      keepaliveFetch(PROFILE_URL, { ...request, credentials: "same-origin" }, { priority: "normal" })
+        .then((r) => { if (r.ok && latest.current.user === u) rememberSeen(sent); }).catch(() => {});
+    }
+    syncedRef.current = now;
+    stopTimer();
+    if (keepalive) return Promise.resolve();
+    const confirmed = confirmedRef.current || {};
+    const names = ACCOUNT_PREFS.filter((name) => sent[name] !== confirmed[name]);
+    const id = ++pushIdRef.current;
+    sendingRef.current += 1;
+    setFlight((f) => ({ ...f, inflight: new Set(names) }));
+    mark("pushing");
+    // Only the latest push's answer ends `inflight`.
+    const settle = (next) => setFlight((f) => ({ ...next(f), inflight: id === pushIdRef.current ? NONE : f.inflight }));
+    const done = apiJson(PROFILE_URL, request).then((d) => {
+      sendingRef.current -= 1;
+      if (latest.current.user !== u) return;
+      confirmedRef.current = sent;
+      rememberSeen(sent);
+      settle((f) => ({ ...f, failed: {}, awaiting: new Set([...f.awaiting, ...names]), awaitingAt: d?.updated_at || f.awaitingAt }));
+      if (!timerRef.current && syncedRef.current === now) mark("loaded");
+    }, (err) => {
+      sendingRef.current -= 1;
+      // A failed push leaves the change pending, so a later pull doesn't revert it.
+      if (syncedRef.current === now) syncedRef.current = before;
+      if (latest.current.user !== u) return;
+      settle((f) => ({ ...f, failed: { ...f.failed, ...Object.fromEntries(names.map((name) => [name, sent[name]])) } }));
+      if (!timerRef.current) mark("failed", err?.message || "");
+    });
+    lastPushRef.current = done;
+    return done;
+  }
+  const pushRef = useRef(push);
+  pushRef.current = push;
+  const flush = useCallback(() => pushRef.current(), []);
+  const pullRef = useRef(null);
+  const reload = useCallback(() => pushRef.current().then(() => {
+    const u = latest.current.user;
+    return u ? pullRef.current(u) : undefined;
+  }), []);
 
-  // --- AI models (Settings → Assistant) ---
-  const [chatEffort, setChatEffort] = usePersistedState("gamma-chat-effort", "");
-  // Connection check of the active provider at login (POST /api/ai/health):
-  // "ping" (default) is the free credential check — OAuth entries hit the
-  // usage endpoint, API keys list /v1/models, both 401 on a dead credential
-  // without spending tokens; "test" runs the tiny live completion (the same
-  // probe as the settings Test button, through the entry's test model).
-  const [aiLoginCheck, setAiLoginCheck] = usePersistedState("gamma-ai-login-check", "ping", {
-    parse: (raw) => (["off", "ping", "test"].includes(raw) ? raw : undefined),
-  });
-  // Model for AI metadata extraction. "" = follow the chat model; a stale
-  // pick (provider/model removed) also falls back.
-  const [metaModel, setMetaModel] = usePersistedState("gamma-meta-model", "");
-  // Voice dictation (mic button): transcription model + spoken language
-  // ("" = auto-detect).
-  const [dictationModel, setDictationModel] = usePersistedState("gamma-dictation-model", "gpt-4o-transcribe");
-  const [dictationLang, setDictationLang] = usePersistedState("gamma-dictation-lang", "");
+  function schedule() {
+    if (syncedRef.current === null || latest.current.snap === syncedRef.current) return;
+    clearTimeout(timerRef.current);
+    timerRef.current = setTimeout(push, PUSH_DELAY_MS);
+    mark("pending");
+  }
 
-  // --- Prompts (Settings → Prompts; "" = built-in default from /api/ai/models) ---
-  const [chatSystem, setChatSystem] = usePersistedState("gamma-chat-system", "");
-  const [agentSystem, setAgentSystem] = usePersistedState("gamma-agent-system", "");
-  const [metaPrompt, setMetaPrompt] = usePersistedState("gamma-meta-prompt", "");
-  const [citePrompt, setCitePrompt] = usePersistedState("gamma-cite-prompt", "");
+  function pull(u) {
+    const startSnap = latest.current.snap;
+    return readPref("profile", u).then((d) => {
+      // A local change waiting to go out, or on its way, is newer than what the server holds.
+      if (latest.current.user !== u) return;
+      setCloudChoice(!!d.cloud_choice);
+      if (timerRef.current || sendingRef.current) return;
+      // After a first load, or once the server's copy replaced this one, nothing is failed.
+      let settled = confirmedRef.current === null;
+      if (!d.updated_at) {
+        if (settled) { syncedRef.current = ""; confirmedRef.current = {}; } // never saved: seed from here
+      } else {
+        const read = readProfile(d.value);
+        if (JSON.stringify(read) !== syncedRef.current) {
+          // A setting changed here while this pull was on its way (before the
+          // first load lands, nothing schedules a push yet) is newer than the
+          // server's copy: it stays, and goes out as the next push.
+          const was = JSON.parse(startSnap), now = JSON.parse(latest.current.snap);
+          const keep = new Set(Object.keys(now).filter((name) => JSON.stringify(now[name]) !== JSON.stringify(was[name])));
+          syncedRef.current = apply(d.value, keep, confirmedRef.current === null);
+          settled = true;
+        }
+        confirmedRef.current = perName(read);
+        rememberSeen(confirmedRef.current);
+      }
+      if (settled) setFlight((f) => ({ ...f, failed: {} }));
+      mark("loaded");
+      schedule();
+    }).catch((err) => {
+      if (latest.current.user !== u || timerRef.current) return;
+      // The first load failed: none of these settings are the account's copy yet.
+      if (confirmedRef.current === null) setFlight((f) => ({ ...f, failed: perName(profileOf(latest.current.prefs)) }));
+      mark("failed", err?.message || "");
+    });
+  }
 
-  // --- Context budgets + folder agent (Settings → Assistant) ---
-  const [chatContextChars, setChatContextChars] = usePersistedState("gamma-chat-context-chars", 60000, CONTEXT_CHARS_CODEC);
-  const [metaContextChars, setMetaContextChars] = usePersistedState("gamma-meta-context-chars", 6000, CONTEXT_CHARS_CODEC);
-  const [multiContextChars, setMultiContextChars] = usePersistedState("gamma-multi-context-chars", 120000, CONTEXT_CHARS_CODEC);
-  const [toolRounds, setToolRounds] = usePersistedState("gamma-ai-tool-rounds", 32, TOOL_ROUNDS_CODEC);
-  // Per-read_page-call cap on document text the folder/paper agent may pull.
-  // The default matches the backend's fallback (READ_CHARS_CAP in
-  // gamma/ai_tools.py) — keep the two in sync.
-  const [agentReadChars, setAgentReadChars] = usePersistedState("gamma-ai-read-chars", 20000, CONTEXT_CHARS_CODEC);
-  const [agentPerms, setAgentPerms] = usePersistedState("gamma-ai-agent-perms", AGENT_PERMS_DEFAULT, AGENT_PERMS_CODEC);
-  // Master kill-switch for tool use in every chat (folder and page alike).
-  // A chat can still turn tools off for itself from its header.
-  const [agentEnabled, setAgentEnabled] = usePersistedFlag("gamma-ai-agent-enabled", true);
+  pullRef.current = pull;
 
-  // --- Handwriting (Settings → Editor → PDF viewer; docs/dev/handwriting.md) ---
-  // Device-specific, so none of these sync. inkPenOnly: fingers never draw
-  // (they scroll and pinch) — default on where the primary pointer is coarse
-  // (tablets). inkAutoPen: a stylus draws with the pen even when no tool is
-  // armed. inkPressure: use the stylus pressure for stroke width.
-  const coarse = typeof window !== "undefined" && !!window.matchMedia?.("(pointer: coarse)").matches;
-  const [inkPenOnly, setInkPenOnly] = usePersistedFlag("gamma-ink-pen-only", coarse);
-  const [inkAutoPen, setInkAutoPen] = usePersistedFlag("gamma-ink-auto-pen", true);
-  const [inkPressure, setInkPressure] = usePersistedFlag("gamma-ink-pressure", true);
-  // The strip's tool presets: [{id, kind: pen|highlighter, color, size}],
-  // the user's own row of pens and highlighters (ink.js DEFAULT_TOOLS).
-  const [inkTools, setInkTools] = usePersistedState("gamma-ink-tools", DEFAULT_TOOLS, INK_TOOLS_CODEC);
-  // "stroke" erases whole strokes, "partial" cuts through them; the size
-  // is an S/M/L index (ink/InkLayer.jsx ERASER_SIZES).
-  const [inkEraserMode, setInkEraserMode] = usePersistedState("gamma-ink-eraser", "stroke", {
-    parse: (raw) => (["stroke", "partial"].includes(raw) ? raw : undefined),
-  });
-  const [inkEraserSize, setInkEraserSize] = usePersistedState("gamma-ink-eraser-size", 1, SIZE_INDEX_CODEC);
-  // The lasso draws a freeform loop or a box.
-  const [inkLassoMode, setInkLassoMode] = usePersistedState("gamma-ink-lasso", "free", {
-    parse: (raw) => (["free", "box"].includes(raw) ? raw : undefined),
-  });
+  useEffect(() => {
+    syncedRef.current = null;
+    confirmedRef.current = null;
+    clearTimeout(timerRef.current);
+    timerRef.current = null;
+    setFlight(IDLE);
+    setCloudChoice(false);
+    mark(user ? "loading" : "signed-out");
+    if (user) pull(user);
+  }, [user]);
 
-  // --- Chat behavior (Settings → Assistant) ---
-  // Off by default: rectangle snapshots stay attached until removed or sent.
-  // On, a plain click elsewhere in the PDF drops them — the same gesture that
-  // clears quoted text selections.
-  const [chatImgAutoClear, setChatImgAutoClear] = usePersistedFlag("gamma-chat-img-autoclear", false);
+  useEffect(() => { schedule(); }, [snap, user]);
 
-  return {
-    theme, setTheme, pdfDarkPage, setPdfDarkPage, uiScale, setUiScale,
-    recentThumbs, setRecentThumbs, fileLabels, setFileLabels,
-    oaFallback, setOaFallback, metaAutoFetch, setMetaAutoFetch, pdfSaveLocal, setPdfSaveLocal,
-    embAnnots, setEmbAnnots,
-    translateEnabled, setTranslateEnabled,
-    translateLang, setTranslateLang, translateModel, setTranslateModel,
-    translateEffort, setTranslateEffort, translateParallel, setTranslateParallel,
-    searchDetailsHome, setSearchDetailsHome, searchDetailsPaper, setSearchDetailsPaper,
-    enterNewNote, setEnterNewNote,
-    statusBarVisible, setStatusBarVisible,
-    chatEffort, setChatEffort, aiLoginCheck, setAiLoginCheck, metaModel, setMetaModel,
-    dictationModel, setDictationModel, dictationLang, setDictationLang,
-    chatSystem, setChatSystem, agentSystem, setAgentSystem,
-    metaPrompt, setMetaPrompt, citePrompt, setCitePrompt,
-    chatContextChars, setChatContextChars, metaContextChars, setMetaContextChars,
-    multiContextChars, setMultiContextChars,
-    toolRounds, setToolRounds, agentReadChars, setAgentReadChars, agentPerms, setAgentPerms,
-    agentEnabled, setAgentEnabled,
-    chatImgAutoClear, setChatImgAutoClear,
-    inkPenOnly, setInkPenOnly, inkAutoPen, setInkAutoPen, inkPressure, setInkPressure,
-    inkTools, setInkTools, inkEraserMode, setInkEraserMode, inkEraserSize, setInkEraserSize,
-    inkLassoMode, setInkLassoMode,
-  };
+  // Unmounting must not drop a change that was still settling.
+  useEffect(() => () => { if (timerRef.current) pushRef.current(true); }, []);
+
+  useEffect(() => {
+    let lastPull = 0;
+    const onWake = () => {
+      const u = latest.current.user;
+      if (!u || document.hidden || Date.now() - lastPull < PULL_MIN_MS) return;
+      lastPull = Date.now();
+      pull(u);
+    };
+    const flush = () => { if (timerRef.current) push(true); };
+    const onVisibility = () => (document.hidden ? flush() : onWake());
+    window.addEventListener("focus", onWake);
+    window.addEventListener("pagehide", flush);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.removeEventListener("focus", onWake);
+      window.removeEventListener("pagehide", flush);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, []);
+
+  const noteCloud = useCallback((profile) => {
+    if (profile?.state !== "synced" || !profile.at) return;
+    setFlight((f) => (f.awaiting.size && profile.at > f.awaitingAt ? { ...f, awaiting: NONE, awaitingAt: "" } : f));
+  }, []);
+
+  // A name whose push of exactly this value failed reads as failed, not pending.
+  const confirmed = confirmedRef.current;
+  const pendingKey = confirmed ? ACCOUNT_PREFS.filter((name) => {
+    const now = JSON.stringify(values[name]);
+    return now !== confirmed[name] && now !== flight.failed[name];
+  }).join(",") : "";
+  const failedKey = Object.keys(flight.failed).filter((name) => JSON.stringify(values[name]) === flight.failed[name]).join(",");
+  const pending = useMemo(() => (pendingKey ? new Set(pendingKey.split(",")) : NONE), [pendingKey]);
+  const failed = useMemo(() => (failedKey ? new Set(failedKey.split(",")) : NONE), [failedKey]);
+  return useMemo(() => ({
+    ...status, pending, inflight: flight.inflight, failed, awaitingCloud: flight.awaiting, cloudChoice, noteCloud, flush, reload,
+  }), [status, pending, flight.inflight, failed, flight.awaiting, cloudChoice, noteCloud, flush, reload]);
 }

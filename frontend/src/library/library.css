@@ -6,10 +6,6 @@
   padding: 0 4px;
 }
 .carouselLabel {
-  font-size: calc(12px * var(--ui-font-scale, 1));
-  color: var(--text-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
   margin-bottom: 8px;
 }
 /* No arrow chrome: the wheel pans it sideways (handler in CardCarousel),
@@ -21,7 +17,6 @@
   overflow-x: auto;
   scroll-snap-type: x proximity;
   padding: 4px 0;
-  -webkit-overflow-scrolling: touch;
   scrollbar-width: none;
 }
 .carouselTrack::-webkit-scrollbar {
@@ -43,12 +38,11 @@
   user-select: none;
   background: var(--bg-card);
   border: 1px solid var(--border-subtle);
-  border-radius: 10px;
+  border-radius: var(--radius-lg);
   cursor: pointer;
   text-align: left;
   color: var(--text-primary);
-  font: inherit;
-  transition: background 120ms ease, border-color 120ms ease, box-shadow 120ms ease;
+  transition: background var(--dur-fast), border-color var(--dur-fast), box-shadow var(--dur-fast);
 }
 /* One width for every fixed-width strip card, and the grid's minimum track —
    so a card is the same card wherever it is shown. */
@@ -62,17 +56,14 @@
 .pageCard:hover {
   background: var(--bg-elevated);
   border-color: var(--border);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+  box-shadow: var(--shadow-2);
 }
 /* Keep the gray Gamma cards distinct without bringing back white surfaces. */
 [data-theme="gamma-light"] .pageCard {
   border-color: var(--border);
-  box-shadow: 0 1px 3px rgba(45, 40, 28, 0.12);
+  box-shadow: var(--shadow-1);
 }
-[data-theme="gamma-light"] .pageCard:hover {
-  border-color: var(--border-hover);
-  box-shadow: 0 3px 9px rgba(45, 40, 28, 0.16);
-}
+[data-theme="gamma-light"] .pageCard:hover { border-color: var(--border-hover); box-shadow: var(--shadow-2); }
 /* .selected / .dragOver are shared with the list rows — see the :is() rules
    next to .fileRow / .folderRow below (they must sit after those :hover
    rules to win when both apply). */
@@ -103,8 +94,8 @@
   align-self: stretch;
   width: 100%;
   padding: 9px 11px;
-  font-size: calc(10.5px * var(--ui-font-scale, 1));
-  line-height: 1.4;
+  font-size: var(--fs-2xs);
+  line-height: var(--lh-ui);
   color: var(--text-muted);
   text-align: left;
   overflow: hidden;
@@ -114,7 +105,7 @@
   word-break: break-word;
   mask-image: linear-gradient(to bottom, #000 70%, transparent);
 }
-.pageCard:hover .fileGlyph, .pageCard.selected .fileGlyph { color: var(--accent); }
+.pageCard:hover .fileGlyph:not(.pdf, .data, .media), .pageCard.selected .fileGlyph:not(.pdf, .data, .media) { color: var(--accent); }
 .pageCardBody {
   display: flex;
   flex-direction: column;
@@ -123,7 +114,7 @@
 }
 .pageCardTitle {
   min-height: 2.6em;
-  font-size: calc(12.5px * var(--ui-font-scale, 1));
+  font-size: var(--fs-sm);
   line-height: 1.3;
   font-weight: 500;
   word-break: break-word;
@@ -136,15 +127,18 @@
   display: flex;
   align-items: baseline;
   gap: 6px;
-  font-size: calc(10.5px * var(--ui-font-scale, 1));
+  font-size: var(--fs-2xs);
 }
 .pageCardTime { margin-left: auto; color: var(--text-dim); white-space: nowrap; }
-:is(.pageCardKind, .fileRowKind) { font-size: calc(9.5px * var(--ui-font-scale, 1)); font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-dim); }
+/* The card's kind label in sentence case like the section labels ("Page"; "PDF" is an acronym). */
+/* (a synced folder's card says its keeper there, a StateTag, which
+   ellipsizes as the line narrows) */
+.pageCardKind { font-size: var(--fs-2xs); font-weight: 500; color: var(--text-muted); min-width: 0; }
 .pageCardCount {
-  font-size: calc(10px * var(--ui-font-scale, 1));
+  font-size: var(--fs-2xs);
   color: var(--text-muted);
   background: var(--bg-raised);
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   padding: 0 7px;
 }
 /* Label + folder chips (both rendered by CardLabels): one clipped line that
@@ -158,28 +152,58 @@
   overflow: hidden;
 }
 :is(.cardLabels, .fileRowLabels) .folderTagBadge,
-:is(.cardLabels, .fileRowLabels) .labelTagBadge { margin-left: 0; flex: 0 0 auto; }
+:is(.cardLabels, .fileRowLabels) .labelTagBadge,
+:is(.cardLabels, .fileRowLabels) .pagesTagBadge { margin-left: 0; flex: 0 0 auto; }
 .cardLabels { min-height: 15px; gap: 4px; }
 /* The new-folder placeholder + add-folder cards. */
 .pageCardAdd { border-style: dashed; background: none; color: var(--text-muted); }
 .pageCardAdd .pageCardCover { background: none; border-bottom-style: dashed; }
 .pageCardAdd .tileGlyph { color: var(--text-dim); width: 40px; height: 40px; }
 .pageCardAdd .pageCardTitle { color: var(--text-muted); font-weight: 400; }
-/* Hover-revealed card overlay buttons (the recents ×, the pin): positioned in
-   the cover corner, solid card background so they stay legible over a
-   snapshot. The × look itself comes from .uiClose.uiCloseSm. */
-:is(.pageCardClose, .tilePinBtn) {
+/* A card's corner buttons: the recents × and the pin in the cover's
+   top-right corner (PageCard's .pageCardCorner), its "⋯" in the top-left
+   (.pageCardMenu), each on a solid card background so it stays legible over
+   a snapshot. The × look itself comes from .uiClose.uiCloseSm. Where a
+   pointer hovers the × and an unpinned pin show with the card; where none
+   does the × is always there and an unpinned pin is not (Pin is in the
+   card's menu). */
+.pageCardCorner {
   position: absolute;
   top: 4px;
   right: 4px;
-  opacity: 0;
-  transition: opacity 0.12s;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+:is(.pageCardClose, .tilePinBtn) {
+  transition: opacity var(--dur-fast);
   background: var(--bg-card);
 }
-.pageCard:hover .pageCardClose, .pageCardClose:focus-visible { opacity: 1; }
+.pageCardMenu { position: absolute; top: 4px; left: 4px; background: var(--bg-card); }
+@media (hover: hover) {
+  :is(.pageCardClose, .tilePinBtn) { opacity: 0; }
+  .pageCard:hover .pageCardClose, .pageCardClose:focus-visible { opacity: 1; }
+  .pageCard:hover .tilePinBtn { opacity: 0.7; }
+  .tilePinBtn:hover, .tilePinBtn.pinned, .tilePinBtn:focus-visible { opacity: 1; }
+}
 @media (hover: none) {
   .pageCardClose { opacity: 0.7; }
+  .tilePinBtn:not(.pinned) { display: none; }
 }
+/* Select mode's check (SelectCheck in FileBrowser.jsx): in a row it stands
+   in the glyph's place, on a card in its "⋯"'s, the cover's top-left corner. */
+.selectCheck {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: var(--radius-full);
+  background: var(--accent-fill);
+  color: var(--on-accent);
+}
+.pageCard > .selectCheck { position: absolute; top: 6px; left: 6px; }
 
 /* --- file-browser home: folders --- */
 .folderBrowser {
@@ -194,13 +218,13 @@
   align-items: center;
   gap: 10px;
   padding: 7px 10px;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   cursor: pointer;
   color: var(--text-secondary);
   border: 1px dashed transparent;
   background: none;
   font: inherit;
-  font-size: calc(14px * var(--ui-font-scale, 1));
+  font-size: var(--fs-md);
   text-align: left;
   width: 100%;
   user-select: none;
@@ -208,60 +232,99 @@
 .folderRow svg { color: var(--accent); flex-shrink: 0; }
 .folderRow.labelRow svg { color: var(--text-secondary); }
 .folderRow:hover { background: var(--bg-block); }
+/* a synced folder's own row: after its name, the computer that keeps it
+   and how it syncs (a StateTag, .keeperTag), which gives way before the
+   name does (ui-design.md "Interface size": meta ellipsizes first); on a
+   phone it takes a line of its own under the name (below) */
+.folderKeeper {
+  display: flex;
+  flex: 0 10 auto;
+  min-width: 0;
+  max-width: 45%;
+}
+/* the keeper's StateTag where it sits: a row's, a card's kind line, the
+   Files window's root and the folder view's heading */
+.keeperTag { margin-left: 0; }
+/* A synced folder's glyph (Icons.jsx SyncedFolderIcon): its arrows in the
+   tone of its sync; with no tone they take the folder's colour. */
+.syncBadge.ok { color: var(--ok); }
+.syncBadge.pending { color: var(--accent); }
+.syncBadge.warn { color: var(--warn); }
 /* --- home file-manager: context menu --- */
 :is(.pageCard, .folderRow).dragOver {
   background: var(--accent-bg);
-  border-color: var(--accent-dark);
+  border-color: var(--accent-fill);
 }
 .pageCard.dragOver { border-style: dashed; }
+/* a folder dragged to the edge of another in the custom order lands beside
+   it: a line on that edge (a row's top or bottom, a tile's left or right) */
+.folderRow.dropBefore { box-shadow: inset 0 2px 0 var(--accent); }
+.folderRow.dropAfter { box-shadow: inset 0 -2px 0 var(--accent); }
+.pageCard.dropBefore { box-shadow: -3px 0 0 var(--accent), var(--shadow-2); }
+.pageCard.dropAfter { box-shadow: 3px 0 0 var(--accent), var(--shadow-2); }
 .folderName {
-  flex: 1;
-  min-width: 0;
+  flex: 1 1 auto;
+  min-width: 4em;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.folderCount {
-  font-size: calc(11px * var(--ui-font-scale, 1));
-  color: var(--text-muted);
-  background: var(--bg-raised);
-  border-radius: 999px;
-  padding: 1px 8px;
-  flex-shrink: 0;
-}
-.folderHint { font-size: calc(11px * var(--ui-font-scale, 1)); color: var(--text-dim); flex-shrink: 0; }
+.folderHint { font-size: var(--fs-2xs); color: var(--text-dim); flex-shrink: 0; }
 .folderBackRow svg { color: var(--text-muted); }
 .folderCurrent {
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: calc(16px * var(--ui-font-scale, 1));
+  font-size: var(--fs-lg);
   font-weight: 600;
   color: var(--text-primary);
   padding: 4px 10px 8px;
 }
-.folderCurrent svg { color: var(--accent); }
+/* its glyph; inside a synced folder the keeper's tag and the "⋯" of the
+   directory shown follow the crumbs */
+.folderCurrent > svg { color: var(--accent); flex-shrink: 0; }
+.folderCurrent > .keeperTag { flex: 0 10 auto; }
 .folderNewBtn { color: var(--text-muted); }
 .folderNewBtn svg { color: var(--text-muted); }
 .folderNewBtn:hover { color: var(--text-primary); }
 .folderNewInput {
   flex: 1;
   min-width: 0;
-  font-size: calc(13px * var(--ui-font-scale, 1));
+  font-size: var(--fs-sm);
   padding: 3px 8px;
 }
-.folderNewInput:focus { border-color: var(--accent-dark); }
 /* breadcrumb segments in the folder header */
 .crumbBtn {
   background: none;
   border: none;
   padding: 0 2px;
-  font: inherit;
+  font-family: inherit; font-weight: inherit; line-height: inherit;
   color: var(--text-primary);
   cursor: pointer;
 }
 .crumbBtn:hover { color: var(--accent); text-decoration: underline; }
+.crumbBtn.dragOver { color: var(--accent); background: var(--accent-bg); border-radius: var(--radius-sm); }
 .crumbSep { color: var(--text-dim); padding: 0 1px; }
+/* The pages an open sub-page is in (editor/PageCrumbs.jsx), above its
+   title: one small muted line, a long title cut short. */
+.pageCrumbs {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+}
+.pageCrumbs .crumbBtn {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: inherit;
+  color: inherit;
+}
+.pageCrumbs .crumbBtn:is(:hover, .dragOver) { color: var(--accent); }
+.pageCrumbs .crumbSep { flex-shrink: 0; }
 /* sort bar above the home file feed */
 .homeListBar {
   display: flex;
@@ -270,89 +333,133 @@
   gap: 8px;
   padding: 2px 10px 6px;
 }
-.homeListLabel {
-  font-size: calc(10px * var(--ui-font-scale, 1));
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--text-dim);
-}
 .loadMoreBtn {
   display: block;
   margin: 8px auto 16px;
   background: none;
   border: 1px solid var(--border);
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   color: var(--text-muted);
   font: inherit;
-  font-size: calc(12px * var(--ui-font-scale, 1));
+  font-size: var(--fs-xs);
   padding: 5px 14px;
   cursor: pointer;
 }
 
 /* --- modern file-manager home: view toggle, grid tiles, pinned, pins --- */
 .homeListSpacer { flex: 1; }
+/* Select mode's "{n} selected" beside its "⋯" and Done */
+.homeSelectCount { font-size: var(--fs-xs); color: var(--text-muted); white-space: nowrap; }
 /* listing filter box — matches float to the top, the rest dim in place */
 .homeFindBox {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  height: 28px;
+  height: var(--ctl-btn-sm);
   padding: 0 6px 0 8px;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   /* same surface as the sort pill / toggle buttons next to it */
   background: var(--bg-elevated);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  box-shadow: var(--shadow-1);
   color: var(--text-dim);
 }
-.homeFindBox:focus-within { border-color: var(--text-dim); }
 .homeFindBox.active { color: var(--accent); }
 .homeFindInput {
-  width: 110px;
+  width: 170px;
   border: none;
   background: none;
   padding: 0;
   font: inherit;
-  font-size: calc(12px * var(--ui-font-scale, 1));
+  font-size: var(--fs-xs);
   color: var(--text-primary);
 }
 .homeFindInput:focus { outline: none; box-shadow: none; }
 .homeFindClear { flex-shrink: 0; }
+@media (max-width: 600px) { .homeFindInput { width: 110px; } }
+/* Past the filter box (ListSearchElsewhere): the banner when nothing in the
+   listing matched, and the quiet row that follows the matches. */
+.homeSearchBanner {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin: 2px 4px 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-elevated);
+  font-size: var(--fs-sm);
+  color: var(--text-secondary);
+}
+.homeSearchBannerText { flex: 1 1 220px; min-width: 0; }
+.homeSearchBannerText strong { color: var(--text-primary); }
+.homeSearchBannerBtn { display: inline-flex; align-items: center; gap: 6px; }
+.homeSearchKey {
+  font-family: var(--font-mono);
+  font-size: var(--fs-2xs);
+  opacity: 0.8;
+  margin-left: 4px;
+}
+.homeSearchMore {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 10px;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: var(--fs-sm);
+  text-align: left;
+  cursor: pointer;
+}
+.homeSearchMore span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.homeSearchMore:hover { color: var(--text-primary); border-color: var(--border-hover); background: var(--bg-block); }
+.fileGrid .homeSearchMore { grid-column: 1 / -1; }
 /* non-matching rows/cards stay in place, just out of the way */
 .homeDim { opacity: 0.34; }
 .homeDim:hover { opacity: 0.75; }
-/* the sort trigger (a uiBtn sm, ~26px from its padding) sits between the
-   28px-tall toggle groups — pin its height so the toolbar reads as one row */
-.homeListBar .uiSelectBtn { height: 28px; padding-top: 0; padding-bottom: 0; }
+/* The toolbar is one row a small button tall: the find box, the sort
+   trigger (a uiBtn sm) and the toggle groups (2 px padding and a border
+   around their buttons). */
+.homeListBar .uiSelectBtn { height: var(--ctl-btn-sm); padding-top: 0; padding-bottom: 0; }
 .homeViewToggle {
   display: inline-flex;
   gap: 2px;
   background: var(--bg-raised);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   padding: 2px;
 }
 .homeViewBtn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 26px;
-  height: 22px;
+  width: var(--ctl-icon-btn);
+  height: calc(var(--ctl-btn-sm) - 6px);
   border: none;
   background: none;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   color: var(--text-muted);
   cursor: pointer;
 }
 .homeViewBtn:hover { color: var(--text-primary); }
-.homeViewBtn.active { background: var(--bg-input); color: var(--accent); box-shadow: 0 1px 2px rgba(0,0,0,0.15); }
+.homeViewBtn.active { background: var(--bg-input); color: var(--accent); box-shadow: var(--shadow-1); }
+/* The chosen one's plate slides under the buttons (.slidePill, motion.css)
+   once it is placed. */
+.homeViewToggle { position: relative; }
+.homeViewBtn { position: relative; z-index: 1; transition: color var(--dur-fast); }
+.homeViewToggle > .slidePill { background: var(--bg-input); box-shadow: var(--shadow-1); }
+.homeViewToggle[data-pill] > .homeViewBtn.active { background: none; box-shadow: none; }
 
 /* selected state — a solid border (not outline) so it never clips at the
    scroll-container edge */
 .folderRow.selected {
   background: var(--accent-bg-light);
-  border: 1px solid var(--accent-dark);
+  border: 1px solid var(--accent-fill);
 }
 
 /* Home library file rows — their OWN display, separate from the outliner
@@ -363,13 +470,22 @@
   flex-direction: column;
   gap: 1px;
   padding: 2px 4px;
+  /* A row that goes leaves through a copy standing here (ListMotion), so it
+     is clipped and scrolled with the rows. */
+  position: relative;
+}
+/* An empty listing's line starts in the rows' column (the list's 4px inset
+   plus a row's 1px border and 10px padding), a size under the rows. */
+.homeEmpty {
+  padding: 4px 15px 6px;
+  font-size: var(--fs-sm);
 }
 .fileRow {
   display: flex;
   align-items: center;
   gap: 10px;
   padding: 7px 10px;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   border: 1px solid transparent;
   background: none;
   color: var(--text-secondary);
@@ -380,7 +496,14 @@
 .fileRow:hover { background: var(--bg-block); }
 :is(.pageCard, .fileRow).selected {
   background: var(--accent-bg-light);
-  border-color: var(--accent-dark);
+  border-color: var(--accent-fill);
+}
+/* a page dragged over a page's row goes inside it on a drop, as into a
+   folder's (a card wears the same .dragOver, with the folder tiles') */
+.fileRow.dragOver {
+  background: var(--accent-bg);
+  border-color: var(--accent-fill);
+  border-style: dashed;
 }
 .fileRowIcon {
   flex: 0 0 auto;
@@ -395,47 +518,122 @@
   width: 20px;
   height: 20px;
 }
-.fileRow:hover .fileGlyph, .fileRow.selected .fileGlyph { color: var(--accent); }
+.fileRow:hover .fileGlyph:not(.pdf, .data, .media), .fileRow.selected .fileGlyph:not(.pdf, .data, .media) { color: var(--accent); }
 .fileRowName {
   flex: 1;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: calc(14px * var(--ui-font-scale, 1));
+  font-size: var(--fs-md);
   color: var(--text-primary);
 }
 .fileRowRename {
   flex: 1;
   min-width: 0;
-  border-color: var(--accent-dark);
-  font-size: calc(14px * var(--ui-font-scale, 1));
+  border-color: var(--accent-fill);
+  font-size: var(--fs-md);
   padding: 2px 6px;
 }
-/* type/size comes from the shared :is(.pageCardKind, .fileRowKind) rule */
-.fileRowKind { flex: 0 0 auto; }
-.fileRowPin { flex: 0 0 auto; opacity: 0; transition: opacity 0.12s; }
-.fileRow:hover .fileRowPin { opacity: 0.6; }
-.fileRowPin:hover, .fileRowPin.pinned { opacity: 1; }
+/* The trailing columns every list row shares (rowColumns in App.jsx):
+   kind, the date the sort uses, the pin slot and the "⋯" — fixed widths,
+   so they line up down the list and under the header. */
+.fileRowKind {
+  flex: 0 0 64px;
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fileRowDate {
+  flex: 0 0 110px;
+  text-align: right;
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fileRowPin, .fileRowPinSlot { flex: 0 0 22px; width: 22px; }
+.fileRowPin { transition: opacity var(--dur-fast); }
+/* The pin shows with its row where a pointer hovers, or while the row holds
+   the focus: a library list row's and a folder view row's
+   (.fileTreeRow); where none hovers only a pinned one is there (Pin is in
+   the row's menu), its slot kept. */
+@media (hover: hover) {
+  .fileRowPin { opacity: 0; }
+  :is(.fileRow, .fileTreeRow):is(:hover, :focus-within) .fileRowPin { opacity: 0.6; }
+  .fileRowPin:hover, .fileRowPin.pinned, .fileRowPin:focus-visible { opacity: 1; }
+}
+@media (hover: none) {
+  .fileRowPin:not(.pinned) { visibility: hidden; }
+}
+/* The "⋯" column (MenuButton): it takes the 20 px of the row's first line
+   and overhangs the row's padding, rather than making the row taller; the
+   slot keeps the column where there is no menu. */
+.fileRowMenu { margin-block: calc((20px - var(--ctl-icon-btn)) / 2); }
+.fileRowMenuSlot { visibility: hidden; }
+/* The thin column header above the rows (not a .fileRow: callers count those). */
+.fileListHead {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 2px 11px 5px;
+  margin-bottom: 2px;
+  border-bottom: 1px solid var(--border-subtle);
+  font-size: var(--fs-xs);
+  color: var(--text-dim);
+  user-select: none;
+}
+/* A synced folder's folder view (explorer/FolderTree.jsx) has its own
+   columns after the name: the format, the file's size, the date and the
+   open comments. */
+.fileRowFormat, .fileRowSize, .fileRowComments {
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fileRowFormat { flex: 0 0 80px; }
+.fileRowSize { flex: 0 0 72px; text-align: right; }
+.fileRowComments { flex: 0 0 72px; text-align: right; }
+.fileListHead :is(.fileRowKind, .fileRowDate, .fileRowFormat, .fileRowSize, .fileRowComments) { font-size: inherit; color: inherit; }
+.fileListHead .fileRowMenuSlot { height: 0; }
+.fileListHeadName { flex: 1; min-width: 0; padding-left: 30px; }
+/* A narrow list keeps the name readable: no date column, a tighter kind
+   column and a shorter chip line. */
+@media (max-width: 600px) {
+  .fileRowDate { display: none; }
+  .fileRowKind { flex-basis: 52px; }
+  .fileList .fileRowLabels { max-width: 34%; }
+  .fileRowComments { display: none; }
+  .fileRowFormat { flex-basis: 64px; }
+}
 /* Chip line on a file row (shared base above): capped so it never pushes the
-   kind/pin off the row. Order in the row: name … [labels] PDF pin. */
+   kind/pin off the row. Order in the row: name … [labels] PDF date pin ⋯. */
 .fileRowLabels {
   gap: 6px;
   flex: 0 1 auto;
   max-width: 50%;
   margin-left: 8px;
 }
-.labelTagBadge {
+/* .pagesTagBadge: how many pages a page holds (CardLabels' `pages`) */
+.labelTagBadge, .insideTagBadge, .pagesTagBadge {
   display: inline-flex;
   align-items: center;
   gap: 3px;
   color: var(--text-secondary);
   background: var(--bg-raised);
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   padding: 0 6px;
-  font-size: calc(10px * var(--ui-font-scale, 1));
+  font-size: var(--fs-2xs);
   white-space: nowrap;
 }
+/* a sub-page's path: the pages it is in, cut first */
+.insideTagBadge { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.insideTagBadge svg { flex: 0 0 auto; }
 /* line the folder-row icon up with the file-row icon column */
 
 /* pinned favorites strip */
@@ -444,15 +642,10 @@
   display: flex;
   align-items: center;
   gap: 5px;
-  font-size: calc(10px * var(--ui-font-scale, 1));
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--text-dim);
   padding: 2px 6px 6px;
 }
 .pinnedLabel svg { color: var(--accent); }
-/* Scrolls like .carouselTrack: wheel pans it (useWheelPan in App.jsx),
+/* Scrolls like .carouselTrack: wheel pans it (shared/ui/wheelPan.js),
    touch swipes natively, no visible scrollbar. */
 .pinnedStrip {
   display: flex;
@@ -460,7 +653,6 @@
   overflow-x: auto;
   scroll-snap-type: x proximity;
   padding-bottom: 4px;
-  -webkit-overflow-scrolling: touch;
   scrollbar-width: none;
 }
 .pinnedStrip::-webkit-scrollbar {
@@ -474,15 +666,25 @@
   gap: 8px;
   padding: 4px;
   align-content: start;
+  position: relative; /* as .fileList's: a card's copy on its way out stands here */
 }
 .tileGlyph { width: 52px; height: 52px; flex-shrink: 0; }
 .folderGlyph { color: var(--accent); }
 .labelGlyph { color: var(--text-secondary); }
+/* A file glyph's tint by its kind (Icons.jsx FileGlyph, fileIcons.js
+   KIND_TONES; ui-design.md "File icons"): a PDF in its own scheme constant,
+   code and TeX in the accent, tables and datasets in the data green,
+   pictures, audio and video in the warn tone; notes, config and the rest
+   muted. */
 .fileGlyph { color: var(--text-muted); }
+.fileGlyph.pdf { color: var(--kind-pdf); }
+.fileGlyph.code { color: var(--accent); }
+.fileGlyph.data { color: var(--kind-data); }
+.fileGlyph.media { color: var(--warn); }
 .tileRenameInput {
   width: 100%;
-  border-color: var(--accent-dark);
-  font-size: calc(12px * var(--ui-font-scale, 1));
+  border-color: var(--accent-fill);
+  font-size: var(--fs-xs);
   padding: 2px 6px;
 }
 
@@ -496,13 +698,11 @@
   color: var(--text-dim);
   cursor: pointer;
   padding: 2px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
 }
 .pinBtn:hover { color: var(--accent); background: var(--bg-raised); }
 .pinBtn.pinned { color: var(--accent); }
-/* placement/reveal comes from the shared :is(.pageCardClose, .tilePinBtn) rule */
-.pageCard:hover .tilePinBtn { opacity: 0.7; }
-.tilePinBtn:hover, .tilePinBtn.pinned { opacity: 1; }
+/* placement/reveal comes from the card's corner rules (.pageCardCorner) */
 
 /* folder tags on file rows */
 .folderTagBadge {
@@ -512,17 +712,189 @@
   margin-left: 8px;
   color: var(--accent);
   background: var(--bg-raised);
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   padding: 0 6px;
-  font-size: calc(10px * var(--ui-font-scale, 1));
+  font-size: var(--fs-2xs);
 }
 
-/* Quick open (Ctrl+P): the page palette, docked near the top like VS Code's. */
+/* The palette (shared/ui/Palette.jsx), docked near the top like VS Code's:
+   quick open (Ctrl+P) and the page pickers (Move to page, the link dialog). */
 .quickOpenOverlay { align-items: flex-start; padding-top: 12vh; }
 .quickOpen { width: min(560px, calc(100vw - 32px)); padding: 8px; gap: 0; }
 .quickOpenInput { display: flex; align-items: center; gap: 8px; padding: 0 4px 6px; color: var(--text-muted); }
 .quickOpenInput .searchInput { flex: 1; }
 .quickOpenList { max-height: min(420px, 55vh); overflow-y: auto; }
-.quickOpenRow { border-radius: 4px; }
-.quickOpenTag { flex-shrink: 0; font-style: normal; font-size: calc(10px * var(--ui-font-scale, 1)); color: var(--text-dim); }
+.quickOpenRow { border-radius: var(--radius-xs); }
+/* A page option's chip line (PageOption: here and in the chat's @ picker)
+   keeps its file-row cap; the option style would stretch it. */
+.chatMentionOption .fileRowLabels { flex: 0 1 auto; }
+.quickOpenTag { flex-shrink: 0; font-style: normal; font-size: var(--fs-2xs); color: var(--text-dim); }
+/* Section headings (Recent / Open tabs / … or Pages / Folders / Labels /
+   Actions) and the time or count on a row's right. */
+.quickOpenSection { padding: 8px 8px 3px; } /* type: the shared label rule in app.css */
+.quickOpenSection:first-child { padding-top: 2px; }
+.quickOpenTime { flex-shrink: 0; font-style: normal; font-size: var(--fs-2xs); color: var(--text-dim); white-space: nowrap; }
+.quickOpenAction { font-size: var(--fs-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.quickOpenRow .quickOpenFolderIcon { color: var(--accent); }
+.quickOpenRow .kindGlyph { flex-shrink: 0; }
 .quickOpen .chatMentionHint { padding: 6px 6px 0; }
+/* What a pick does (a page picker's), before the keys. */
+.quickOpenHint { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; }
+.quickOpenNote { color: var(--text-muted); min-width: 0; }
+.quickOpenKey { font-family: var(--font-mono); }
+/* A file row's second line: its work folder and directory, cut at the end.
+   A narrow screen drops the file's time, so the name keeps the room. */
+.quickOpenRow .quickOpenPath { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 480px) {
+  .quickOpenRow[data-kind="file"] .quickOpenTime { display: none; }
+}
+
+/* --- Phone (the compact layout, .phoneUI on .app) ------------------------
+   The listing bar wraps: the library's name as a heading (a folder or label
+   view keeps its small label; the breadcrumb above names it), the filter box
+   the full width, then sort, kinds and view on one row. A file row gives the
+   title its own line, wrapping, with the folder and label chips on a second
+   line under it; the trailing columns (kind, date, pin, "⋯" — rowColumns in
+   App.jsx) keep their widths, so they still line up with the folder rows and
+   the header, and a narrow screen drops the date as above. */
+.phoneUI .homeListBar { flex-wrap: wrap; row-gap: 8px; padding: 12px 12px 8px; }
+.phoneUI .homeListLabel { flex: 1 0 100%; }
+.phoneUI .homeListLabel.homeListRoot {
+  font-size: var(--fs-2xl);
+  color: var(--text-primary);
+}
+.phoneUI .homeListSpacer { display: none; }
+.phoneUI .homeFindBox { flex: 1 0 100%; height: 38px; padding: 0 8px 0 12px; border-radius: var(--radius-lg); }
+.phoneUI .homeFindInput { flex: 1; width: auto; min-width: 0; font-size: var(--fs-body); }
+.phoneUI .fileRow {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) auto auto auto auto;
+  align-items: start;
+  column-gap: 10px;
+  row-gap: 4px;
+  padding: 9px 10px;
+}
+.phoneUI .fileRow .fileRowIcon { grid-area: 1 / 1; height: 20px; }
+.phoneUI .fileRow :is(.fileRowName, .fileRowRename) { grid-area: 1 / 2; }
+.phoneUI .fileRow .fileRowName {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-size: var(--fs-body);
+  line-height: 20px;
+}
+.phoneUI .fileRow .fileRowLabels { grid-area: 2 / 2; flex-wrap: wrap; row-gap: 4px; max-width: none; margin-left: 0; }
+.phoneUI .fileRow .fileRowLabels:empty { display: none; }
+.phoneUI .fileRow .fileRowKind { grid-area: 1 / 3; width: 64px; line-height: 20px; }
+.phoneUI .fileRow .fileRowDate { grid-area: 1 / 4; width: 110px; line-height: 20px; }
+.phoneUI .fileRow :is(.fileRowPin, .fileRowPinSlot) { grid-area: 1 / 5; }
+.phoneUI .fileRow .fileRowMenu { grid-area: 1 / 6; }
+@media (max-width: 600px) {
+  .phoneUI .fileRow { grid-template-columns: 20px minmax(0, 1fr) auto auto auto; }
+  .phoneUI .fileRow .fileRowKind { width: 52px; }
+  .phoneUI .fileRow :is(.fileRowPin, .fileRowPinSlot) { grid-column: 4; }
+  .phoneUI .fileRow .fileRowMenu { grid-column: 5; }
+}
+/* A synced folder's row (.keptRow) puts its keeper on a second line under
+   the name, as a file row its chips; the name takes no room of its own on
+   the first line, so its columns never wrap with it. */
+.phoneUI .folderRow.keptRow { flex-wrap: wrap; row-gap: 4px; }
+.phoneUI .folderRow.keptRow .folderName { flex-basis: 0; }
+.phoneUI .folderRow.keptRow .folderKeeper { order: 1; flex: 1 0 100%; max-width: none; padding-left: 30px; }
+
+/* "Start your library" (library/LibraryEmpty.jsx): a fresh library's panel
+   above its listing — a dashed drop-zone card, the mark and a headline, four
+   action cards (two by two, one column where the listing is narrow) and a
+   footer with the tour and the drop tip. */
+.libEmpty {
+  container-type: inline-size;
+  margin: 4px 4px 10px;
+  padding: 20px 22px 16px;
+  border: 1px dashed var(--border-light);
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface);
+}
+.libEmptyHead {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 16px;
+}
+.libEmptyMark {
+  flex: 0 0 auto;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radius-md);
+}
+.libEmptyTitle {
+  margin: 0;
+  font-size: var(--fs-lg);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.libEmptyLead {
+  margin: 2px 0 0;
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}
+.libEmptyCards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+@container (max-width: 560px) {
+  .libEmptyCards { grid-template-columns: minmax(0, 1fr); }
+}
+.libEmptyCard {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  background: var(--bg-card);
+  color: var(--text-primary);
+  font-family: inherit; font-weight: inherit; line-height: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--dur-fast), border-color var(--dur-fast);
+}
+.libEmptyCard:hover { background: var(--bg-block); border-color: var(--border-hover); }
+.libEmptyCard.primary { border-color: var(--accent-fill); }
+.libEmptyCardIcon {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: var(--radius-md);
+  background: var(--accent-bg-light);
+  color: var(--accent);
+}
+.libEmptyCardBody { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.libEmptyCardTitle { font-size: var(--fs-md); font-weight: 600; }
+.libEmptyCardText {
+  font-size: var(--fs-sm);
+  line-height: 1.45;
+  color: var(--text-muted);
+}
+.libEmptyFoot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin-top: 14px;
+  font-size: var(--fs-sm);
+}
+.libEmptyTour {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-secondary);
+  font-family: inherit; font-weight: inherit; line-height: inherit;
+  cursor: pointer;
+}
+.libEmptyTour strong { color: var(--accent); font-weight: 600; }
+.libEmptyTour:hover strong { text-decoration: underline; }
+.libEmptyTip { color: var(--text-muted); }

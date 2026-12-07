@@ -1,0 +1,18 @@
+services:
+  gamma:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    ports:
+      - "127.0.0.1:${GAMMA_HTTP_PORT:-9001}:9001"
+    environment:
+      PUID: "10001"
+      PGID: "10001"
+      GAMMA_LOCAL_AGENTS: "off"
+      GAMMA_UPDATE_CHECK: "off"
+    volumes:
+      - gamma-data:/data
+    restart: unless-stopped
+
+volumes:
+  gamma-data:

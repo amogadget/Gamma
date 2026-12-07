@@ -1,15 +1,24 @@
 # www → apex lives in src/index.js: sources here must be relative paths.
+# The download section lives on the front page; deployed account pages link to /download.
+/download            /#download 302
+/download/           /#download 302
 # Short links used in the app, the README and release notes.
-/download            https://github.com/tim4431/Gamma/releases/latest 302
-/download/windows    https://apps.microsoft.com/detail/9N8WGWR2J2MV 302
+/download/windows   https://apps.microsoft.com/detail/9N8WGWR2J2MV 302
 /download/macos      https://github.com/tim4431/Gamma/releases/latest 302
 /download/linux      https://github.com/tim4431/Gamma/releases/latest 302
-/download/extension  https://github.com/tim4431/Gamma/releases?q=extension-v&expanded=true 302
+/download/extension  https://chromewebstore.google.com/detail/gamma-connector/njpeklephhndnpakmlaancinpnabcomn 302
+/connector           https://chromewebstore.google.com/detail/gamma-connector/njpeklephhndnpakmlaancinpnabcomn 302
+/download/ipad       https://testflight.apple.com/join/nTmSHDx6 302
+/ipad                https://testflight.apple.com/join/nTmSHDx6 302
+/download/android    https://github.com/tim4431/Gamma/releases/latest 302
+/android             https://github.com/tim4431/Gamma/releases/latest 302
 /github              https://github.com/tim4431/Gamma 302
-/docs                https://github.com/tim4431/Gamma/blob/main/docs/user_guide.md 302
+/guide               /docs/ 302
+/design              /docs/design/ 302
 /releases            https://github.com/tim4431/Gamma/releases 302
 /docker              https://github.com/tim4431/Gamma/pkgs/container/gamma 302
 /store               https://apps.microsoft.com/detail/9N8WGWR2J2MV 302
+/demo                https://demo.gammapdf.com 302
 # Gamma Cloud accounts (cloud/, docs/dev/cloud_accounts.md)
 /login               https://account.gammapdf.com/login 302
 /account             https://account.gammapdf.com/ 302

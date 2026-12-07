@@ -1,274 +1,142 @@
-/* Shell chrome styling — the launcher and the shell bar. Tokens mirror
-   frontend/src/shared/styles/app.css (same names, same values per theme) so the chrome
-   looks like a piece of Gamma; the theme comes from the `data-theme` the
-   Gamma page last reported (none = dark, like Gamma's :root). */
+/* Shell chrome styling — the launcher and the shell bar. The tokens come
+   from tokens.css, linked before this file: a copy of Gamma's own
+   frontend/src/shared/styles/tokens.css (`npm run copy-tokens` in
+   frontend/ refreshes it, frontend/tests/themes.test.mjs checks it), so the
+   chrome paints every theme exactly as Gamma does. The theme is the
+   `data-theme` the Gamma page last reported, and the OS scheme until one
+   has (main.js `currentTheme`). */
 
-:root {
-  --bg-page: #111;
-  --bg-surface: #1a1a1a;
-  --bg-elevated: #232323;
-  --bg-card: #1d1d1d;
-  --bg-input: #222;
-  --bg-hover: #333;
-  --bg-active: #3a3a3a;
-  --text-primary: #eee;
-  --text-secondary: #ddd;
-  --text-muted: #888;
-  --text-dim: #666;
-  --border: #333;
-  --border-light: #444;
-  --border-hover: #555;
-  --ok: #4caf7d;
-  --danger: #e05c5c;
-  --danger-bg: rgba(224, 92, 92, 0.14);
-  --danger-border: rgba(224, 92, 92, 0.45);
-  --on-accent: #fff;
-  --accent: #5b9bd5;
-  --accent-dark: #3a7bd5;
-  --accent-bg: rgba(42, 79, 122, 0.3);
-  --accent-bg-light: rgba(90, 155, 213, 0.1);
-  --radius-control: 6px;
-  --radius-surface: 10px;
-  --shadow-surface: 0 8px 24px rgba(0, 0, 0, 0.28);
-  --gamma-gold: #e8a020;
-  color-scheme: dark;
-}
-[data-theme="light"] {
-  --bg-page: #f5f5f5;
-  --bg-surface: #ffffff;
-  --bg-elevated: #ffffff;
-  --bg-card: #ffffff;
-  --bg-input: #ffffff;
-  --bg-hover: #e0e0e0;
-  --bg-active: #d5d5d5;
-  --text-primary: #1a1a1a;
-  --text-secondary: #333333;
-  --text-muted: #888888;
-  --text-dim: #999999;
-  --border: #dddddd;
-  --border-light: #cccccc;
-  --border-hover: #aaaaaa;
-  --ok: #2f8f57;
-  --danger: #c23b3b;
-  --danger-bg: rgba(194, 59, 59, 0.1);
-  --danger-border: rgba(194, 59, 59, 0.38);
-  --accent: #3a7bd5;
-  --accent-bg: rgba(74, 144, 226, 0.12);
-  --accent-bg-light: rgba(74, 144, 226, 0.06);
-  --shadow-surface: 0 8px 24px rgba(0, 0, 0, 0.12);
-  color-scheme: light;
-}
-[data-theme="sepia"] {
-  --bg-page: #f0e9d6;
-  --bg-surface: #fdf6e3;
-  --bg-elevated: #fdf6e3;
-  --bg-card: #fdf6e3;
-  --bg-input: #fdf6e3;
-  --bg-hover: #e7dfc9;
-  --bg-active: #d9cfb5;
-  --text-primary: #073642;
-  --text-secondary: #365b64;
-  --text-muted: #657b83;
-  --text-dim: #839496;
-  --border: #e0d8c0;
-  --border-light: #d3c9ad;
-  --border-hover: #bdb195;
-  --ok: #5f7519;
-  --danger: #c1382b;
-  --danger-bg: rgba(193, 56, 43, 0.1);
-  --danger-border: rgba(193, 56, 43, 0.38);
-  --accent: #1b6fa3;
-  --accent-bg: rgba(38, 139, 210, 0.14);
-  --accent-bg-light: rgba(38, 139, 210, 0.07);
-  --shadow-surface: 0 8px 24px rgba(60, 40, 0, 0.12);
-  color-scheme: light;
-}
-
-[data-theme="solarized"] {
-  --bg-page: #eee8d5;
-  --bg-surface: #fdf6e3;
-  --bg-elevated: #eee8d5;
-  --bg-card: #fdf6e3;
-  --bg-input: #ddd6c1;
-  --bg-hover: #dfca8844;
-  --bg-active: #dfca88;
-  --text-primary: #657b83;
-  --text-secondary: #586e75;
-  --text-muted: #839496;
-  --text-dim: #93a1a1;
-  --border: #ddd6c1;
-  --border-light: #d3af86;
-  --border-hover: #b49471;
-  --ok: #859900;
-  --danger: #dc322f;
-  --danger-bg: rgba(220, 50, 47, 0.1);
-  --danger-border: rgba(220, 50, 47, 0.38);
-  --accent: #268bd2;
-  --accent-dark: #268bd2;
-  --accent-bg: rgba(38, 139, 210, 0.14);
-  --accent-bg-light: rgba(38, 139, 210, 0.07);
-  --shadow-surface: 0 8px 24px rgba(60, 40, 0, 0.12);
-  color-scheme: light;
-}
-[data-theme="gray"] {
-  --bg-page: #e9e9e9;
-  --bg-surface: #f4f4f4;
-  --bg-elevated: #f4f4f4;
-  --bg-card: #f4f4f4;
-  --bg-input: #f4f4f4;
-  --bg-hover: #e0e0e0;
-  --bg-active: #d0d0d0;
-  --text-primary: #2d2d2d;
-  --text-secondary: #424242;
-  --text-muted: #7d7d7d;
-  --text-dim: #949494;
-  --border: #dcdcdc;
-  --border-light: #cecece;
-  --border-hover: #ababab;
-  --ok: #2f8f57;
-  --danger: #c23b3b;
-  --danger-bg: rgba(194, 59, 59, 0.1);
-  --danger-border: rgba(194, 59, 59, 0.38);
-  --accent: #3a7bd5;
-  --accent-bg: rgba(74, 144, 226, 0.12);
-  --accent-bg-light: rgba(74, 144, 226, 0.06);
-  --shadow-surface: 0 8px 24px rgba(0, 0, 0, 0.12);
-  color-scheme: light;
-}
-
-[data-theme="gamma-light"] {
-  color-scheme: light;
-  --bg-page: #e7e5de;
-  --bg-surface: #efeee9;
-  --bg-elevated: #f2f1ed;
-  --bg-card: #efeee9;
-  --bg-input: #efeee9;
-  --bg-hover: #e4e0d6;
-  --bg-active: #ecdfc4;
-  --text-primary: #292822;
-  --text-secondary: #44423c;
-  --text-muted: #6b6a65;
-  --text-dim: #777268;
-  --border: #c7c2b6;
-  --border-light: #b9b3a5;
-  --border-hover: #a5a197;
-  --accent: #92620e;
-  --accent-dark: #80530a;
-  --accent-bg: #f4e8cf;
-  --accent-bg-light: #faf4e8;
-  --on-accent: #ffffff;
-  --shadow-surface: 0 8px 24px rgba(30, 30, 28, 0.12);
-  --ok: #287956;
-  --danger: #b53d35;
-  --danger-bg: #f9e9e6;
-  --danger-border: #d89a94;
-}
-
-[data-theme="gamma-dark"] {
-  color-scheme: dark;
-  --bg-page: #1b1b1a;
-  --bg-surface: #272725;
-  --bg-elevated: #32312e;
-  --bg-card: #272725;
-  --bg-input: #222220;
-  --bg-hover: #3c3931;
-  --bg-active: #493b23;
-  --text-primary: #f0ede6;
-  --text-secondary: #ded9cd;
-  --text-muted: #a9a69e;
-  --text-dim: #9a958a;
-  --border: #45443f;
-  --border-light: #555248;
-  --border-hover: #787264;
-  --accent: #e8b451;
-  --accent-dark: #dba13b;
-  --accent-bg: #493b23;
-  --accent-bg-light: #332d22;
-  --on-accent: #1b1b1a;
-  --ok: #6fc89f;
-  --danger: #f08b80;
-  --danger-bg: #442a26;
-  --danger-border: #8e5149;
+/* Gamma's interface face, the Latin subset (fonts/, copied with the tokens;
+   SIL Open Font License in fonts/OFL.txt). Other scripts fall through
+   --font-sans to the system face. */
+@font-face {
+  font-family: "Inter Variable";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url(fonts/inter-latin-wght-normal.woff2) format("woff2-variations");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
 
 * { box-sizing: border-box; }
 html, body { margin: 0; }
 body {
   color: var(--text-primary);
-  font: 13px/1.45 Arial, sans-serif;
+  font-family: var(--font-sans);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-ui);
   -webkit-user-select: none;
   user-select: none;
 }
 
-/* --- the unified controls (same names/shape as Gamma's) ------------------ */
+/* --- the unified controls (Gamma's class names and recipes, app.css) ----- */
+
+/* Icons come in Gamma's three sizes, set where each sits: 14 inline with
+   text, 16 in buttons, 20 in card tiles. Like Gamma's Icon, the stroke is
+   1.6 px whatever the size: stroke-width 1.6 x 24 / size = 2.74 / 2.4 /
+   1.92 (a check mark 2 px: 3.43 at 14). */
 
 /* The unified controls set display themselves, which would beat the UA's
    [hidden] rule — keep the attribute meaningful for every control. */
 [hidden] { display: none !important; }
 
+/* Keyboard focus: Gamma's one ring, shown only for keyboard focus; menu
+   rows draw it inside. Fields take the accent border and a halo instead. */
+:where(button, a[href], summary, [role="button"], input:is([type="checkbox"], [type="radio"]), [tabindex]:not([tabindex="-1"])):focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+/* Buttons: .uiBtn the secondary (a bordered rect with a faint lift),
+   .primary the one solid accent action, .ghost a tertiary text button,
+   .danger outlined red, .primary.danger the solid confirm. Heights: 32,
+   .sm 28; .iconSq is square at the same heights. */
 .uiBtn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: var(--space-3);
+  min-height: 32px;
   background: var(--bg-elevated);
   border: 1px solid var(--border);
-  border-radius: 9px;
+  border-radius: var(--radius-md);
   color: var(--text-secondary);
-  font: inherit;
-  font-size: 12px;
+  font-family: inherit;
+  font-size: var(--fs-sm);
   font-weight: 500;
-  padding: 5px 14px;
-  min-height: 30px;
+  line-height: var(--lh-ui);
+  padding: var(--space-2) 14px;
   cursor: pointer;
   white-space: nowrap;
+  box-shadow: var(--shadow-1);
+  transition: background var(--dur-fast), color var(--dur-fast), border-color var(--dur-fast), box-shadow var(--dur-fast);
 }
-.uiBtn:hover:not(:disabled) { background: var(--bg-hover); color: var(--text-primary); border-color: var(--border-light); }
-.uiBtn:active:not(:disabled) { background: var(--bg-active); }
-.uiBtn:disabled { opacity: 0.45; cursor: default; }
-.uiBtn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
-.uiBtn.primary:hover:not(:disabled) { background: var(--accent-dark, var(--accent)); border-color: var(--accent-dark, var(--accent)); color: var(--on-accent); filter: brightness(1.05); }
-.uiBtn.danger { color: var(--danger); border-color: var(--danger-border); background: transparent; }
-.uiBtn.danger:hover:not(:disabled) { background: var(--danger-bg); color: var(--danger); border-color: var(--danger); }
-.uiBtn.sm { min-height: 28px; font-size: 11.5px; padding: 4px 12px; border-radius: 8px; }
-.uiBtn.iconSq { width: 28px; height: 28px; min-height: 0; padding: 0; flex-shrink: 0; }
-.uiBtn svg { width: 15px; height: 15px; flex-shrink: 0; }
+.uiBtn:hover:not(:disabled) { background: var(--bg-hover); color: var(--text-primary); }
+.uiBtn:active:not(:disabled) { background: var(--bg-active); box-shadow: none; }
+.uiBtn.sm { min-height: 28px; font-size: var(--fs-xs); padding: var(--space-2) var(--space-5); }
+.uiBtn.iconSq { width: 32px; height: 32px; padding: 0; flex-shrink: 0; }
+.uiBtn.sm.iconSq { width: 28px; height: 28px; }
+.uiBtn.ghost { background: transparent; border-color: transparent; box-shadow: none; }
+.uiBtn.primary { background: var(--accent-fill); border-color: transparent; color: var(--on-accent); }
+.uiBtn.primary:hover:not(:disabled) { background: var(--accent-hover); color: var(--on-accent); }
+.uiBtn.danger { color: var(--danger); border-color: var(--danger-border); }
+.uiBtn.danger:hover:not(:disabled) { background: var(--danger-bg); border-color: var(--danger); color: var(--danger); }
+.uiBtn.primary.danger { background: var(--danger); border-color: transparent; color: #fff; }
+.uiBtn.primary.danger:hover:not(:disabled) { background: var(--danger); filter: brightness(1.08); color: #fff; }
+.uiBtn:disabled { color: var(--text-dim); cursor: default; box-shadow: none; }
+.uiBtn.primary:disabled { color: var(--on-accent); opacity: 0.45; }
+.uiBtn svg { width: 16px; height: 16px; stroke-width: 2.4; flex-shrink: 0; }
 
-/* Flat icon button (hover tools, bar actions). */
+/* The frameless icon button (hover tools, bar actions): 26 px, a 16 px icon. */
 .ctlBtn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 28px;
-  height: 28px;
+  width: 26px;
+  height: 26px;
   padding: 0;
   border: none;
-  border-radius: var(--radius-control);
+  border-radius: var(--radius-sm);
   background: transparent;
-  color: var(--text-muted);
+  color: var(--text-tertiary);
   cursor: pointer;
   flex-shrink: 0;
 }
-.ctlBtn:hover { background: var(--bg-hover); color: var(--text-primary); }
-.ctlBtn.danger:hover { background: var(--danger-bg); color: var(--danger); }
-.ctlBtn svg { width: 15px; height: 15px; }
+.ctlBtn:hover:not(:disabled) { background: var(--bg-active); color: var(--text-primary); }
+.ctlBtn.danger:hover:not(:disabled) { background: var(--danger-bg); color: var(--danger); }
+.ctlBtn:disabled { opacity: 0.4; cursor: default; }
+.ctlBtn svg { width: 16px; height: 16px; stroke-width: 2.4; }
 
 .uiInput {
   width: 100%;
-  font: inherit;
+  font-family: inherit;
+  font-size: inherit;
   color: var(--text-primary);
   background: var(--bg-input);
   border: 1px solid var(--border);
-  border-radius: var(--radius-control);
+  border-radius: var(--radius-md);
   padding: 7px 10px;
   outline: none;
 }
-.uiInput:focus { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-bg); }
-.uiInput.mono { font: 12px/1.4 ui-monospace, Consolas, Menlo, monospace; }
+.uiInput:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-bg); }
+.uiInput.mono { font-family: var(--font-mono); font-size: var(--fs-xs); }
+
+/* On/off: Gamma's switch, a checkbox under a track. */
+.switch { position: relative; display: inline-flex; flex-shrink: 0; width: 34px; height: 20px; }
+.switch input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.switchTrack { position: relative; width: 34px; height: 20px; border-radius: var(--radius-full); background: var(--bg-subtle); transition: background var(--dur-base); pointer-events: none; }
+.switchTrack::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35); transition: transform var(--dur-slow) var(--ease-pop); }
+.switch input:checked + .switchTrack { background: var(--accent-fill); }
+.switch input:checked + .switchTrack::after { transform: translateX(14px); }
+.switch input:focus-visible + .switchTrack { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.switch input:disabled { cursor: default; }
+.switch input:disabled + .switchTrack { opacity: 0.45; }
 
 .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--text-dim); opacity: 0.5; flex-shrink: 0; }
 .dot.on { background: var(--ok); opacity: 1; }
 .dot.off { background: var(--danger); opacity: 1; }
+.dot.warn { background: var(--warn); opacity: 1; }
+.dot.busy { background: var(--accent); opacity: 1; }
 
 .spin {
   width: 12px; height: 12px; border-radius: 50%;
@@ -276,3 +144,16 @@ body {
   animation: spin 0.8s linear infinite; flex-shrink: 0;
 }
 @keyframes spin { to { transform: rotate(360deg); } }
+
+/* --- the iPad and Android apps -------------------------------------------- */
+
+/* The iPad and Android apps show these two pages too. Their gammaShell
+   reports the platform ("ipad", "android"), which each page puts on
+   body[data-platform], and each page's SHELLS table marks such a shell's
+   body[data-touch]: a control only the desktop answers carries
+   .desktopOnly, and touch takes larger targets (bar.html sizes its own).
+   iOS would enlarge the text in landscape; the desktop never does, so that
+   rule needs no scope. */
+html { -webkit-text-size-adjust: 100%; }
+body[data-touch] .desktopOnly { display: none !important; }
+body[data-touch] .ctlBtn { width: 36px; height: 36px; }

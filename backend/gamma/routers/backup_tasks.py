@@ -6,7 +6,7 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from .. import backup_schedule as tasks
-from ..auth import require_personal_user
+from ..auth import require_personal_user_id
 
 router = APIRouter(prefix='/api/backup-tasks', tags=['backups'])
 
@@ -18,8 +18,13 @@ class TaskInput(BaseModel):
     workspaces: list[str] = Field(default_factory=list, max_length=100)
     cron: str = Field(default='0 3 * * *', max_length=200)
     uploads: bool = True
+    # Also copy each snapshot off this server, to each store on (admins;
+    # gamma/snapshot_copies.py DESTINATIONS, a field per store).
+    bucket: bool = False   # the S3-compatible bucket
+    drive: bool = False    # Google Drive
+    onedrive: bool = False  # OneDrive
     retention_mode: Literal['days', 'count'] = 'days'
-    retention_value: int = Field(default=30, ge=1, le=3650)
+    retention_value: int = Field(default=30, ge=1, le=tasks.MAX_RETENTION)
 
 
 class PreviewInput(BaseModel):
@@ -27,7 +32,7 @@ class PreviewInput(BaseModel):
 
 
 def owner(request):
-    return require_personal_user(request, 'Sign in to manage backup tasks.')
+    return require_personal_user_id(request, 'Sign in to manage backup tasks.')
 
 
 def call(fn, *args, **kwargs):
@@ -47,6 +52,7 @@ def list_tasks(request: Request):
 @router.post('/preview')
 def preview(payload: PreviewInput, request: Request):
     owner(request)
+    call(tasks.check_schedule, payload.cron)  # the editor shows the refusal before Save
     at = tasks.now()
     runs = []
     for _ in range(3):

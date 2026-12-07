@@ -1,11 +1,19 @@
 import React from "react";
-import { MenuSelect } from "../shared/ui/Menus";
+import { MorphText } from "../shared/ui/MotionWidgets";
 import { API, apiJson, setExpectedUser } from "../shared/lib/utils";
-import { AuthLoading, LoginPage, SessionConflictPage } from "./LoginPage";
+import { AuthShell, LoginError, LoginNotice, LoginPage, SessionConflictPage } from "./LoginPage";
+import { Section, Toggle } from "../settings/SettingsKit";
+import { WorkspacePicker } from "../settings/WorkspacePicker";
+import { accessBody, comments, edits } from "../settings/workspaceAccess.js";
+import { Splash } from "../shared/ui/BrandMark";
+import { CheckIcon, EyeIcon, LockIcon, MessageSquareIcon, PenIcon, ShieldIcon } from "../shared/ui/Icons";
+import { t } from "../shared/i18n/i18n.js";
 
 // A standalone sign-in gate: no workspace/session restoration runs while the
 // user is reviewing a request. Keep the request URL through account changes.
-export function McpAuthorization({ requestId }) {
+// `requestId` is an MCP client's browser sign-in (?gamma_oauth=), `userCode`
+// a setup command's (?gamma_device=, routers/integrations.py).
+export function McpAuthorization({ requestId, userCode }) {
   const [user, setUser] = React.useState(null);
   const [username, setUsername] = React.useState("");
   const [password, setPassword] = React.useState("");
@@ -55,39 +63,54 @@ export function McpAuthorization({ requestId }) {
         body: JSON.stringify({ username, password }) });
       acceptSession(await apiJson(`${API}/session`));
       setPassword("");
-    } catch (err) { setError(err.message || "Login failed"); }
+    } catch (err) { setError(err.message || t("Login failed")); }
   };
-  if (user === null) return <AuthLoading />;
+  if (user === null) return <Splash />;
   if (!user) return <LoginPage username={username} password={password} error={error}
     onUsernameChange={setUsername} onPasswordChange={setPassword} onSubmit={login}
-    subtitle="Sign in to connect your assistant" />;
+    subtitle={t("Sign in to connect your assistant")} />;
   if (conflict) return <SessionConflictPage tabUser={user} activeUser={conflict} onReload={() => window.location.reload()} />;
-  return <McpConsent key={`${requestId}:${user}`} requestId={requestId} />;
+  return <McpConsent key={`${requestId || userCode}:${user}`} requestId={requestId} userCode={userCode} />;
 }
 
-export default function McpConsent({ requestId }) {
+// The consent page: the workspaces the connection may read, and its level in
+// each (View, Comment or Edit, as a share's people are given: Comment writes
+// comments, replies, resolves and highlights under its own name, Edit also
+// changes notes; docs/dev/mcp.md "The Comment level"), the workspace it
+// starts with at Comment when the client asked for gamma:feedback, the
+// level's name. A setup command's sign-in (`userCode`) shows its code to
+// check against the terminal's and ends on this page, where an MCP client's
+// returns to the client.
+export default function McpConsent({ requestId, userCode }) {
   const [details, setDetails] = React.useState(null);
-  const [workspace, setWorkspace] = React.useState("");
+  const [access, setAccess] = React.useState({ all: false, ids: [] });
+  const [asks, setAsks] = React.useState(true);  // where it edits, whether each change asks first
   const [error, setError] = React.useState("");
   const [busy, setBusy] = React.useState(false);
+  const [done, setDone] = React.useState(null);  // a setup command's answer: "allowed" or "cancelled"
+  const device = !requestId;
   React.useEffect(() => {
     let active = true;
-    apiJson(`${API}/integrations/oauth/request?request_id=${encodeURIComponent(requestId)}`)
+    apiJson(device ? `${API}/integrations/device/request?user_code=${encodeURIComponent(userCode)}`
+      : `${API}/integrations/oauth/request?request_id=${encodeURIComponent(requestId)}`)
       .then((data) => {
         if (!active) return;
         setDetails(data);
-        setWorkspace(data.default_workspace || data.workspaces[0]?.id || "");
+        const ids = [data.default_workspace || data.workspaces[0]?.id].filter(Boolean);
+        setAccess({ all: false, ids, comments: data.comments_asked ? ids : [] });
       }).catch((err) => { if (active) setError(err.message); });
     return () => { active = false; };
-  }, [requestId]);
+  }, [device, requestId, userCode]);
   const decide = async (approve) => {
     setBusy(true); setError("");
+    const body = { csrf: details.csrf, ...accessBody(access), asks, approve };
     try {
-      const result = await apiJson(`${API}/integrations/oauth/consent`, {
+      const result = await apiJson(`${API}/integrations/${device ? "device" : "oauth"}/consent`, {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ request_id: requestId, csrf: details.csrf, workspace_id: workspace, approve }),
+        body: JSON.stringify(device ? { ...body, user_code: userCode } : { ...body, request_id: requestId }),
       });
-      window.location.assign(result.redirect_url);
+      if (device) { setDone(approve ? "allowed" : "cancelled"); setBusy(false); }
+      else window.location.assign(result.redirect_url);
     } catch (err) { setError(err.message); setBusy(false); }
   };
   const switchAccount = async () => {
@@ -97,35 +120,62 @@ export default function McpConsent({ requestId }) {
       window.location.reload();
     } catch (err) { setError(err.message); setBusy(false); }
   };
-  return <div className="app mcpConsentPage"><div className="loginPage"><div className="loginCard mcpConsent">
-    <div className="loginTitle">Gamma</div>
-    <h1 className="loginSubtitle">Connect your workspace</h1>
-    {details ? <>
-      <p><strong>{details.client_name}</strong> wants to connect to Gamma.</p>
-      <p className="loginConflictHint">Signed in as <strong>{details.username}</strong>.</p>
-      <label>Workspace</label>
-      <MenuSelect label="Workspace" block value={workspace} onChange={setWorkspace}
-        options={details.workspaces.map((item) => [item.id, item.name])} />
-      <div className="mcpPermissions">
-        <strong>Read-only access</strong>
-        <ul><li>Read pages, notes, highlights, and PDF text.</li>
-          <li>Cannot edit or delete your library.</li></ul>
-        <p className="loginConflictHint">Content the assistant reads is shared with its provider.</p>
-      </div>
-      <p className="loginConflictHint">Access lasts 90 days. Disconnect anytime in
-        Settings → AI → Integrations.</p>
-      <details className="mcpConnectionDetails"><summary>Connection details</summary>
-        <p className="loginConflictHint">The assistant provided its name. Only approve if you started this connection.</p>
-        <p className="loginConflictHint mcpCallback">Returns to: {details.redirect_uri}</p>
-      </details>
+  const editing = edits(access);
+  const commenting = comments(access);
+  // The splash stays until the request is read: the card shows whole.
+  if (!details && !error) return <Splash />;
+  const name = details?.client_name || t("An assistant");
+  // What the connection may do, as the choices above stand: one line each.
+  const can = [
+    [EyeIcon, t("Read pages, notes, highlights, and PDF text.")],
+    editing ? [PenIcon, t("Make pages, and create, edit and move notes with their pictures and files, in the workspaces marked Edit. Deletes nothing unless you allow it later in Settings, and changes no folders or settings.")] : null,
+    editing ? [ShieldIcon, asks ? t("Asks you before each change, in the assistant's own window; one that cannot ask changes nothing.")
+      : t("Changes notes without asking you first.")] : null,
+    commenting ? [MessageSquareIcon, t("Comment, reply, resolve and highlight in the workspaces marked Comment or Edit, under its own name.")] : null,
+    commenting ? null : [LockIcon, t("Cannot edit or delete your library.")],
+  ].filter(Boolean);
+  return <AuthShell headline={details ? t("Connect {name}", { name }) : t("Connect your library")} className="mcpConsent">
+    {details ? <p className="mcpWho">
+      <span>{t("Signed in as {username}", { username: <strong>{details.username}</strong> })}</span>
+      {done ? null : <button type="button" className="uiBtn ghost sm" disabled={busy} onClick={switchAccount}>{t("Use another account")}</button>}
+    </p> : null}
+    {done ? <LoginNotice icon={CheckIcon}>{done === "allowed"
+      ? t("{name} is connected. Go back to your terminal: the setup finishes there.", { name })
+      : t("{name} was not connected. You can close this page.", { name })}</LoginNotice>
+    : details ? <>
+      {device ? <div className="mcpCode">
+        <span className="settingDesc">{t("Check that your terminal shows this code:")}</span>
+        <strong>{details.user_code}</strong>
+      </div> : null}
+      <Section title={t("Workspaces it may read")}>
+        <WorkspacePicker workspaces={details.workspaces} value={access} onChange={setAccess} disabled={busy}
+          label={t("Workspaces it may read")} roles />
+      </Section>
+      <Section title={t("Permissions")}>
+        {editing ? <Toggle icon={ShieldIcon} label={t("Ask me before each change it makes")} checked={asks} onChange={setAsks}
+          disabled={busy} hint={t("Gamma's question shows in the assistant's own window.")} />
+          : <p className="settingDesc">{t("Mark a workspace Comment to let it comment there, or Edit to let it change notes too.")}</p>}
+      </Section>
+      <Section title={editing ? t("Read and edit notes") : commenting ? t("Read and comment") : t("Read-only access")}>
+        <ul className="mcpCan">{can.map(([Icon, text]) => <li key={text}><Icon size={14} aria-hidden="true" />{text}</li>)}</ul>
+      </Section>
+      <p className="settingDesc mcpFoot">{t("Content the assistant reads is shared with its provider.")}{" "}
+        {t("Access lasts 90 days. Change the workspaces or disconnect any time in Settings → AI → Integrations.")}</p>
+      {device ? <p className="settingDesc mcpFoot">{t("Only allow it if you ran its setup command yourself and the codes match.")}</p>
+        : <details className="mcpConnectionDetails"><summary>{t("Connection details")}</summary>
+          <p className="settingDesc">{t("The assistant provided its name. Only approve if you started this connection.")}</p>
+          <p className="settingDesc mcpCallback">{t("Returns to: {redirect_uri}", { redirect_uri: details.redirect_uri })}</p>
+        </details>}
+      {/* An answer's failure (an expired request, a session ended) shows
+          above Allow, where the eye is, as the login form's above Log in. */}
+      {error ? <LoginError>{error}</LoginError> : null}
       <div className="mcpConsentActions">
-      <button className="loginBtn" disabled={busy || !workspace} onClick={() => decide(true)}>
-        {busy ? "Connecting…" : "Allow read-only access"}
-      </button>
-      <button className="loginGuestBtn" disabled={busy} onClick={() => decide(false)}>Cancel</button>
+        <button className="uiBtn primary loginBtn" disabled={busy || !(access.all || access.ids.length)} onClick={() => decide(true)}>
+          <MorphText>{busy ? t("Connecting…") : editing ? t("Allow reading and editing")
+            : commenting ? t("Allow reading and commenting") : t("Allow read-only access")}</MorphText>
+        </button>
+        <button className="uiBtn loginGuestBtn" disabled={busy} onClick={() => decide(false)}>{t("Cancel")}</button>
       </div>
-    </> : !error ? <p>Loading connection request…</p> : null}
-    {error ? <p className="loginError" role="alert">{error}</p> : null}
-    <button className="loginGuestBtn" disabled={busy} onClick={switchAccount}>Use another account</button>
-  </div></div></div>;
+    </> : error ? <LoginError>{error}</LoginError> : null}
+  </AuthShell>;
 }

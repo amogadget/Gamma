@@ -4,12 +4,16 @@ stored record carries ``meta.unverified``, and the slide citation is generated
 together with the metadata instead of on first share.
 """
 
+import json
+import urllib.parse
+
+import pytest
 from conftest import make_page
 from test_metadata_verify import CITED_META, _paper_page
 
 from gamma.routers import metadata
+from gamma.bibtex import build_entry
 from gamma.routers.metadata import (
-    _build_bibtex,
     _find_isbns,
     _isbn_valid,
     _pick_book_match,
@@ -77,8 +81,61 @@ def test_pick_book_match_needs_title_and_author_agreement():
     assert _pick_book_match([OTHER_BOOK], BOOK_TEXT) is None
 
 
+def test_book_search_asks_open_library_then_google_books(monkeypatch):
+    """Both registries are asked, five hits at most each, and a Google Books
+    volume becomes a candidate _pick_book_match can accept."""
+    asked = []
+
+    def fake_get(url, accept="", timeout=20):
+        asked.append(url)
+        if url.startswith("https://openlibrary.org/"):
+            return b'{"docs": []}'
+        return json.dumps({"items": [{"volumeInfo": {
+            "title": "Lasers", "authors": ["Anthony E. Siegman"], "publishedDate": "1986-01-01",
+            "publisher": "University Science Books",
+            "industryIdentifiers": [{"type": "ISBN_10", "identifier": "0935702113"}],
+        }}]}).encode()
+    monkeypatch.setattr(metadata, "_http_get", fake_get)
+    cands = metadata._book_search("Lasers", "Anthony E. Siegman")
+    assert len(asked) == 2 and asked[1].startswith("https://www.googleapis.com/books/v1/volumes?maxResults=5&q=")
+    assert "intitle" in urllib.parse.unquote(asked[1]) and "Siegman" in urllib.parse.unquote(asked[1])
+    assert [(c["title"], c["source"], c["isbns"]) for c in cands] == [("Lasers", "googlebooks", ["0935702113"])]
+    rec = _pick_book_match(cands, BOOK_TEXT)
+    assert rec["source"] == "googlebooks" and rec["isbn"] == "0935702113" and rec["year"] == "1986"
+
+
+@pytest.mark.parametrize("retry_after, rest", [(None, metadata._GOOGLE_BOOKS_REST_S), ("30", 30)])
+def test_google_books_rests_after_a_429(monkeypatch, retry_after, rest):
+    """A 429 is the keyless quota of the server's address: the lookups
+    after it skip Google Books for the Retry-After it names (else the
+    default), instead of each spending the quota again."""
+    import time
+    import urllib.error
+    from email.message import Message
+
+    monkeypatch.setattr(metadata, "_google_books_rest_until", 0.0)
+    asked = []
+
+    def fake_get(url, accept="", timeout=20):
+        if url.startswith("https://openlibrary.org/"):
+            return b'{"docs": []}'
+        asked.append(url)
+        headers = Message()
+        if retry_after:
+            headers["Retry-After"] = retry_after
+        raise urllib.error.HTTPError(url, 429, "Too Many Requests", headers, None)
+    monkeypatch.setattr(metadata, "_http_get", fake_get)
+    assert metadata._book_search("Lasers", "Anthony E. Siegman") == []
+    assert metadata._fetch_isbn("0935702113") is None
+    assert len(asked) == 1  # the ISBN lookup did not ask again
+    assert rest - 5 < metadata._google_books_rest_until - time.monotonic() <= rest
+    monkeypatch.setattr(metadata, "_google_books_rest_until", time.monotonic() - 1)  # rested
+    metadata._book_search("Lasers")
+    assert len(asked) == 2
+
+
 def test_book_bibtex():
-    bib = _build_bibtex(dict(OL_HIT, isbn="0935702113"))
+    bib = build_entry(dict(OL_HIT, isbn="0935702113"))
     assert bib.startswith("@book{siegman1986,")
     assert "publisher = {University Science Books}" in bib and "isbn = {0935702113}" in bib
     assert "journal" not in bib
@@ -102,6 +159,7 @@ def test_isbn_in_pdf_resolves_a_book(guest, monkeypatch):
     assert looked_up == ["0935702113"]
     assert body["source"] == "isbn" and body["meta"]["kind"] == "book"
     assert body["meta"]["unverified"] is False       # title + author are in the text
+    assert body["meta"]["match"] == "title"           # the title page: its title, its author by it
     assert body["bibtex"].startswith("@book{")
     assert body["ppt_cite"] == ""                    # AI off → no citation, no error
 
@@ -125,7 +183,7 @@ def test_ai_read_book_is_confirmed_by_the_registries(guest, monkeypatch):
     search confirms them, and the stored record is the registry's."""
     text = BOOK_TEXT.replace("ISBN 0-935702-11-3\n", "")
     page = _paper_page(guest, text, monkeypatch, ai_enabled=True)
-    monkeypatch.setattr(metadata, "_resolve_model", lambda rt, m: "m")
+    monkeypatch.setattr(metadata, "_resolve_model", lambda rt, m, role="chat": "m")
     calls = []
 
     def fake_ai(messages, system, model, rt, **kw):
@@ -159,9 +217,29 @@ def test_ai_read_book_is_confirmed_by_the_registries(guest, monkeypatch):
     assert r.json()["cached"] and r.json()["ppt_cite"] == body["ppt_cite"]
 
 
+def test_a_regenerated_slide_citation_reads_the_entry_every_surface_prints(guest, monkeypatch):
+    # A record and no entry kept (a Markdown note imported with doi, authors and
+    # year in its frontmatter and no bibtex block): the regenerate sends the
+    # entry built from the record, as the lookup does, not the record's JSON.
+    meta = dict(OL_HIT)
+    page = make_page(guest, "Lasers", properties={"meta": meta})
+    monkeypatch.setattr(metadata, "require_ai_runtime", lambda user: {"enabled": True})
+    monkeypatch.setattr(metadata, "_resolve_model", lambda rt, model, role="chat": "m")
+    sent = []
+
+    def fake_ai(messages, system, model, rt, **kw):
+        sent.append(messages[0]["content"])
+        return "Siegman, 1986"
+    monkeypatch.setattr(metadata, "_call_ai", fake_ai)
+    r = guest.post("/api/metadata/cite", json={"block_id": page["id"]})
+    assert r.json() == {"citation": "Siegman, 1986", "cached": False,
+                        "routed": {"role": "metadata", "model": "m", "fallback": False}}
+    assert sent == [build_entry(meta)] and sent[0].startswith("@book{siegman1986")
+
+
 def test_unconfirmed_ai_paper_is_flagged_but_notes_are_not(guest, monkeypatch):
     page = _paper_page(guest, "Some lecture text about lasers.", monkeypatch, ai_enabled=True)
-    monkeypatch.setattr(metadata, "_resolve_model", lambda rt, m: "m")
+    monkeypatch.setattr(metadata, "_resolve_model", lambda rt, m, role="chat": "m")
     monkeypatch.setattr(metadata, "_crossref_search", lambda q, rows=5: [])
     monkeypatch.setattr(metadata, "_book_search", lambda t, a="": [])
     monkeypatch.setattr(metadata, "_call_ai",
@@ -171,7 +249,8 @@ def test_unconfirmed_ai_paper_is_flagged_but_notes_are_not(guest, monkeypatch):
     monkeypatch.setattr(metadata, "_call_ai",
                         lambda *a, **kw: '{"title": "Lecture 5: Lasers", "authors": ["Q"], "kind": "notes"}')
     r = guest.post("/api/metadata/fetch", json={"block_id": page["id"], "force": True})
-    assert r.json()["meta"]["kind"] == "notes" and r.json()["meta"]["unverified"] is False
+    # A prompt answering the old "notes" lands on "document".
+    assert r.json()["meta"]["kind"] == "document" and r.json()["meta"]["unverified"] is False
 
 
 def test_unconfirmed_doi_fallback_is_flagged(guest, monkeypatch):

@@ -1,0 +1,7 @@
+# The DeepSeek Harness layer: the Gamma skill and the read-only Gamma MCP
+# connection, both mounted by dsh-gamma.js, which reads the connection Gamma's
+# setup command saved (or GAMMA_URL / GAMMA_TOKEN) when dsh starts. The
+# package holds no per-user values.
+- insert:
+    - id: gamma
+      name: ./dsh-gamma.js

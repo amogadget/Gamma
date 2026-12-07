@@ -5,8 +5,9 @@ merges it decided on its own. Session-only, the mirror's owner only."""
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from .. import config, sync_engine, workspaces
-from ..auth import require_personal_user
+from .. import config, sync_clock, sync_engine, workspaces
+from ..auth import require_personal_user_id
+from ..ops import OpError
 
 router = APIRouter(prefix="/api/mirrors", tags=["mirrors"])
 
@@ -21,7 +22,7 @@ class MirrorCreate(BaseModel):
 
 
 class MirrorPatch(BaseModel):
-    poll_s: int | None = Field(default=None, ge=0, le=86400)
+    poll_s: int | None = Field(default=None, ge=0, le=sync_clock.POLL_MAX_S)
     on_change: bool | None = None
     mode: str | None = Field(default=None, pattern="^(two-way|pull)$")
 
@@ -41,22 +42,35 @@ class Resolution(BaseModel):
 
 
 def _me(request: Request) -> str:
-    return require_personal_user(request, "Sign in with a personal account to keep an offline copy.")
+    return require_personal_user_id(request, "Sign in with a personal account to keep an offline copy.")
+
+
+def _owns(user_id: str, mirror: dict) -> bool:
+    """The mirror is the caller's: recorded as its owner, and still the
+    owner of the workspace the copy lives in."""
+    return mirror["owner"] == user_id and workspaces.role_of(mirror["workspace_id"], user_id) == "owner"
 
 
 def _mine(request: Request, ws: str) -> dict:
-    user = _me(request)
+    user_id = _me(request)
     mirror = sync_engine.get_mirror(ws)
-    if not mirror or mirror["owner"] != user:
+    if not mirror or not _owns(user_id, mirror):
         raise HTTPException(status_code=404, detail="no such mirror")
     return mirror
 
 
 def _info(mirror: dict) -> dict:
+    """A mirror as the API shows it to its owner (who needs no owner id);
+    a publication's ``published_pages`` are the pages it puts on the share
+    host, the pages inside its pages included (``sync_engine.published_pages``)."""
     info = workspaces.get(mirror["workspace_id"])
-    return {**mirror, "name": info["name"] if info else "",
-            "conflicts_open": sync_engine.open_conflicts(mirror["workspace_id"]),
-            "pending_local": mirror["mode"] == "two-way" and sync_engine.has_local_changes(mirror["workspace_id"]),
+    count, newest = sync_engine.open_conflict_mark(mirror["workspace_id"])
+    shown = {k: v for k, v in mirror.items() if k != "owner"}
+    if mirror["page_filter"] is not None:
+        shown["published_pages"] = sync_engine.published_pages(mirror["workspace_id"], mirror)
+    return {**shown, "name": info["name"] if info else "",
+            "conflicts_open": count, "conflicts_newest": newest,
+            "pending_local": sync_engine.pending_local(mirror),
             "interval_s": config.sync_interval_s(), "detached": mirror["mode"] == "off"}
 
 
@@ -64,7 +78,8 @@ def _info(mirror: dict) -> dict:
 def list_mirrors(request: Request):
     """``{mirrors: [{workspace_id, name, remote_url, remote_ws, remote_name,
     mode, status, ...}]}`` — the caller's."""
-    return {"mirrors": [_info(m) for m in sync_engine.list_mirrors(_me(request))]}
+    user_id = _me(request)
+    return {"mirrors": [_info(m) for m in sync_engine.list_mirrors(user_id) if _owns(user_id, m)]}
 
 
 @router.post("", status_code=201)
@@ -75,9 +90,9 @@ def create_mirror(payload: MirrorCreate, request: Request):
     viewer's, gives a pull-only copy. ``workspace_id`` links an existing
     workspace of the caller's under the ``adopt`` policy. The first fill
     runs in the background."""
-    user = _me(request)
+    user_id = _me(request)
     try:
-        mirror = sync_engine.create_mirror(user, payload.remote_url, payload.token, name=payload.name,
+        mirror = sync_engine.create_mirror(user_id, payload.remote_url, payload.token, name=payload.name,
                                            mode=payload.mode, workspace_id=payload.workspace_id, adopt=payload.adopt)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
@@ -141,14 +156,15 @@ def force(ws: str, payload: Force, request: Request):
 # threadpool runs them and the event loop stays free.
 @router.post("/{ws}/sync")
 def run_sync(ws: str, request: Request, wait: int = 0):
-    """One round now. ``wait=1`` runs it inline and answers with the round's
-    status; otherwise it runs in the background and the current status is
-    returned."""
-    mirror = _mine(request, ws)
+    """One round now, in the background: the answer comes at once, its
+    status carrying ``asked_at`` until a round starts and then ``running``
+    until it ends, which the client follows with ``GET /{ws}``
+    (``sync_engine.ask_round``). ``wait=1``, for scripts, runs it inline
+    and answers with the round's status."""
+    _mine(request, ws)
     if wait:
         return {"status": sync_engine.sync_workspace(ws), "conflicts_open": sync_engine.open_conflicts(ws)}
-    sync_engine.sync_in_background(ws)
-    return {"status": mirror["status"], "conflicts_open": sync_engine.open_conflicts(ws)}
+    return {"status": sync_engine.ask_round(ws), "conflicts_open": sync_engine.open_conflicts(ws)}
 
 
 @router.delete("/{ws}")
@@ -178,8 +194,14 @@ def list_conflicts(ws: str, request: Request, resolved: int = 0, page: str = "")
 
 @router.post("/{ws}/conflicts/{conflict_id}")
 def resolve_conflict(ws: str, conflict_id: int, payload: Resolution, request: Request):
+    """``{choice: keep | mine | theirs}``: the text is written first (into
+    the block's page as it is now), then the conflict is marked resolved;
+    a write the block refuses (409) leaves the conflict open."""
     _mine(request, ws)
-    out = sync_engine.resolve_conflict(ws, conflict_id, payload.choice)
+    try:
+        out = sync_engine.resolve_conflict(ws, conflict_id, payload.choice)
+    except OpError as e:
+        raise HTTPException(status_code=409, detail=f"the text could not be written: {e}")
     if not out:
         raise HTTPException(status_code=404, detail="no such conflict")
     return out

@@ -1,14 +1,19 @@
 {
   "inputs": {
-    "design/brand/compositions/hero-light.svg": "79bfe8a876dc90d712aecf8801b0102c3e111b8a45826ef0122b1c6c5d1c578f",
+    "design/brand/android/ic_launcher.xml": "d912f735e69e03e7c9ddbcb395173b49e35dc4ca2fdfa2ec006e4529fc5a6da4",
+    "design/brand/android/ic_launcher_background.xml": "a66dc9e852dd747920ad9d8ab04cc47c0e3e5bff4e42f8dcb45f48783367eca3",
+    "design/brand/compositions/banner-light-zh.svg": "a271e914f6b9bd096a6f5c5e0be47b3e0b4f58b1a2b15d91056b8b964600e042",
+    "design/brand/compositions/banner-light.svg": "adfa93ae281dbdb544a881fdf419f3df31a7812bbaf9039075d659d48ed6e119",
+    "design/brand/compositions/hero-light.svg": "10ded132b2433a84fd12cc91dc2f7f4a2e550880f9738384a918b677e8212584",
     "design/brand/compositions/logo.svg": "14872e644f9397c2ef2468d9e170b0910833931b4df92c88a2115cfe2393379a",
     "design/brand/marks/favicon.svg": "aa87ab7a445627b7cb8ffa71b63b36ceb6848815549233a0c6f6d8bd48a2002b",
-    "design/brand/outputs.json": "4425bb552b190c549a96e91163a12c936a62e89ae9af521541fce7355847a2d6",
+    "design/brand/outputs.json": "93e0890124537626501dbf5e797602e4ba926ba93427b27d3bcd939d1f96a0b8",
     "design/brand/tokens.json": "8778598768aefb172e4dc17f43e060fff18f87717ffa00977b64494e341c397f",
-    "frontend/package-lock.json": "abe9fbcd79def8f77486d434b0699da29b27142ce726b32717172439e08cf1e2",
+    "frontend/package-lock.json": "d1bbe88e92d73a77f8b18bce444fb540e278d2dc181fb484aae06e22e3458de9",
     "frontend/src/shared/illustrations/brands/LICENSE.md": "9046848b63a5c92bff14e4accca80bd987e0623b74adf9226ce5198d312b79d5",
-    "frontend/src/shared/illustrations/brands/README.md": "ca093f73aa381e7d039c82076cff0f83166edd525102e904640815b08418a4c5",
+    "frontend/src/shared/illustrations/brands/README.md": "ad2622563ae4f6d0b74059323d1e1466d87ddde1e7b252b3ddfef52ebc359852",
     "frontend/src/shared/illustrations/brands/claude.svg": "2d6fda79eb18ddccca35b799eeb3cece0dfabc22520ce3b10abd25668df9fa93",
+    "frontend/src/shared/illustrations/brands/deepseek.svg": "7a55a0a7391d116eba7d32807d6838478f9209f6034612941e74fbb14934e2ef",
     "frontend/src/shared/illustrations/brands/logseq.svg": "5888e86163ec7064fa77d4eb7825b1782ae26600888397f7fce25c7f26d6df1c",
     "frontend/src/shared/illustrations/brands/notion.svg": "b17d2a2b592a06252efef522d5205f0c7a958f748d40df1011ed081417e42f85",
     "frontend/src/shared/illustrations/brands/obsidian.svg": "ceee016a3e7afcfa931e19b3dfa9eb26685fc8a9b4f177ff921e358d628abb33",
@@ -16,17 +21,16 @@
     "frontend/src/shared/illustrations/brands/zotero.png": "30c76a7a6441884df75567287db08ee40be6b763af7309f452a434800e069cd4",
     "tools/branding/branding.py": "85382fce3e48b5935c66c9df18c56e892e2f4f98463b24a1ac3aa2a29b44ace3",
     "tools/branding/build-anywhere.py": "ff525cc5769d79a0489c98ff052f7b431dc7cf0d5f59086c9e5d25d31687f8f8",
-    "tools/branding/build-connections.py": "dd736751e1d26f53361aa3ce9aacca82c32705b1bd73c879b142ae657bf550cb",
-    "tools/branding/build-demos.py": "11ee38fd99d2c30bafbde6991f1d29d20deddce15b7583e825dc4e9ef8c24c91",
+    "tools/branding/build-connections.py": "a86fef54e560430ce91df2bd18e25d96ef45b5e0e567c5cdfcca2c5f0c958bc4",
     "tools/branding/build-library.py": "a3a65d14cbb9763674632f3e05a6506017c3267857b3f96323d634c5a3818673",
     "tools/branding/build-workspaces.py": "36f319915fac8ebd446c6a8a6c37013320e1754beb5a472befa4d2750e85af9e",
-    "tools/branding/build.mjs": "54e56c72ce373a606bce99dad2cdeed1a38552fec8ec5477da2b3a4a41bde56a",
-    "tools/branding/check.test.mjs": "ceeaf77e8f668d8bb5f9ef9efcd3b3adb68b6974e35c433443cd1ec23e175d9c",
+    "tools/branding/build.mjs": "1beae60444957a2587e0ceb0812404c2373f0149cdaff16a9de8813d9ff93034",
+    "tools/branding/check.test.mjs": "1ae671ea7785756b7a5828a82bb478c237b2efd1e37a2bdb2f17c6c5a38f5e11",
     "tools/branding/logo.mjs": "43bf2a2afdcdc7723a48e65c60bb6f8ba1debb9a108565fd962952bda22195f4",
-    "tools/branding/mark.mjs": "058db1f84fb4faa93e179f6b565eeb015b0598efe8dbd861c9e946317ef961e3",
+    "tools/branding/mark.mjs": "dac6eea8dfd56679fa6387d8cb51f2f017e09c642508af32feda063aae495048",
     "tools/branding/render.mjs": "6a1bf0808bd8aaba7f8446b9d843530e11b028693c1066ccacb5ff2bc813014b",
-    "tools/branding/runtime.mjs": "7c1ba52f4b42922a9384e860132311affe5887370430399423311d8bca975836",
-    "tools/branding/store-layouts.mjs": "fe18376358075cd3ace68a155865c4b38ac20664b926c2491796169fbc4f3a23",
+    "tools/branding/runtime.mjs": "dd0e06fe9710272c25f6dafc023a8fec85a4d016b35dd61124bc60149e42b714",
+    "tools/branding/store-layouts.mjs": "1af9eae1052fe007aa74c39cf41510e8ebdee09a90b77cd7f5e92443d5a7c4eb",
     "tools/branding/svg-source.mjs": "5b4843f96d03859e4f79b7f1ad8489b9e0e89507ab4636fe25e9ce55aa9fc020",
     "tools/branding/test_branding.py": "6379bf01b46fa28a3af9f70ae08926775a019e2430a84f932403bcd530d344dd"
   },
@@ -49,6 +53,24 @@
       ],
       "sha256": "c6aa58dba601bf626404c9be5284bc9099fd1c98da67936eb26f933950d7cb36"
     },
+    "android/app/src/main/res/mipmap-anydpi/ic_launcher.xml": {
+      "source": "android/ic_launcher.xml",
+      "variant": "copy",
+      "size": null,
+      "sha256": "d912f735e69e03e7c9ddbcb395173b49e35dc4ca2fdfa2ec006e4529fc5a6da4"
+    },
+    "android/app/src/main/res/mipmap-anydpi/ic_launcher_round.xml": {
+      "source": "android/ic_launcher.xml",
+      "variant": "copy",
+      "size": null,
+      "sha256": "d912f735e69e03e7c9ddbcb395173b49e35dc4ca2fdfa2ec006e4529fc5a6da4"
+    },
+    "android/app/src/main/res/values/ic_launcher_background.xml": {
+      "source": "android/ic_launcher_background.xml",
+      "variant": "color",
+      "size": null,
+      "sha256": "660445b4260483957fc406edc42cc1c40e0120662ab97229b5d01dd9cb442d03"
+    },
     "docs/assets/branding/gamma-hero-light.svg": {
       "source": "compositions/hero-light.svg",
       "variant": "hero",
@@ -56,7 +78,34 @@
         1920,
         1080
       ],
-      "sha256": "4e34a59241ed8348ab4581df51aa010c3a739b4c2f11902921ef3b8932cf4b4d"
+      "sha256": "d804370fe10b571a6207225128a936f95862da8abc1a3a9f0454c6e57de7e7d7"
+    },
+    "docs/assets/branding/gamma-banner-light.svg": {
+      "source": "compositions/banner-light.svg",
+      "variant": "hero",
+      "size": [
+        2560,
+        1440
+      ],
+      "sha256": "92ddc0d5dec932a9a068de3ffb638b3aaf11142739ba2e42c678eb458f1eda1a"
+    },
+    "docs/assets/branding/gamma-banner-crop-light.svg": {
+      "source": "compositions/banner-light.svg",
+      "variant": "crop",
+      "size": [
+        1420,
+        700
+      ],
+      "sha256": "eac84f0b80d84bd11e75ba7c3ec0dcd7cebd140bcd8153c964b6da7c1705e0d1"
+    },
+    "docs/assets/branding/gamma-banner-crop-light-zh.svg": {
+      "source": "compositions/banner-light-zh.svg",
+      "variant": "crop",
+      "size": [
+        1420,
+        700
+      ],
+      "sha256": "ece6bb8aa9c8364c350a07ff8079efa4dfb522cc472fdda5b7da5413d664076f"
     },
     "docs/assets/branding/gamma-logo.svg": {
       "source": "compositions/logo.svg",
@@ -66,6 +115,15 @@
         112
       ],
       "sha256": "7551405bf85fd44c561c3788c969373a33f6383033929471e7464f0127279df3"
+    },
+    "frontend/public/media/gamma-scene-light.svg": {
+      "source": "compositions/hero-light.svg",
+      "variant": "crop",
+      "size": [
+        1020,
+        950
+      ],
+      "sha256": "37bd24454fd6917fe44cc086d9343b4ce3090cd3eea814501adb2d146fdb5d72"
     },
     "docs/assets/branding/gamma-anywhere-light.svg": {
       "source": "tools/branding/build-anywhere.py",
@@ -83,34 +141,7 @@
         1920,
         1080
       ],
-      "sha256": "5ed331696e6c0e2513bd5f735b5e949c8f51f32a0c7dcf382e4e80f79cb292e5"
-    },
-    "docs/assets/branding/gamma-demo-annotate-light.svg": {
-      "source": "tools/branding/build-demos.py",
-      "variant": "light",
-      "size": [
-        1400,
-        620
-      ],
-      "sha256": "94214526cffc03e3d25c27a59ee2e1b3f2135ef8b778718dbb9c617f3b5cf748"
-    },
-    "docs/assets/branding/gamma-demo-notes-light.svg": {
-      "source": "tools/branding/build-demos.py",
-      "variant": "light",
-      "size": [
-        1600,
-        1000
-      ],
-      "sha256": "364566be8195c6131f96408bdf86744d37c71a6502e49989bb6b6c03d30359a5"
-    },
-    "docs/assets/branding/gamma-demo-search-light.svg": {
-      "source": "tools/branding/build-demos.py",
-      "variant": "light",
-      "size": [
-        1600,
-        1000
-      ],
-      "sha256": "16a89b2fb47f34582dbcf68c7c70ef6e138be15f1542caaccb97192b6dfa4a38"
+      "sha256": "23efcd5de455e5cee23b67dbd919697a902e62f2a8972fc9f12d5965c29c81c3"
     },
     "docs/assets/branding/gamma-library-light.svg": {
       "source": "tools/branding/build-library.py",
@@ -167,6 +198,78 @@
       "sha256": "f1e739f99b99a5bc7be50ea3a03d3806219f48c89bb894efad5246b09e5d0232"
     },
     "desktop/assets/icon.png": {
+      "source": "marks/favicon.svg",
+      "variant": "icon",
+      "size": [
+        1024,
+        1024
+      ],
+      "sha256": "7e7ac6e6c34f74618c0da435ed5030890b32faeb744ca428fd9b3f509747d768"
+    },
+    "desktop/assets/icons/16x16.png": {
+      "source": "marks/favicon.svg",
+      "variant": "icon",
+      "size": [
+        16,
+        16
+      ],
+      "sha256": "f6d64b3e6f965cd1eb8062490e8ca654bc368e8ec211109b37ab1c91d1928e6f"
+    },
+    "desktop/assets/icons/24x24.png": {
+      "source": "marks/favicon.svg",
+      "variant": "icon",
+      "size": [
+        24,
+        24
+      ],
+      "sha256": "fbbb4438a9d40ea41e0dfe3e19717e1a15f3131848cb90993fc1898cae6f3116"
+    },
+    "desktop/assets/icons/32x32.png": {
+      "source": "marks/favicon.svg",
+      "variant": "icon",
+      "size": [
+        32,
+        32
+      ],
+      "sha256": "b2ce63ce5436229e9b1be5e839a5a5968d42c49a64191db49233a7abe7b997ab"
+    },
+    "desktop/assets/icons/48x48.png": {
+      "source": "marks/favicon.svg",
+      "variant": "icon",
+      "size": [
+        48,
+        48
+      ],
+      "sha256": "9aec153f069fba8af5bd261382da2dcc8a3cbc35c61cb3757680a4e3cbadfc91"
+    },
+    "desktop/assets/icons/64x64.png": {
+      "source": "marks/favicon.svg",
+      "variant": "icon",
+      "size": [
+        64,
+        64
+      ],
+      "sha256": "16104632bd3321b07c89f357146c927afe644d0344f74b48089daa4c89248eb6"
+    },
+    "desktop/assets/icons/128x128.png": {
+      "source": "marks/favicon.svg",
+      "variant": "icon",
+      "size": [
+        128,
+        128
+      ],
+      "sha256": "b8eac77d38386d8cf5787f4521b509fa276ca8aaf35c47b43c43f95cf1492e9e"
+    },
+    "desktop/assets/icons/256x256.png": {
+      "source": "marks/favicon.svg",
+      "variant": "icon",
+      "size": [
+        256,
+        256
+      ],
+      "sha256": "d93fa9cc06cc8ac29c04115984147ab4ce2b731dfca532145fd1bd61e0b95f99"
+    },
+    "desktop/assets/icons/512x512.png": {
       "source": "marks/favicon.svg",
       "variant": "icon",
       "size": [
@@ -246,6 +349,105 @@
         48
       ],
       "sha256": "9aec153f069fba8af5bd261382da2dcc8a3cbc35c61cb3757680a4e3cbadfc91"
+    },
+    "android/app/src/main/res/mipmap-mdpi/ic_launcher_foreground.png": {
+      "source": "marks/favicon.svg",
+      "variant": "foreground-bleed-12.5",
+      "size": [
+        108,
+        108
+      ],
+      "sha256": "498f80d1c2ed5e31bf550d620416bbdf9b74cadb2be5f6ddf0442e4234009ddd"
+    },
+    "android/app/src/main/res/mipmap-mdpi/ic_launcher_monochrome.png": {
+      "source": "marks/favicon.svg",
+      "variant": "monochrome-bleed-12.5",
+      "size": [
+        108,
+        108
+      ],
+      "sha256": "7c9d34b314cffac20bfe3493a3102f893e73a37719f2f3458666334728b25464"
+    },
+    "android/app/src/main/res/mipmap-hdpi/ic_launcher_foreground.png": {
+      "source": "marks/favicon.svg",
+      "variant": "foreground-bleed-12.5",
+      "size": [
+        162,
+        162
+      ],
+      "sha256": "cfa9c03c05e2a1befc83d786c3b926a89ddd1a8e425f3eb34224d7cb9d06d17e"
+    },
+    "android/app/src/main/res/mipmap-hdpi/ic_launcher_monochrome.png": {
+      "source": "marks/favicon.svg",
+      "variant": "monochrome-bleed-12.5",
+      "size": [
+        162,
+        162
+      ],
+      "sha256": "96d6c4c84b1fbd1a32c15a3a2b9713034b64412be0e6b9bdafdcf637a6a90c33"
+    },
+    "android/app/src/main/res/mipmap-xhdpi/ic_launcher_foreground.png": {
+      "source": "marks/favicon.svg",
+      "variant": "foreground-bleed-12.5",
+      "size": [
+        216,
+        216
+      ],
+      "sha256": "11ad05fa6c9af6e30a6c0ef368b93c279ec65cbfdc60a529dfeab23eb07f86ea"
+    },
+    "android/app/src/main/res/mipmap-xhdpi/ic_launcher_monochrome.png": {
+      "source": "marks/favicon.svg",
+      "variant": "monochrome-bleed-12.5",
+      "size": [
+        216,
+        216
+      ],
+      "sha256": "419e1ea2ba435d67b28a537861117c5bfbdfabfde3ef078c39e7c122ccf449b4"
+    },
+    "android/app/src/main/res/mipmap-xxhdpi/ic_launcher_foreground.png": {
+      "source": "marks/favicon.svg",
+      "variant": "foreground-bleed-12.5",
+      "size": [
+        324,
+        324
+      ],
+      "sha256": "ea31b939a495ed802906b38443071fa44bd11b2d62074348bb8e29259e39deff"
+    },
+    "android/app/src/main/res/mipmap-xxhdpi/ic_launcher_monochrome.png": {
+      "source": "marks/favicon.svg",
+      "variant": "monochrome-bleed-12.5",
+      "size": [
+        324,
+        324
+      ],
+      "sha256": "1da5791cce131308a4d8577361c1afadc64423abfc8c7f0aa7ec7ba56639d0c9"
+    },
+    "android/app/src/main/res/mipmap-xxxhdpi/ic_launcher_foreground.png": {
+      "source": "marks/favicon.svg",
+      "variant": "foreground-bleed-12.5",
+      "size": [
+        432,
+        432
+      ],
+      "sha256": "5a4030dad7809a21ff242f9fe6cfe73570d51000491e34f1c005f61ce9174b04"
+    },
+    "android/app/src/main/res/mipmap-xxxhdpi/ic_launcher_monochrome.png": {
+      "source": "marks/favicon.svg",
+      "variant": "monochrome-bleed-12.5",
+      "size": [
+        432,
+        432
+      ],
+      "sha256": "664008ae4e71bad48933ebcffbc557eb3af41a0386a6c1405067fefdfe6cf4c6"
+    },
+    "android/store/icon-512.png": {
+      "source": "marks/favicon.svg",
+      "variant": "icon-bleed-3",
+      "size": [
+        512,
+        512
+      ],
+      "sha256": "d142659096e769b1f7f85d0f37ed74088126a11edc756baac4127178c90b3f19"
     },
     "desktop/assets/store/poster-720x1080.png": {
       "source": "tools/branding/store-layouts.mjs",
@@ -805,6 +1007,33 @@
       ],
       "sha256": "d93fa9cc06cc8ac29c04115984147ab4ce2b731dfca532145fd1bd61e0b95f99"
     },
+    "extension/store/promo-440x280.png": {
+      "source": "tools/branding/store-layouts.mjs",
+      "variant": "promo-440x280",
+      "size": [
+        440,
+        280
+      ],
+      "sha256": "2d45b7fe239690586898a23e18dbd29e7fe0fb737670749e6c90f3ab7ac1f168"
+    },
+    "extension/store/marquee-1400x560.png": {
+      "source": "tools/branding/store-layouts.mjs",
+      "variant": "marquee-1400x560",
+      "size": [
+        1400,
+        560
+      ],
+      "sha256": "3fc258bbae82c7eb02970be78f9797e845486f9e550cf4f640788bd4c582e952"
+    },
+    "android/store/feature-graphic.png": {
+      "source": "tools/branding/store-layouts.mjs",
+      "variant": "feature-graphic",
+      "size": [
+        1024,
+        500
+      ],
+      "sha256": "a57f627dd9a2a7c861bec9278791de4d9cc0a03bf75e59e0552dda333242efde"
+    },
     "docs/assets/branding/gamma-hero-light.png": {
       "source": "docs/assets/branding/gamma-hero-light.svg",
       "variant": "light",
@@ -813,6 +1042,42 @@
         1080
       ],
       "sha256": "4ffba8909ec5de392db0bf2fe128ac609227d49be1d0d5f7568b788021ebc08c"
+    },
+    "docs/assets/branding/gamma-banner-light.png": {
+      "source": "docs/assets/branding/gamma-banner-light.svg",
+      "variant": "light",
+      "size": [
+        2560,
+        1440
+      ],
+      "sha256": "20afc90d7664804634f392bc535f2909be66669ff73c3743928eba66f4d59071"
+    },
+    "docs/assets/branding/gamma-banner-crop-light.png": {
+      "source": "docs/assets/branding/gamma-banner-crop-light.svg",
+      "variant": "light",
+      "size": [
+        2840,
+        1400
+      ],
+      "sha256": "6ef1d7107e9cf184dcd251471efb87ec2a53a49d3991a5198847205d4d7560ac"
+    },
+    "docs/assets/branding/gamma-banner-crop-light-zh.png": {
+      "source": "docs/assets/branding/gamma-banner-crop-light-zh.svg",
+      "variant": "light",
+      "size": [
+        2840,
+        1400
+      ],
+      "sha256": "41de11c2634e88d687dc4f9ce1030ea056796200f77ae351848edc76bd2cf608"
+    },
+    "docs/assets/branding/gamma-logo.png": {
+      "source": "docs/assets/branding/gamma-logo.svg",
+      "variant": "light",
+      "size": [
+        2040,
+        336
+      ],
+      "sha256": "5b51af3d1ce2898627943d562a113bee456e2b1d066f130355d61eda0a550a9f"
     }
   }
 }

@@ -1,6 +1,6 @@
 """Share links are keyed by page, not by PDF — with per-share permissions.
 
-Every page is a root block; a paper's PDF is just a doc_id/source_url on it.
+Every page is a root block; a paper's PDF is just a doc property on it.
 Shares follow the block model: a token names one page (in one workspace) and
 confines reads (and edit writes) to that page's subtree and assets — so note
 pages without any PDF share exactly like papers. Rows minted by the old
@@ -13,10 +13,19 @@ scoped to the page's block tree and needs a signed-in editor.
 """
 
 
+import io
+import json
+import sqlite3
+import tempfile
+import zipfile
+from contextlib import closing
+
+import bcrypt
 import pytest
 from fastapi.testclient import TestClient
 
-from conftest import login, make_user, make_page
+from conftest import account_of, doc_props, folder_names, login, make_folder, make_label, make_user, make_page
+from gamma.seed import insert_account
 
 
 @pytest.fixture(scope="module")
@@ -38,7 +47,7 @@ def _child(client, parent_id, content):
 
 
 def test_note_page_without_pdf_is_shareable(bob, anon):
-    page = make_page(bob, "Plain notes")            # no doc_id, no source_url
+    page = make_page(bob, "Plain notes")            # no doc
     note = _child(bob, page["id"], "a private thought")
     other = make_page(bob, "Another note page")
 
@@ -49,7 +58,6 @@ def test_note_page_without_pdf_is_shareable(bob, anon):
     resolved = anon.get(f"/api/share/{token}")
     assert resolved.status_code == 200
     assert resolved.json()["page_id"] == page["id"]
-    assert resolved.json()["doc_id"] == ""
     assert resolved.json()["username"] == "bob_share"
 
     q = {"share": token}
@@ -80,6 +88,7 @@ def test_only_page_roots_can_be_shared(bob):
 def test_shared_chat_is_scoped_and_read_only(bob, carol, anon):
     page = make_page(bob, "Shared conversation")
     other = make_page(bob, "Private conversation")
+    folder = make_folder(bob, "private/folder")
     saved = {"messages": [{"role": "user", "text": "Explain this page"},
                            {"role": "assistant", "text": "Saved answer"}],
              "title": "Page discussion"}
@@ -89,7 +98,7 @@ def test_shared_chat_is_scoped_and_read_only(bob, carol, anon):
 
     for viewer in (anon, carol, bob):
         assert viewer.get(f"/api/chats/{page['id']}", params=q).json() == saved
-        for bucket in (other["id"], "home", "home:private/folder"):
+        for bucket in (other["id"], "home", folder):
             assert viewer.get(f"/api/chats/{bucket}", params=q).status_code == 403
     assert anon.get(f"/api/chats/{page['id']}").status_code == 401
     assert anon.get(f"/api/chats/{page['id']}", params={"share": "invalid"}).status_code == 401
@@ -100,14 +109,15 @@ def test_shared_chat_is_scoped_and_read_only(bob, carol, anon):
         for method, path, body in (
             ("PUT", f"/api/chats/{page['id']}", {"messages": []}),
             ("DELETE", f"/api/chats/{page['id']}", None),
-            ("POST", "/api/chats/folder-rename", {"src": "private", "dst": "renamed"}),
+            ("DELETE", f"/api/folders/{folder}", None),
             ("POST", "/api/chat-history/archive", {"bucket": page["id"]}),
             ("POST", "/api/chat-history/entry/open", {"bucket": page["id"]}),
             ("PUT", "/api/chat-history/entry", {"title": "Changed"}),
             ("DELETE", "/api/chat-history/entry", None),
         ):
             assert viewer.request(method, path, params=q, json=body).status_code == 403
-    assert bob.get(f"/api/chats/{page['id']}").json() == saved
+    own = bob.get(f"/api/chats/{page['id']}").json()
+    assert {k: v for k, v in own.items() if k != "updated_at"} == saved  # a member's read carries the version
     assert anon.get(f"/api/chats/{page['id']}", params=q).status_code == 401
     bob.put(f"/api/share-settings/{page['id']}", json={"audience": "list", "role": "view"})
     assert carol.get(f"/api/chats/{page['id']}", params=q).status_code == 403
@@ -122,6 +132,47 @@ def test_share_token_is_stable_per_page(bob):
     assert t1 == t2
     other = make_page(bob, "Different page")
     assert bob.post(f"/api/share/{other['id']}").json()["token"] != t1
+
+
+def test_a_share_token_names_its_workspace(bob, anon, monkeypatch):
+    """A token is <workspace id>.<secret> (db.share_token_workspace), so a
+    router can place share traffic by its prefix without a lookup. One of
+    another shape (the bare secret a link minted before schema version 32
+    carries), or whose prefix is not its share's workspace, is refused like
+    an unknown token and counted as a miss, on every path that reads one."""
+    from starlette.websockets import WebSocketDisconnect
+    from gamma import auth, ratelimit
+    from gamma.app import app
+    from gamma.db import connect_users_db, page_now, share_token_workspace
+    page = make_page(bob, "Placed by its prefix")
+    token = _share(bob, page["id"])["token"]
+    ws = anon.get(f"/api/share/{token}").json()["workspace_id"]
+    prefix, _dot, secret = token.partition(".")
+    assert prefix == ws and share_token_workspace(token) == ws and len(secret) == 16
+    assert share_token_workspace(_folder_share(bob, make_folder(bob, "placed"))["token"]) == ws
+    assert [share_token_workspace(t) for t in (secret, f".{secret}", f"{ws}.", f"a/b.{secret}", None)] == [None] * 5
+    # a row whose token names another workspace than its own (none is minted so)
+    stray = make_page(bob, "Stray prefix")
+    with connect_users_db() as conn:
+        conn.execute("INSERT INTO shares (token, workspace_id, page_id, created_by, created_at) VALUES (?, ?, ?, '', ?)",
+                     (f"elsewhere.{secret}x", ws, stray["id"], page_now()))
+
+    monkeypatch.setattr(auth, "SHARE_MISSES_PER_5_MIN", 5)
+    ratelimit._buckets.clear()
+    try:
+        assert anon.get(f"/api/share/{secret}").status_code == 404  # an old link's bare token
+        assert anon.get(f"/api/share/elsewhere.{secret}").status_code == 404  # another workspace's prefix
+        assert anon.get(f"/api/share/elsewhere.{secret}x").status_code == 404  # the prefix is not the row's
+        assert anon.get(f"/api/blocks/{page['id']}", params={"share": secret}).status_code == 401
+        with TestClient(app) as sock_client, pytest.raises(WebSocketDisconnect):
+            with sock_client.websocket_connect(f"/api/ws/page/{page['id']}?share={secret}"):
+                pass
+        # each of the five was a miss (the socket's too): the sixth is over the limit
+        assert anon.get(f"/api/share/elsewhere.{secret}").status_code == 429
+    finally:
+        ratelimit._buckets.clear()
+    assert anon.get(f"/api/share/{token}").status_code == 200
+    assert anon.get(f"/api/blocks/{page['id']}", params={"share": token}).status_code == 200
 
 
 def test_share_requires_a_session(anon, bob):
@@ -161,8 +212,7 @@ def test_upload_share_refusals_match_the_other_read_endpoints(bob, carol, anon):
 
 
 def test_pdf_proxy_only_serves_the_pages_own_source(bob, anon):
-    paper = make_page(bob, "Remote paper",
-                      properties={"doc_id": "remote_doc", "source_url": "https://example.com/paper.pdf"})
+    paper = make_page(bob, "Remote paper", properties=doc_props("remote_doc", url="https://example.com/paper.pdf"))
     notes = make_page(bob, "Just notes")
     t_paper = bob.post(f"/api/share/{paper['id']}").json()["token"]
     t_notes = bob.post(f"/api/share/{notes['id']}").json()["token"]
@@ -171,6 +221,26 @@ def test_pdf_proxy_only_serves_the_pages_own_source(bob, anon):
     assert anon.get("/api/pdf", params={**other, "share": t_notes}).status_code == 403
     assert anon.get("/api/pdf", params={"source_url": "https://example.com/paper.pdf",
                                          "share": t_notes}).status_code == 403
+
+    # a copy the proxy cached earlier answers with a redirect to the upload —
+    # which must keep the token, or the browser's follow-up lands in the
+    # visitor's own (missing) library
+    import hashlib
+    from conftest import workspace_of
+    from gamma.db import ws_uploads_dir
+    from gamma.storage import DIGEST_CHARS
+    cached = hashlib.sha256(b"https://example.com/paper.pdf").hexdigest()[:DIGEST_CHARS]
+    uploads = ws_uploads_dir(workspace_of("bob_share"))
+    uploads.mkdir(parents=True, exist_ok=True)
+    (uploads / f"{cached}.pdf").write_bytes(b"%PDF-1.4 cached copy")
+    bob.put(f"/api/blocks/{paper['id']}",
+            json={"properties": doc_props(cached, url="https://example.com/paper.pdf")}).raise_for_status()
+    r = anon.get("/api/pdf", params={"source_url": "https://example.com/paper.pdf", "share": t_paper},
+                 follow_redirects=False)
+    assert r.status_code == 302, r.text
+    assert r.headers["location"] == f"/api/uploads/{cached}.pdf?share={t_paper}"
+    assert anon.get(r.headers["location"]).status_code == 200
+    assert anon.get(f"/api/uploads/{cached}.pdf").status_code == 401
 
 
 # --- permissions: who may open, what they may do -----------------------------
@@ -231,6 +301,30 @@ def test_share_settings_roundtrip(bob, carol, anon):
     assert anon.get(f"/api/share/{token}").status_code == 404
     assert bob.get(f"/api/share-settings/{page['id']}").json()["token"] is None
     assert bob.post(f"/api/share/{page['id']}").json()["token"] != token
+
+
+def test_a_new_share_takes_the_access_it_is_created_with(bob, carol, anon):
+    """The Share popover creates a share with the audience picked, or Invited
+    only with the first person invited — never anyone-with-the-link by
+    default. The body applies to a NEW link only."""
+    page = make_page(bob, "Invite first")
+    r = bob.post(f"/api/share/{page['id']}", json={"audience": "list", "users": [{"name": "carol_share", "role": "view"}]})
+    assert r.status_code == 200, r.text
+    created = r.json()
+    assert (created["audience"], created["role"], created["users"]) == (
+        "list", "view", [{"name": "carol_share", "role": "view"}])
+    assert anon.get(f"/api/share/{created['token']}").status_code == 401
+    assert carol.get(f"/api/share/{created['token']}").status_code == 200
+    # an existing link is returned unchanged, whatever the body says
+    again = bob.post(f"/api/share/{page['id']}", json={"audience": "anyone"}).json()
+    assert (again["token"], again["audience"]) == (created["token"], "list")
+    # validated like a PUT: nothing is created from a bad body
+    other = make_page(bob, "Bad first share")
+    assert bob.post(f"/api/share/{other['id']}", json={"audience": "list", "users": ["nobody_here"]}).status_code == 400
+    assert bob.post(f"/api/share/{other['id']}", json={"audience": "everyone"}).status_code == 400
+    assert bob.get(f"/api/share-settings/{other['id']}").json()["token"] is None
+    r = bob.post(f"/api/share/{other['id']}", json={"audience": "users"})
+    assert (r.json()["audience"], r.json()["role"]) == ("users", "view")
 
 
 def test_signed_in_visitor_reads_the_owners_page(bob, carol):
@@ -294,6 +388,71 @@ def test_invited_people_get_in_with_their_own_role(bob, carol, dave, anon):
                      json={"blocks": []}).status_code == 403
 
 
+def test_an_invitation_keeps_when_it_was_made(bob, carol, dave):
+    """``share_users.added_at``: set when someone is invited, kept by every
+    later save that keeps them; only the people a save adds hear of it
+    (a ``shared`` Inbox item)."""
+    from gamma.db import connect_users_db
+    page = make_page(bob, "Dated invitations")
+    token = _share(bob, page["id"], audience="list", users=[{"name": "carol_share", "role": "view"}])["token"]
+
+    def rows():
+        with connect_users_db() as conn:
+            return dict(conn.execute("SELECT user_id, added_at FROM share_users WHERE token = ?", (token,)).fetchall())
+
+    def told(name):
+        with connect_users_db() as conn:
+            return conn.execute("SELECT COUNT(*) FROM inbox_items WHERE kind = 'shared' AND user_id = ? "
+                                "AND share_token = ?", (account_of(name), token)).fetchone()[0]
+
+    first = rows()
+    assert list(first) == [account_of("carol_share")] and first[account_of("carol_share")]
+    bob.put(f"/api/share-settings/{page['id']}", json={"users": [{"name": "carol_share", "role": "edit"},
+                                                                {"name": "dave_share", "role": "view"}]})
+    second = rows()
+    assert second[account_of("carol_share")] == first[account_of("carol_share")]
+    assert second[account_of("dave_share")] >= first[account_of("carol_share")]
+    assert (told("carol_share"), told("dave_share")) == (1, 1)
+    bob.put(f"/api/share-settings/{page['id']}", json={"audience": "anyone"})  # the people as they were
+    assert rows() == second and (told("carol_share"), told("dave_share")) == (1, 1)
+
+
+def test_invitations_name_the_account_not_its_name(bob, anon):
+    """An invitation is a share_users row by account id: the dialog shows the
+    username, a deleted account's invitation goes with it (an account made
+    later under the same name is a stranger to the link), and stopping the
+    share drops its rows."""
+    from gamma import workspaces
+    from gamma.db import connect_users_db
+
+    make_user("erin_share", "erinpw1234567")
+    erin_id = account_of("erin_share")
+    page = make_page(bob, "For Erin")
+    token = _share(bob, page["id"], audience="list", users=[{"name": "erin_share", "role": "edit"}])["token"]
+    with connect_users_db() as conn:
+        assert conn.execute("SELECT user_id, role FROM share_users WHERE token = ?", (token,)).fetchall() == [
+            (erin_id, "edit")]
+    assert bob.get(f"/api/share-settings/{page['id']}").json()["users"] == [{"name": "erin_share", "role": "edit"}]
+
+    workspaces.delete_account(erin_id)
+    with connect_users_db() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM share_users WHERE token = ?", (token,)).fetchone()[0] == 0
+    assert bob.get(f"/api/share-settings/{page['id']}").json()["users"] == []
+    with connect_users_db() as conn:  # the name again, as a new account
+        insert_account(conn, "erin_share", bcrypt.hashpw(b"erinpw1234567", bcrypt.gensalt()).decode())
+    workspaces.ensure_personal(account_of("erin_share"))
+    assert account_of("erin_share") != erin_id
+    assert login("erin_share", "erinpw1234567").get(f"/api/share/{token}").status_code == 403
+
+    bob.put(f"/api/share-settings/{page['id']}", json={"users": ["erin_share"]})
+    with connect_users_db() as conn:
+        assert conn.execute("SELECT user_id FROM share_users WHERE token = ?", (token,)).fetchall() == [
+            (account_of("erin_share"),)]
+    assert bob.delete(f"/api/share-settings/{page['id']}").status_code == 200
+    with connect_users_db() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM share_users WHERE token = ?", (token,)).fetchone()[0] == 0
+
+
 def test_view_role_never_writes(bob, carol, anon):
     page = make_page(bob, "Look, don't touch")
     token = _share(bob, page["id"], audience="users")["token"]  # role view
@@ -310,7 +469,7 @@ def test_view_role_never_writes(bob, carol, anon):
 
 
 def test_anyone_edit_link_lets_a_stranger_write_under_a_display_name(bob, guest, anon):
-    page = make_page(bob, "Open draft", properties={"doc_id": "open_doc"})
+    page = make_page(bob, "Open draft", properties=doc_props("open_doc"))
     line = _child(bob, page["id"], "owner's line")
     other = make_page(bob, "Bob's private page")
     token = _share(bob, page["id"], audience="anyone", role="edit")["token"]
@@ -340,9 +499,14 @@ def test_anyone_edit_link_lets_a_stranger_write_under_a_display_name(bob, guest,
     r = anon.post("/api/blocks", params=q, headers={"X-Gamma-Name": "N" * 80},
                   json={"parent_id": page["id"], "content": "capped"})
     assert r.status_code == 200 and bob.get(f"/api/pages/{page['id']}/ops").json()["batches"][-1]["actor"] == "link:" + "N" * 40
+    # a bulk write (the subtree replace, logged as a reload) carries the same name
+    r = anon.put(f"/api/blocks/{line['id']}/children", params=q, headers={"X-Gamma-Name": "Otter"},
+                 json={"blocks": [{"content": "replaced by a stranger"}]})
+    assert r.status_code == 200, r.text
+    assert bob.get(f"/api/pages/{page['id']}/ops").json()["batches"][-1]["actor"] == "link:Otter"
     assert anon.post("/api/blocks", params=q, json={"parent_id": other["id"], "content": "x"}).status_code == 403
-    assert anon.put(f"/api/blocks/{page['id']}", params=q, json={"properties": {"doc_id": "evil"}}).status_code == 403
-    assert bob.get(f"/api/blocks/{page['id']}").json()["properties"]["doc_id"] == "open_doc"
+    assert anon.put(f"/api/blocks/{page['id']}", params=q, json={"properties": doc_props("evil")}).status_code == 403
+    assert bob.get(f"/api/blocks/{page['id']}").json()["properties"]["doc"]["hash"] == "open_doc"
     # images too, into the owner's uploads
     r = anon.post("/api/upload-image", params=q, headers={"X-Gamma-Name": "Otter"},
                   files={"file": ("dot.png", b"\x89PNG\r\n\x1a\n" + b"\x00" * 64, "image/png")})
@@ -397,7 +561,7 @@ def test_link_visitors_are_rate_limited_per_ip(bob, anon, monkeypatch):
 
 
 def test_edit_role_writes_inside_the_page_only(bob, carol, dave):
-    page = make_page(bob, "Shared draft", properties={"doc_id": "draft_doc"})
+    page = make_page(bob, "Shared draft", properties=doc_props("draft_doc"))
     keep = _child(bob, page["id"], "owner's line")
     other = make_page(bob, "Bob's private page")
     token = _share(bob, page["id"], audience="list",
@@ -422,9 +586,9 @@ def test_edit_role_writes_inside_the_page_only(bob, carol, dave):
     assert carol.delete(f"/api/blocks/{new_id}", params=q).status_code == 200
     # renaming the page is a content write — allowed; its properties are not
     assert carol.put(f"/api/blocks/{page['id']}", params=q, json={"content": "Shared draft (v2)"}).status_code == 200
-    r = carol.put(f"/api/blocks/{page['id']}", params=q, json={"properties": {"source_url": "https://evil/x.pdf"}})
+    r = carol.put(f"/api/blocks/{page['id']}", params=q, json={"properties": doc_props(url="https://evil/x.pdf")})
     assert r.status_code == 403
-    assert bob.get(f"/api/blocks/{page['id']}").json()["properties"]["doc_id"] == "draft_doc"
+    assert bob.get(f"/api/blocks/{page['id']}").json()["properties"]["doc"]["hash"] == "draft_doc"
 
     # nothing outside the page, and never the page itself
     assert carol.delete(f"/api/blocks/{page['id']}", params=q).status_code == 403
@@ -490,3 +654,341 @@ def test_share_reads_are_cors_open_and_importable(bob, anon):
     got = dana.get(f"/api/blocks/{page['id']}/subtree").json()["block"]
     assert got["content"] == "Shared across Gammas"
     assert [c["content"] for c in got["children"]] == ["carried along"]
+
+
+# ---- folder shares -----------------------------------------------------------
+# A share may name a folder instead of a page: the pages filed in that folder
+# or below it, read live (gamma/auth.py ShareScope). Same audience / role /
+# people model; the token confines reads and writes to those pages.
+
+def _folder_share(client, folder_id, **settings):
+    r = client.post(f"/api/share/folder/{folder_id}", json=settings or None)
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def _move(client, folder_id, parent):
+    r = client.post("/api/pages/folders/ops", json={"ops": [{"op": "move", "id": folder_id, "parent": parent}]})
+    assert r.status_code == 200, r.text
+
+
+def test_folder_share_reaches_the_pages_filed_in_it(bob, anon):
+    lab, readout = make_folder(bob, "lab"), make_folder(bob, "lab/readout")
+    sub, other = make_folder(bob, "lab/readout/sub"), make_folder(bob, "lab/other")
+    inside = make_page(bob, "In the folder", {"folders": [readout]})
+    deeper = make_page(bob, "In a subfolder", {"folders": [sub, make_folder(bob, "elsewhere")]})
+    outside = make_page(bob, "Outside", {"folders": [other]})
+    note = _child(bob, inside["id"], "a note in the folder")
+
+    assert bob.post("/api/share/folder/no-such-folder").status_code == 404
+    assert bob.post(f"/api/share/folder/{inside['id']}").status_code == 404  # a page is no folder
+    share = _folder_share(bob, readout)
+    token = share["token"]
+    assert share["folder"] == readout and share["page_id"] == ""
+    assert _folder_share(bob, readout)["token"] == token             # stable, like a page's
+    assert bob.get(f"/api/share-settings/folder/{readout}").json()["token"] == token
+    assert bob.get(f"/api/share-settings/folder/{lab}").json()["token"] is None
+
+    resolved = anon.get(f"/api/share/{token}")
+    assert resolved.status_code == 200, resolved.text
+    data = resolved.json()
+    assert data["folder"] == readout and data["folder_name"] == "readout"
+    assert data["page_id"] == "" and "doc_id" not in data
+
+    q = {"share": token}
+    # the library listing through the link is the folder's pages, with previews,
+    # and the shared folder's own tree (no seq: a link joins no tree's room)
+    listing = anon.get("/api/blocks/root/children", params=q)
+    assert listing.status_code == 200, listing.text
+    children = listing.json()["children"]
+    assert {c["id"] for c in children} == {inside["id"], deeper["id"]}
+    assert next(c for c in children if c["id"] == inside["id"])["preview"] == "a note in the folder"
+    folders = listing.json()["folders"]
+    assert "seq" not in folders and [f["id"] for f in folders["children"]] == [readout]
+    assert [f["id"] for f in folders["children"][0]["children"]] == [sub]
+    assert anon.get("/api/blocks/folders/subtree", params=q).status_code == 403
+    assert anon.get("/api/pages/folders/ops", params=q).status_code == 403
+    assert anon.get(f"/api/blocks/{inside['id']}", params=q).status_code == 200
+    assert anon.get(f"/api/blocks/{note['id']}", params=q).status_code == 200
+    assert anon.get(f"/api/blocks/{deeper['id']}/subtree", params=q).status_code == 200
+    assert anon.get(f"/api/blocks/{outside['id']}", params=q).status_code == 403
+    assert anon.get(f"/api/pages/{inside['id']}/ops", params=q).status_code == 200
+    assert anon.get(f"/api/pages/{outside['id']}/ops", params=q).status_code == 403
+    assert anon.get(f"/api/chats/{inside['id']}", params=q).status_code == 200
+    assert anon.get(f"/api/chats/{outside['id']}", params=q).status_code == 403
+    # whole-folder reads: the shared folder and its subfolders, nothing beside them
+    assert anon.get(f"/api/folders/{readout}/export", params={**q, "mode": "readable"}).status_code == 200
+    assert anon.get(f"/api/folders/{sub}/export", params={**q, "mode": "readable"}).status_code == 200
+    assert anon.get(f"/api/folders/{lab}/export", params={**q, "mode": "readable"}).status_code == 403
+
+    # membership is live: a page filed later joins, one moved out leaves, and
+    # a folder moved in brings its pages along (moved out, takes them away)
+    later = make_page(bob, "Filed later", {"folders": [readout]})
+    assert anon.get(f"/api/blocks/{later['id']}", params=q).status_code == 200
+    assert {c["id"] for c in anon.get("/api/blocks/root/children", params=q).json()["children"]} == {
+        inside["id"], deeper["id"], later["id"]}
+    bob.put(f"/api/blocks/{inside['id']}", json={"properties": {"folders": [other]}})
+    assert anon.get(f"/api/blocks/{inside['id']}", params=q).status_code == 403
+    _move(bob, other, readout)
+    assert anon.get(f"/api/blocks/{inside['id']}", params=q).status_code == 200
+    assert anon.get(f"/api/blocks/{outside['id']}", params=q).status_code == 200
+    _move(bob, other, lab)
+    assert anon.get(f"/api/blocks/{outside['id']}", params=q).status_code == 403
+
+    r = bob.delete(f"/api/share-settings/folder/{readout}")
+    assert r.json()["removed"] == 1
+    assert anon.get(f"/api/share/{token}").status_code == 404
+    assert bob.get(f"/api/share-settings/folder/{readout}").json()["token"] is None
+
+
+def _export_db(data: bytes) -> dict:
+    """What a Gamma export zip holds of the trees and chats: {"trees": {name:
+    (tree, parent name)}, "filed": {page id: (folders, labels)}, "chats",
+    "history"} (the bucket ids)."""
+    with tempfile.TemporaryDirectory() as td:
+        path = f"{td}/pages.db"
+        with open(path, "wb") as out:
+            out.write(zipfile.ZipFile(io.BytesIO(data)).read("pages.db"))
+        with closing(sqlite3.connect(path)) as conn:
+            rows = conn.execute("SELECT id, parent_id, content, page_id FROM unified_blocks "
+                                "WHERE page_id IN ('folders', 'labels')").fetchall()
+            names = {r[0]: r[2] for r in rows}
+            pages = conn.execute("SELECT id, properties FROM unified_blocks WHERE parent_id = 'root'").fetchall()
+            return {"trees": {r[2]: (r[3], names.get(r[1], r[1])) for r in rows},
+                    "filed": {pid: tuple([names.get(i, i) for i in json.loads(props).get(tree, [])]
+                                         for tree in ("folders", "labels")) for pid, props in pages},
+                    "chats": {r[0] for r in conn.execute("SELECT bucket FROM chats")},
+                    "history": {r[0] for r in conn.execute("SELECT bucket FROM chat_history")}}
+
+
+def _merge_zip(client, data: bytes) -> dict:
+    r = client.post("/api/import-data?mode=merge", files={"file": ("shared-folder.zip", data, "application/zip")})
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def test_folder_share_imports_into_another_gamma(bob, anon):
+    """A folder share link pasted into another Gamma: the folder comes over
+    as a Gamma export through the token (cross-origin readable), confined to
+    what the share shows — the shared folder at the top level, none of the
+    folders above or beside it, only the pages' active chats — and the merge
+    reports where the folder went."""
+    top = make_folder(bob, "xi-private/xi-mid")
+    shared, sub = make_folder(bob, "xi-private/xi-mid/xi-shared"), make_folder(bob, "xi-private/xi-mid/xi-shared/sub")
+    elsewhere = make_folder(bob, "xi-elsewhere/xi-hidden")
+    tag = make_label(bob, "xi-tag")
+    inside = make_page(bob, "Xi in the folder", {"folders": [shared], "labels": [tag]})
+    deeper = make_page(bob, "Xi in a subfolder", {"folders": [sub, elsewhere], "labels": [tag]})
+    _child(bob, deeper["id"], "carried along")
+    bob.post("/api/chat-history/archive", json={"bucket": inside["id"], "messages": [
+        {"role": "user", "content": "archived"}]}).raise_for_status()
+    for bucket in (inside["id"], shared, sub):
+        bob.put(f"/api/chats/{bucket}", json={"messages": [{"role": "user", "content": bucket}]}).raise_for_status()
+    token = _folder_share(bob, shared, audience="anyone")["token"]
+    q = {"share": token, "mode": "gamma"}
+
+    zipped = anon.get(f"/api/folders/{shared}/export", params=q)
+    assert zipped.status_code == 200, zipped.text
+    assert zipped.headers.get("access-control-allow-origin") == "*"
+    got = _export_db(zipped.content)
+    assert got["trees"] == {"xi-shared": ("folders", "folders"), "sub": ("folders", "xi-shared"),
+                            "xi-tag": ("labels", "labels")}
+    assert got["filed"] == {inside["id"]: (["xi-shared"], ["xi-tag"]), deeper["id"]: (["sub"], ["xi-tag"])}
+    assert got["chats"] == {inside["id"]} and got["history"] == set()
+    # a member's own export of the folder still carries all of it
+    member = _export_db(bob.get(f"/api/folders/{shared}/export", params={"mode": "gamma"}).content)
+    assert member["trees"].keys() == {"xi-private", "xi-mid", "xi-shared", "sub", "xi-hidden", "xi-elsewhere", "xi-tag"}
+    assert member["chats"] == {inside["id"], shared, sub} and member["history"] == {inside["id"]}
+
+    make_user("erin_share", "erinpw1234567")
+    erin = login("erin_share", "erinpw1234567")
+    result = _merge_zip(erin, zipped.content)
+    assert result["pages_added"] == 2 and result["folder"] == shared
+    assert sorted(folder_names(erin).values()) == [["xi-shared"], ["xi-shared", "sub"]]
+    assert erin.get(f"/api/blocks/{deeper['id']}").json()["properties"]["folders"] == [sub]
+    # pasted again: nothing new, the folder found by its id
+    assert _merge_zip(erin, zipped.content) == {**result, "pages_added": 0, "added": [], "trees_added": [],
+                                                "pages_skipped": 2, "chats_added": 0, "comments_added": 0,
+                                                "uploads_added": 0}
+
+    # an importer with a top-level folder of that name gets the pages in it
+    make_user("fay_share", "faypw1234567")
+    fay = login("fay_share", "faypw1234567")
+    mine = make_folder(fay, "XI-SHARED")
+    result = _merge_zip(fay, zipped.content)
+    assert result["folder"] == mine and fay.get(f"/api/blocks/{inside['id']}").json()["properties"]["folders"] == [mine]
+
+    # a subfolder the share view browsed comes over on its own, at the top
+    assert _export_db(anon.get(f"/api/folders/{sub}/export", params=q).content)["trees"] == {
+        "sub": ("folders", "folders"), "xi-tag": ("labels", "labels")}
+    # a page opened through the folder share: its folders inside the share, its labels
+    page = _export_db(anon.get(f"/api/pages/{deeper['id']}/export", params=q).content)
+    assert page["trees"] == {"xi-shared": ("folders", "folders"), "sub": ("folders", "xi-shared"),
+                             "xi-tag": ("labels", "labels")}
+    assert page["filed"] == {deeper["id"]: (["sub"], ["xi-tag"])}
+    # a folder outside the share, or a folder with no pages, is refused in words
+    assert anon.get(f"/api/folders/{top}/export", params=q).status_code == 403
+    empty = make_folder(bob, "xi-private/xi-mid/xi-shared/empty")
+    r = anon.get(f"/api/folders/{empty}/export", params=q)
+    assert r.status_code == 404 and r.json()["detail"] == "no pages in that folder"
+    assert r.headers.get("access-control-allow-origin") == "*"
+
+
+def test_page_share_export_carries_no_folders_or_labels(bob, anon):
+    """A page share shows no folder or label, and its Gamma export (what
+    another Gamma imports) carries none: the page lands unfiled."""
+    folder = make_folder(bob, "xp-private/xp-folder")
+    page = make_page(bob, "Xp shared page", {"folders": [folder], "labels": [make_label(bob, "xp-tag")]})
+    bob.post("/api/chat-history/archive", json={"bucket": page["id"], "messages": [
+        {"role": "user", "content": "archived"}]}).raise_for_status()
+    bob.put(f"/api/chats/{page['id']}", json={"messages": [{"role": "user", "content": "hi"}]}).raise_for_status()
+    token = _share(bob, page["id"], audience="anyone")["token"]
+    got = _export_db(anon.get(f"/api/pages/{page['id']}/export", params={"share": token, "mode": "gamma"}).content)
+    assert got["trees"] == {} and got["filed"] == {page["id"]: ([], [])}
+    assert got["chats"] == {page["id"]} and got["history"] == set()
+
+
+def test_folder_share_reads_only_its_pages_assets(bob, anon):
+    png = (b"\x89PNG\r\n\x1a\n" + b"\x00" * 64)
+    urls = []
+    for name in ("in.png", "out.png"):
+        up = bob.post("/api/upload-image", files={"file": (name, png + name.encode(), "image/png")})
+        assert up.status_code == 200, up.text
+        urls.append(up.json()["url"])
+    shared = make_folder(bob, "assets/shared")
+    inside = make_page(bob, "Figure inside", {"folders": [shared]})
+    _child(bob, inside["id"], f"![in]({urls[0]})")
+    outside = make_page(bob, "Figure outside")
+    _child(bob, outside["id"], f"![out]({urls[1]})")
+    token = _folder_share(bob, shared)["token"]
+    assert anon.get(urls[0], params={"share": token}).status_code == 200
+    assert anon.get(urls[1], params={"share": token}).status_code == 403
+
+
+def test_folder_edit_share_writes_inside_the_folder_only(bob, carol):
+    drafts = make_folder(bob, "team/drafts")
+    page = make_page(bob, "Draft in folder", {"folders": [drafts]})
+    outside = make_page(bob, "Not shared")
+    token = _folder_share(bob, drafts, audience="list",
+                          users=[{"name": "carol_share", "role": "edit"}])["token"]
+    q = {"share": token}
+
+    r = carol.post("/api/blocks", params=q, json={"parent_id": page["id"], "content": "carol's line"})
+    assert r.status_code == 200, r.text
+    new_id = r.json()["id"]
+    assert carol.put(f"/api/blocks/{new_id}", params=q, json={"content": "carol's line, fixed"}).status_code == 200
+    r = carol.post(f"/api/pages/{page['id']}/ops", params=q, json={
+        "client": "c1", "ops": [{"op": "set", "id": new_id, "content": "carol's line, via ops"}]})
+    assert r.status_code == 200, r.text
+    # renaming the page is fine; re-filing it (its properties) is not — a
+    # share editor could otherwise move pages into or out of the share
+    assert carol.put(f"/api/blocks/{page['id']}", params=q, json={"content": "Draft, renamed"}).status_code == 200
+    assert carol.put(f"/api/blocks/{page['id']}", params=q,
+                     json={"properties": {"folders": [make_folder(bob, "team")]}}).status_code == 403
+    # nor the folders themselves: a share link reaches no tree
+    assert carol.post("/api/pages/folders/ops", params=q, json={"ops": [
+        {"op": "set", "id": drafts, "content": "renamed"}]}).status_code == 403
+    assert carol.delete(f"/api/folders/{drafts}", params=q).status_code == 403
+    # never other pages, never new pages, never deleting a shared page
+    assert carol.post("/api/blocks", params=q, json={"parent_id": outside["id"], "content": "x"}).status_code == 403
+    assert carol.post(f"/api/pages/{outside['id']}/ops", params=q, json={"client": "c1", "ops": []}).status_code == 403
+    assert carol.post("/api/blocks", params=q, json={"parent_id": "root", "content": "new page"}).status_code == 403
+    assert carol.delete(f"/api/blocks/{page['id']}", params=q).status_code == 403
+    assert carol.post(f"/api/blocks/{new_id}/reorder", params=q,
+                      json={"parent_id": outside["id"], "before": None, "after": None}).status_code == 403
+    got = bob.get(f"/api/blocks/{page['id']}/subtree").json()["block"]
+    assert got["content"] == "Draft, renamed"
+    assert [c["content"] for c in got["children"]] == ["carol's line, via ops"]
+    assert bob.get(f"/api/blocks/{page['id']}").json()["properties"]["folders"] == [drafts]
+
+
+def test_folder_share_survives_renames_and_moves_and_dies_with_the_folder(bob, anon):
+    old, old_x, beside = make_folder(bob, "old"), make_folder(bob, "old/x"), make_folder(bob, "beside")
+    page = make_page(bob, "Moving page", {"folders": [old_x]})
+    whole = _folder_share(bob, old)["token"]
+    inner = _folder_share(bob, old_x)["token"]
+    page_token = bob.post(f"/api/share/{page['id']}").json()["token"]
+
+    # a rename and a move are one op on the tree: the shares name the folder by id
+    r = bob.post("/api/pages/folders/ops", json={"ops": [{"op": "set", "id": old, "content": "new"},
+                                                          {"op": "move", "id": old_x, "parent": beside}]})
+    assert r.status_code == 200, r.text
+    assert bob.get(f"/api/share-settings/folder/{old_x}").json()["token"] == inner
+    assert anon.get(f"/api/share/{whole}").json()["folder_name"] == "new"
+    assert {c["id"] for c in anon.get("/api/blocks/root/children", params={"share": inner}).json()["children"]} == {
+        page["id"]}
+    # x left "old": its page went with it
+    assert anon.get("/api/blocks/root/children", params={"share": whole}).json()["children"] == []
+
+    # deleting a folder drops its shares and those of the folders below it
+    _move(bob, old_x, old)
+    r = bob.delete(f"/api/folders/{old}")
+    assert r.status_code == 200 and r.json()["shares"] == 2
+    for token in (whole, inner):
+        assert anon.get(f"/api/share/{token}").status_code == 404
+    assert anon.get(f"/api/share/{page_token}").status_code == 200
+    assert anon.delete(f"/api/folders/{beside}", params={"share": page_token}).status_code == 403
+
+
+def test_block_search_through_a_share_sees_only_what_it_opens(bob, anon):
+    # The share view resolves [[ref]] chips and Gamma-link titles through
+    # /block-search?ids=; a hit outside the share is dropped, never refused,
+    # so nothing tells a visitor whether it exists.
+    page = make_page(bob, "Searchable shared")
+    note = _child(bob, page["id"], "a shared quokkaneedle")
+    vault = make_folder(bob, "vault")
+    other = make_page(bob, "Private elsewhere", {"folders": [vault]})
+    secret = _child(bob, other["id"], "a private quokkaneedle")
+    q = {"share": bob.post(f"/api/share/{page['id']}").json()["token"]}
+
+    r = anon.get("/api/block-search", params={**q, "ids": f"{page['id']},{note['id']},{secret['id']}"})
+    assert r.status_code == 200, r.text
+    assert {b["id"] for b in r.json()["blocks"]} == {page["id"], note["id"]}
+    assert r.json()["blocks"][0]["page_title"] == "Searchable shared"
+    assert [b["id"] for b in anon.get("/api/block-search", params={**q, "q": "quokkaneedle"}).json()["blocks"]] == [note["id"]]
+    assert {b["id"] for b in anon.get("/api/block-search", params=q).json()["blocks"]} == {page["id"], note["id"]}
+    assert anon.get("/api/block-search", params={"ids": note["id"]}).status_code == 401
+    # the owner's own search still reaches everything
+    assert {b["id"] for b in bob.get("/api/block-search", params={"q": "quokkaneedle"}).json()["blocks"]} == {
+        note["id"], secret["id"]}
+
+    # a folder share: the pages filed in the folder, and nothing beside them
+    fq = {"share": _folder_share(bob, vault)["token"]}
+    hits = anon.get("/api/block-search", params={**fq, "q": "quokkaneedle"}).json()["blocks"]
+    assert [b["id"] for b in hits] == [secret["id"]]
+    assert anon.get("/api/block-search", params={**fq, "ids": note["id"]}).json()["blocks"] == []
+
+
+def test_the_panels_post_search_keeps_to_the_share_whatever_pages_it_names(bob, anon):
+    # The Ctrl+F panel sends the page ids its filters keep: through a share
+    # token they only narrow what the token reaches, never widen it.
+    page = make_page(bob, "Posted shared")
+    note = _child(bob, page["id"], "a shared wombatneedle")
+    vault = make_folder(bob, "post-vault")
+    filed = make_page(bob, "Posted filed", {"folders": [vault]})
+    filed_note = _child(bob, filed["id"], "a filed wombatneedle")
+    other = make_page(bob, "Posted private")
+    secret = _child(bob, other["id"], "a private wombatneedle")
+
+    def post(token, **body):
+        r = anon.post("/api/block-search", params={"share": token}, json={"q": "wombatneedle", "limit": 20, **body})
+        assert r.status_code == 200, r.text
+        return [b["id"] for b in r.json()["blocks"]]
+
+    folder_token = _folder_share(bob, vault)["token"]
+    assert post(folder_token) == [filed_note["id"]]
+    assert post(folder_token, pages=[other["id"], page["id"]]) == []
+    assert post(folder_token, pages=[other["id"], filed["id"]]) == [filed_note["id"]]
+    page_token = bob.post(f"/api/share/{page['id']}").json()["token"]
+    assert post(page_token) == [note["id"]]
+    assert post(page_token, pages=[other["id"], filed["id"]]) == []
+    assert post(page_token, pages=[page["id"], other["id"]]) == [note["id"]]
+    assert {b["id"] for b in bob.post("/api/block-search", json={"q": "wombatneedle"}).json()["blocks"]} == {
+        note["id"], filed_note["id"], secret["id"]}
+    assert anon.post("/api/block-search", json={"q": "wombatneedle"}).status_code == 401
+    # The document group is a member's: a share token is no way in, as on GET /search.
+    for token in (folder_token, page_token):
+        get = anon.get("/api/search", params={"share": token, "q": "wombatneedle"}).status_code
+        r = anon.post("/api/document-search", params={"share": token},
+                      json={"q": "wombatneedle", "pages": [filed["id"]]})
+        assert r.status_code == get == 401

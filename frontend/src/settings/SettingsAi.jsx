@@ -1,19 +1,40 @@
-// Settings → Providers: the user's AI credential list (OpenAI-platform style)
-// and the add/edit-key wizard. All state and handlers live in App.jsx (the
-// aiKeys* group) — these components only render it.
+// Settings → AI › Models: the model each task uses (any connection's: the
+// account's roles, ai/useAiModels.js), then the connections that supply
+// the models, then the connection check at login. The agents on the
+// account's computers are the pane before it, Local agents
+// (SettingsAgents.jsx), where it has one to show. The account's own list,
+// its Test and Usage results live in App.jsx (the aiKeys* group), its
+// connect dialog in useProviderEditor (providerEditor.js) and
+// ProviderForm.jsx — these components only render them; the server's
+// shared entries appear there as read-only cards. Token usage is
+// SettingsAiUsage.jsx.
+// SharedAiProviderSettings is Settings → Server's list of those shared
+// entries (/api/admin/ai-providers), the same rows and the same form through
+// the same hook over its own state.
 import React from "react";
 import { API, apiJson } from "../shared/lib/utils";
-import { parseFolderTags } from "../library/libraryUtils";
 import { MenuSelect } from "../shared/ui/Menus";
-import { cachedPercent, fmtTokens, usageDetail } from "../chat/tokenUsage";
-import { ModelPicker } from "./ModelPicker";
-import { Section, SubDialog, Step, Field, Empty, PercentMeter, Row, PasswordInput, StatText } from "./SettingsKit";
-import { ActivityIcon, GlobeIcon, KeyIcon, MicIcon, PaperIcon, RefreshIcon, SparklesIcon, Trash2Icon } from "../shared/ui/Icons";
+import { failureCopy, fixLabel } from "../chat/chatErrors";
+import { Section, SubDialog, Empty, PercentMeter, Row, UnitInput } from "./SettingsKit";
+import { SECTION_PREFS } from "./sectionPrefs.js";
+import { useSettingsRead } from "./settingsReads.js";
+import { accessSummary, modelList, useProviderEditor } from "./providerEditor.js";
+import { ProviderForm } from "./ProviderForm.jsx";
+import { ClaudeAccountDialog, useClaudeAccount } from "./ClaudeAccount.jsx";
+import { CLAUDE_PROVIDER_ID, isClaudeAccountProvider } from "./claudeAccount.js";
+import { signInWords } from "./aiServices.js";
+import { ActivityIcon, BanIcon, CheckIcon, GlobeIcon, KeyIcon, LanguagesIcon, MessageSquareIcon, MicIcon, PaperIcon, PenIcon, PlusIcon, RefreshIcon, StarIcon, Trash2Icon, UserIcon } from "../shared/ui/Icons";
+import { billingLabel, connectionsInUse, taskRow } from "../ai/aiModels.js";
+import { ChatModels, ModelFacts, TaskModelMenu } from "../ai/ModelMenu.jsx";
+import { ProviderLogo } from "../ai/ProviderLogo.jsx";
+import { T, fmtDate, getLocale, t } from "../shared/i18n/i18n.js";
 
+// Spoken languages for dictation, by native name. The pick "" follows the
+// display language, "auto" leaves the language to the model.
 const DICTATION_LANGS = [
-  ["", "Auto-detect"], ["en", "English"], ["zh", "中文"], ["ja", "日本語"], ["ko", "한국어"],
-  ["de", "Deutsch"], ["fr", "Français"], ["es", "Español"], ["pt", "Português"],
-  ["it", "Italiano"], ["ru", "Русский"], ["hi", "हिन्दी"], ["ar", "العربية"],
+  ["en", t("English")], ["zh", "中文"], ["ja", "日本語"], ["ko", "한국어"],
+  ["de", t("Deutsch")], ["fr", t("Français")], ["es", t("Español")], ["pt", t("Português")],
+  ["it", t("Italiano")], ["ru", "Русский"], ["hi", "हिन्दी"], ["ar", "العربية"],
 ];
 
 function formatPercent(value) {
@@ -22,10 +43,12 @@ function formatPercent(value) {
   return Number.isInteger(n) ? String(n) : n.toFixed(1);
 }
 
-function ProviderUsage({ usage }) {
-  if (usage.busy) return <span className="aiProvDesc">Checking usage…</span>;
+// What is left of a subscription's plan, a bar per window (also Settings →
+// AI → Usage's Subscriptions tile, SettingsAiUsage.jsx).
+export function ProviderUsage({ usage }) {
+  if (usage.busy) return <span className="aiProvDesc">{t("Checking usage…")}</span>;
   if (!usage.available) {
-    return <span className="aiProvDesc aiKeysError">{usage.reason || "Usage percentage unavailable"}</span>;
+    return <span className="aiProvDesc aiKeysError">{usage.reason || t("Usage percentage unavailable")}</span>;
   }
   return (
     <span className="aiUsage">
@@ -39,7 +62,7 @@ function ProviderUsage({ usage }) {
           : "";
         const label = [usage.plan_type ? `${usage.plan_type}` : "", window.name]
           .filter(Boolean).join(" · ");
-        const detail = `${formatPercent(used)}% used · ${formatPercent(left)}% left${reset ? ` · ${reset}` : ""}`;
+        const detail = t("{used}% used · {left}% left{reset}", { used: formatPercent(used), left: formatPercent(left), reset: reset ? ` · ${reset}` : "" });
         return (
           <span className="aiUsageWindow" key={`${window.name}-${index}`}>
             <span className="aiUsageHead">
@@ -54,452 +77,308 @@ function ProviderUsage({ usage }) {
   );
 }
 
-function ProviderForm({ value, onCancel }) {
-  const {
-    aiKeysForm,
-    setAiKeysForm,
-    aiKeysInfo,
-    aiKeysBusy,
-    aiKeysError,
-    aiModelCatalog,
-    formOauthPending,
-    formModels,
-    availModels,
-    customModel,
-    setCustomModel,
-    aiProtocolOf,
-    isOauthProto,
-    startChatGPTAuth,
-    loadModelCatalog,
-    addCatalogModel,
-    removeModel,
-    submitAiProvider,
-  } = value;
-  const [service, setService] = React.useState(() => {
-    const protocol = aiProtocolOf(aiKeysForm.protocol);
-    return aiKeysForm.base_url && aiKeysForm.base_url.replace(/\/$/, "") !== protocol?.default_base_url?.replace(/\/$/, "")
-      ? "custom" : aiKeysForm.protocol;
-  });
-  const oauth = isOauthProto(aiKeysForm.protocol);
-  const protocol = aiProtocolOf(aiKeysForm.protocol);
-
+// A connection's model tag, with what the check of whether it calls tools
+// found (`check`, the entry's tool_checks entry): it does (✓), it can't (⊘,
+// the reason on hover), or nothing yet. With `onCheck` the tag is a button
+// that checks it again (Test with the model).
+function ModelTag({ model, check, onCheck, busy, facts }) {
+  const date = check?.at ? fmtDate(check.at, { dateStyle: "medium" }) : "";
+  const status = !check ? t("Tools not checked yet: the first chat with tools checks them")
+    : check.ok ? t("Uses tools · checked {date}", { date })
+    : t("No tools: {reason} · checked {date}", { reason: check.reason, date });
+  const glyph = !check ? null : check.ok ? <CheckIcon size={14} /> : <BanIcon size={14} />;
+  if (!onCheck) return <span className="categoryTag aiModelTag" title={status}>{glyph}{model}{facts ? <ModelFacts model={facts} /> : null}</span>;
   return (
-    <div className="settingsForm">
-      <Step n={1} title="Connect a service" hint="Choose a service, or use your own endpoint.">
-        <MenuSelect block label="AI service" value={service}
-          onChange={(next) => {
-            setService(next);
-            if (next !== "custom") setAiKeysForm((form) => ({ ...form, protocol: next, base_url: "", models: "", test_model: "" }));
-            else if (oauth) setAiKeysForm((form) => ({ ...form, protocol: "openai", base_url: "", models: "", test_model: "" }));
-          }} options={[
-            ...aiKeysInfo.protocols.map((item) => [item.id, ({ openai: "OpenAI API", anthropic: "Anthropic", chatgpt: "ChatGPT subscription" })[item.id] || item.label]),
-            ["custom", "Custom endpoint"],
-          ]} />
-        {service === "custom" ? <Field label="API format" hint="Use the format supported by your service">
-          <MenuSelect block label="API protocol" value={aiKeysForm.protocol}
-            onChange={(protocol) => setAiKeysForm((form) => ({ ...form, protocol }))}
-            options={aiKeysInfo.protocols.filter((item) => !isOauthProto(item.id)).map((item) => [item.id, item.label])} />
-        </Field> : null}
-      </Step>
+    <button type="button" className="categoryTag aiModelTag" disabled={busy}
+      title={check ? t("{status}. Click to check again.", { status }) : t("{status}. Click to check it now.", { status })}
+      onClick={(event) => { event.preventDefault(); onCheck(model); }}>
+      {glyph}{model}
+    </button>
+  );
+}
 
-      <Step
-        n={2}
-        title={oauth ? "Sign in with ChatGPT" : "Credentials"}
-        hint={oauth
-          ? "No API key — usage is billed to your ChatGPT subscription."
-          : "Stored on the server, never shown to the browser again."}
-      >
-        {oauth ? (
-          <>
-            <ol className="oauthInstructions">
-              <li>Open ChatGPT sign-in below and log in.</li>
-              <li>It ends on a localhost error page — that is expected.</li>
-              <li>Copy the full callback URL from the address bar.</li>
-              <li>Paste it below and select Connect.</li>
-            </ol>
-            <div className="reportModalBtns settingsAlignStart">
-              <button className="uiBtn" disabled={aiKeysBusy} onClick={startChatGPTAuth}>
-                {aiKeysForm.oauthState ? "Re-open ChatGPT sign-in" : "Open ChatGPT sign-in"}
-              </button>
-            </div>
-            <Field label="Callback URL" hint="the full address the sign-in ended on">
-              <input
-                className="aiKeyInput" type="text" spellCheck={false}
-                placeholder="http://localhost:1455/auth/callback?code=…"
-                value={aiKeysForm.oauthCallback || ""}
-                onChange={(event) => setAiKeysForm((form) => ({ ...form, oauthCallback: event.target.value }))}
-              />
-            </Field>
-          </>
-        ) : (
-          <>
-            <Field label="API key" hint={aiKeysForm.id ? "leave empty to keep the current one" : null}>
-              <PasswordInput
-                autoComplete="new-password" spellCheck={false}
-                placeholder="sk-…"
-                value={aiKeysForm.api_key}
-                onChange={(event) => setAiKeysForm((form) => ({ ...form, api_key: event.target.value }))}
-              />
-            </Field>
-            {service === "custom" ? <Field label="Base URL" hint={`optional — default ${protocol?.default_base_url || ""}`}>
-              <input
-                className="aiKeyInput" type="text" spellCheck={false}
-                placeholder={protocol?.default_base_url || ""}
-                value={aiKeysForm.base_url}
-                onChange={(event) => setAiKeysForm((form) => ({ ...form, base_url: event.target.value }))}
-              />
-            </Field> : null}
-          </>
-        )}
-        <Field label="Name" hint={'optional — e.g. "DeepSeek", "work key"'}>
-          <input
-            className="aiKeyInput" type="text" spellCheck={false}
-            value={aiKeysForm.name}
-            onChange={(event) => setAiKeysForm((form) => ({ ...form, name: event.target.value }))}
-          />
-        </Field>
-      </Step>
-
-      <Step
-        n={3}
-        title="Models"
-        hint={formModels.length
-          ? "Offered in the chat model menu."
-          : `None picked yet — the chat menu falls back to ${protocol?.default_model || "the provider default"}.`}
-      >
-        {formModels.length ? (
-          <div className="aiModelChips">
-            {formModels.map((model) => (
-              <span className="categoryTag" key={model}>
-                {model}
-                <button className="uiClose uiCloseSm" title="Remove model" aria-label={`Remove ${model}`} onClick={() => removeModel(model)}>×</button>
-              </span>
-            ))}
-          </div>
+// One connection's card: avatar, its status dot and name with how it is
+// paid for, the credential line, its models (each with whether it calls
+// tools), the last Test result or login check and the usage windows, then
+// the caller's buttons. `test` is the last Test's result, `health` the
+// login check's answer (App's aiHealth), the dot whichever is newer to
+// say: green while the connection works, red with the fix while it does
+// not. `onFix` opens the entry's editor from a failure; `onCheckModel(model)`
+// checks a model for tools from its tag. A failure reads as the chat's
+// error card does for its kind (chat/chatErrors.js), the provider's own
+// words on hover; a tool check's says whether the model can use tools.
+function ProviderRow({ provider, protocol, oauth, test, health = null, usage, onFix, onCheckModel = null, access = null, credential = null, registryModels, children }) {
+  const models = registryModels ?? modelList(provider.models).map((model) => ({ model }));
+  // The login check speaks only of a failure; a Test of either.
+  const result = test || (health && !health.ok ? health : null);
+  const failed = result && !result.busy && !result.ok && result.kind
+    ? failureCopy(result.kind, { provider: provider.label || provider.protocol, auth: oauth ? "oauth" : "key" }) : null;
+  const fix = failed && onFix && ["key", "signin", "connection"].includes(failed.fix) ? failed.fix : "";
+  const checked = test && !test.busy ? test : health;
+  const dot = !checked ? "" : checked.ok && checked.tools?.ok !== false ? "ok" : checked.ok ? "" : "failed";
+  const billing = provider.billing || (provider.shared ? "shared" : "");
+  return (
+    <div className="aiProvRow">
+      <span className="aiProvAvatar">
+        <ProviderLogo service={provider.service} size={20} />
+      </span>
+      <span className="aiProvMeta">
+        <span className="aiProvName">
+          {dot ? <i className={`aiProvDot ${dot}`} role="img"
+            aria-label={dot === "ok" ? t("Working") : failed?.headline || t("Not working")}
+            title={dot === "ok" ? t("Working at the last check") : failed?.headline || result?.error || t("Not working")} /> : null}
+          {provider.label || provider.protocol}
+          {billingLabel(billing) ? (
+            <span className="uiTag" title={billing === "shared"
+              ? t("An administrator added this connection for everyone on this server. Its key is never shown; its tokens count on your account.")
+              : undefined}>
+              {billingLabel(billing)}
+            </span>
+          ) : null}
+        </span>
+        <span className="aiProvDesc">
+          {credential ?? (oauth
+            ? t("{connected} · {plan}", { plan: signInWords(provider.protocol).plan,
+              connected: provider.oauth_connected ? t("signed in{account}", { account: provider.account ? ` as ${provider.account}` : "" }) : t("not connected") })
+            : `${provider.key_hint ? `key ${provider.key_hint} · ` : provider.shared ? "" : `${t("no key")} · `}${protocol?.label || provider.protocol}`)}
+          {provider.base_url ? ` · ${provider.base_url}` : ""}
+        </span>
+        <span className="aiProvDesc aiProvModels">
+          <span className="aiProvModelsLabel">{t("Models")}</span>
+          {models.length
+            ? models.map((row) => (
+              <ModelTag key={row.model} model={row.model} check={provider.tool_checks?.[row.model]} onCheck={onCheckModel}
+                busy={test?.busy} facts={registryModels ? row : null} />
+            ))
+            : <span className="aiKeysError">{onFix ? t("none picked — edit to choose") : t("none picked")}</span>}
+        </span>
+        {access ? (
+          <span className="aiProvDesc aiProvModels">
+            <span className="aiProvModelsLabel">{t("Access")}</span>
+            {accessSummary(access)}
+          </span>
         ) : null}
-        <div className="aiProvPwForm">
-          <ModelPicker models={availModels} value={customModel}
-            onChange={setCustomModel} onAdd={addCatalogModel} loading={aiModelCatalog?.loading} />
-          <button
-            className="uiBtn sm"
-            disabled={!!aiModelCatalog?.loading || formOauthPending}
-            title={formOauthPending ? "Connect with ChatGPT first" : "Fetch the models available to this credential"}
-            onClick={loadModelCatalog}
+        {result ? (
+          <span
+            className={`aiProvDesc ${result.busy ? "" : result.ok && result.tools?.ok !== false ? "aiTestOk" : "aiKeysError"}`}
+            title={!result.busy && !result.ok ? result.error : result.tools?.ok === false ? result.tools.reason : undefined}
           >
-            {aiModelCatalog?.loading
-              ? <><span className="transferSpin inline" /> fetching…</>
-              : aiModelCatalog?.models
-                ? <><RefreshIcon size={12} /> {aiModelCatalog.models.length} usable</>
-                : <><RefreshIcon size={12} /> Fetch</>}
-          </button>
-        </div>
-        {aiModelCatalog?.error ? (
-          <div className="reportModalHint settingsNoMargin">
-            {aiModelCatalog.error}{" "}
-            <button className="searchToggle" title="Retry loading the model list" onClick={loadModelCatalog}><RefreshIcon size={12} /></button>
-          </div>
+            {result.busy
+              ? t("Testing…") : result.ok && result.tools
+                ? result.tools.ok ? t("✓ {model} uses tools · {seconds}s", { model: result.model, seconds: (result.latency_ms / 1000).toFixed(1) })
+                  : t("✗ {model} can't use tools", { model: result.model })
+              : result.ok
+                ? `✓ working · ${result.model} · ${(result.latency_ms / 1000).toFixed(1)}s`
+                : failed ? (
+                  <>
+                    ✗ {failed.headline}
+                    {fix ? <>
+                      {" — "}
+                      <button className="chatEmptyLink" onClick={(event) => { event.preventDefault(); onFix(); }}>
+                        {fixLabel(fix)}
+                      </button>
+                    </> : null}
+                  </>
+                ) : `✗ ${result.error}`}
+          </span>
         ) : null}
-        <Field label="Test model" hint="used by the Test button and the login connection check">
-          <MenuSelect
-            label="Test model"
-            value={formModels.includes(aiKeysForm.test_model) ? aiKeysForm.test_model : ""}
-            onChange={(model) => setAiKeysForm((form) => ({ ...form, test_model: model }))}
-            options={[
-              ["", "Auto — metadata model, else first"],
-              ...formModels.map((model) => [model, model]),
-            ]}
-          />
-        </Field>
-      </Step>
-
-      {aiKeysError ? <div className="settingsPaneHint aiKeysError">{aiKeysError}</div> : null}
-      <div className="reportModalBtns">
-        <button className="uiBtn" onClick={onCancel}>Cancel</button>
-        <button className="uiBtn primary" disabled={aiKeysBusy} onClick={submitAiProvider}>
-          {aiKeysBusy
-            ? "Saving…"
-            : oauth
-              ? ((aiKeysForm.oauthCallback || "").trim() || !aiKeysForm.id ? "Connect" : "Save changes")
-              : aiKeysForm.id ? "Save changes" : "Add key"}
-        </button>
-      </div>
+        {usage ? <ProviderUsage usage={usage} /> : null}
+      </span>
+      {children ? <span className="aiProvActions">{children}</span> : null}
     </div>
   );
 }
 
-const USAGE_KIND_LABELS = { chat: "Chat", translate: "Translation", metadata: "Metadata", cite: "Citations", test: "Connection tests" };
+// The allowance is stored in tokens but set in millions: a real daily
+// budget runs to eight or nine digits, which no longer reads as a number
+// in a settings box. The backend's ceiling is 1e9 tokens = 1000 M.
+const ALLOWANCE_M = 1_000_000;
+const ALLOWANCE_MAX_M = 1000;
+const inMillions = (tokens) => String(Math.max(0, Number(tokens) || 0) / ALLOWANCE_M);
 
-// Settings → AI → Token usage: what the account's AI calls cost in tokens,
-// as the providers reported it (GET /api/ai/usage — one row per call in
-// users.db, see gamma/ai_usage.py). Three tiles for today / 7 days /
-// 30 days, the all-time line with Reset, then the last 30 days by model
-// and by kind. No prices: they differ per provider and change.
-function AiUsageSection({ confirm, setStatus }) {
-  const [data, setData] = React.useState(null);
-  const [error, setError] = React.useState("");
-  const [busy, setBusy] = React.useState(false);
-  const load = React.useCallback(async () => {
-    setBusy(true);
+// Settings → Server → Shared AI provider (admins): connections every
+// account on the server may use next to its own (backend
+// gamma/ai_settings.py). An API key, write-only like an account's, or a
+// ChatGPT subscription signed in here (its e-mail shown to admins only),
+// each saying who may use it (every account, guests too, or the accounts
+// named). The allowance rows meter them per account per day.
+// The list is the Server pane's read of /api/admin/ai-providers
+// (settingsReads.js), kept while the dialog is open.
+export function SharedAiProviderSettings({ setStatus, confirm }) {
+  const base = `${API}/admin/ai-providers`;
+  const { data: info, error: readError, set: setInfo } = useSettingsRead("/admin/ai-providers");
+  const [ownError, setLoadError] = React.useState("");
+  const loadError = ownError || (!info ? readError : "");
+  const [tests, setTests] = React.useState({});
+  const [usage, setUsage] = React.useState({});
+  const editor = useProviderEditor({ info, setInfo, base, shared: true, onSaved: () => setStatus?.(t("Shared AI provider saved.")),
+    onConnected: (entry) => test(entry) });
+  // `toolsModel`: check that model for tools instead (its tag), then read
+  // the list again for the verdict.
+  async function test(p, toolsModel = "") {
+    setTests((prev) => ({ ...prev, [p.id]: { busy: true } }));
+    let result;
     try {
-      setData(await apiJson(`${API}/ai/usage`));
-      setError("");
+      result = await apiJson(`${API}/ai/providers/${encodeURIComponent(p.id)}/test`, toolsModel ? {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tools_model: toolsModel }),
+      } : { method: "POST" });
     } catch (err) {
-      setError(err.message);
-    } finally {
-      setBusy(false);
+      result = { ok: false, error: err.message };
     }
-  }, []);
-  React.useEffect(() => { load(); }, [load]);
-
-  function reset() {
-    const run = async () => {
-      try {
-        await apiJson(`${API}/ai/usage`, { method: "DELETE" });
-        setStatus?.("Token usage reset");
-        load();
-      } catch (err) {
-        setStatus?.(`Couldn't reset token usage: ${err.message}`);
-      }
-    };
-    if (confirm) {
-      confirm({ title: "Reset token usage", message: "Forget every recorded token count of this account? The providers' own dashboards are not affected.", confirmLabel: "Reset", danger: true, onConfirm: run });
-    } else run();
+    setTests((prev) => ({ ...prev, [p.id]: result }));
+    if (result.tools) {
+      try { setInfo(await apiJson(base)); } catch (err) { setLoadError(err.message); }
+    }
   }
-
-  const w = data?.windows || {};
-  const tile = (label, u, icon = ActivityIcon) => (
-    <StatText icon={icon} label={label}
-      value={u?.calls ? `↑ ${fmtTokens(u.input)} · ↓ ${fmtTokens(u.output)}` : "—"}
-      hint={u?.calls ? `${u.calls} call${u.calls === 1 ? "" : "s"}${cachedPercent(u) ? ` · ${cachedPercent(u)}% cached` : ""}` : "no calls"}
-      title={u?.calls ? usageDetail(u) : "No AI calls in this window"} />
-  );
-  const all = w.all;
-  const since = data?.first_at ? new Date(data.first_at).toLocaleDateString() : "";
-  const models = data?.models || [];
-  const kinds = Object.entries(data?.kinds || {}).sort((a, b) => (b[1].input + b[1].output) - (a[1].input + a[1].output));
-  return (
-    <>
-      <Section title="Token usage" action={
-        <button className="uiBtn sm" disabled={busy} title="Fetch the latest counts" onClick={load}>
-          <RefreshIcon size={12} /> Refresh
-        </button>} />
-      {error ? <p className="settingsPaneHint aiKeysError" role="alert">Usage unavailable: {error}</p> : null}
-      {!data && !error ? <p className="setNotice">Loading…</p> : null}
-      {data ? <>
-        <div className="setStats">
-          {tile("today", w.today)}
-          {tile("last 7 days", w.week)}
-          {tile("last 30 days", w.month)}
-        </div>
-        <Row icon={ActivityIcon} label="All time"
-          hint={all?.calls
-            ? `↑ ${fmtTokens(all.input)} in · ↓ ${fmtTokens(all.output)} out · ${all.calls} calls${since ? ` since ${since}` : ""}`
-            : "No AI calls recorded yet — counts appear once a provider reports them."}
-          title={`Prompt tokens in, reply tokens out, as each provider reported them. Rows older than ${data.keep_days} days are dropped. ${usageDetail(all)}`}>
-          <button className="uiBtn sm danger" disabled={!all?.calls} onClick={reset}>Reset</button>
+  // A shared sign-in's subscription windows (the account list's Usage).
+  async function queryUsage(p) {
+    setUsage((prev) => ({ ...prev, [p.id]: { busy: true } }));
+    let result;
+    try {
+      result = await apiJson(`${API}/ai/providers/${encodeURIComponent(p.id)}/usage`, { method: "POST" });
+    } catch (err) {
+      result = { available: false, reason: err.message };
+    }
+    setUsage((prev) => ({ ...prev, [p.id]: result }));
+  }
+  const run = async (call) => {
+    try { setInfo(await call()); } catch (err) { setLoadError(err.message); }
+  };
+  function remove(p) {
+    confirm({
+      title: T("Remove shared AI key"),
+      message: t("Remove the \"{protocol}\" connection? Every account using it loses its models. This cannot be undone.", { protocol: p.label || p.protocol }),
+      confirmLabel: t("Remove"),
+      danger: true,
+      onConfirm: () => run(() => apiJson(`${base}/${encodeURIComponent(p.id)}`, { method: "DELETE" })),
+    });
+  }
+  // The shared allowance: tokens per account (or guest) per rolling 24 h on
+  // the shared entries, 0 = unlimited (docs/dev/guests.md). The box counts
+  // in millions, the API in tokens. Only the changed field is sent; an
+  // invalid or out-of-range entry snaps back to the stored value.
+  async function commitAllowance(key, raw) {
+    const m = Number(String(raw).trim() || NaN);
+    if (!Number.isFinite(m) || m < 0 || m > ALLOWANCE_MAX_M) return;
+    const n = Math.round(m * ALLOWANCE_M);
+    if (n === (info?.allowance?.[key] ?? 0)) return;
+    try {
+      setInfo(await apiJson(base, {
+        method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ allowance: { [key]: n } }),
+      }));
+      setStatus?.(t("Shared AI allowance saved."));
+    } catch (err) { setLoadError(err.message); }
+  }
+  const providers = info?.providers || [];
+  return <>
+    <Section title={t("Shared AI provider")} action={info ? (
+      <button className="uiBtn sm" onClick={() => editor.startAdd("openai")}><PlusIcon size={14} />{t("Add provider")}</button>
+    ) : null}>
+      {!info && !loadError ? <p className="setNotice loadingHint">{t("Loading…")}</p> : null}
+      {info && !providers.length ? <Empty icon={KeyIcon}>{t("No shared connection. Each account uses its own keys.")}</Empty> : null}
+      {providers.map((provider) => {
+        const el = tests[provider.id];
+        const oauth = editor.isOauthProto(provider.protocol);
+        return (
+          <ProviderRow key={provider.id} provider={{ ...provider, shared: false }} oauth={oauth} access={provider.access}
+            protocol={editor.aiProtocolOf(provider.protocol)} test={el} usage={usage[provider.id]}
+            onFix={() => editor.startEdit(provider)} onCheckModel={(model) => test(provider, model)}>
+            <button className="uiBtn sm" disabled={el?.busy}
+              title={t("Send a tiny AI request through this connection to check it still works; the tokens count on your account")}
+              onClick={() => test(provider)}>{t("Test")}</button>
+            {provider.quota ? (
+              <button className="uiBtn sm" disabled={usage[provider.id]?.busy}
+                title={t("What is left of the subscription's usage windows")}
+                onClick={() => queryUsage(provider)}>{t("Usage")}</button>
+            ) : null}
+            <button className="uiBtn sm" title={t("Edit connection and available models")}
+              onClick={() => editor.startEdit(provider)}>{t("Manage")}</button>
+            <button className="uiBtn sm iconSq danger" title={t("Remove this shared key")} aria-label={t("Remove shared key")}
+              onClick={() => remove(provider)}>
+              <Trash2Icon size={16} />
+            </button>
+          </ProviderRow>
+        );
+      })}
+      {info && providers.length ? <>
+        <Row icon={ActivityIcon} label={t("Allowance per account")} hint={t("Tokens a day on the shared keys; 0 = unlimited")}
+          title={t("Input and output tokens each account may spend through the shared connections in any 24 hours, as the providers report them. An account's own keys are never counted.")}>
+          <UnitInput unit={t("M tokens")} min={0} max={ALLOWANCE_MAX_M} step="any" label={t("Allowance per account")}
+            value={inMillions(info.allowance?.accounts)} onCommit={(raw) => commitAllowance("accounts", raw)} />
         </Row>
-        {models.length ? (
-          <div className="aiUsageTable" role="table" aria-label="Token usage by model, last 30 days">
-            <div className="aiUsageRow aiUsageHeader" role="row">
-              <span>Model · last 30 days</span><span>calls</span><span>in</span><span>out</span><span>cached</span>
-            </div>
-            {models.map((m) => (
-              <div className="aiUsageRow" role="row" key={`${m.provider_id}:${m.model}`} title={usageDetail(m)}>
-                <span className="aiUsageModel">{m.model}{m.provider_name ? <em> · {m.provider_name}</em> : null}</span>
-                <span>{m.calls}</span>
-                <span>{fmtTokens(m.input)}</span>
-                <span>{fmtTokens(m.output)}</span>
-                <span>{cachedPercent(m) ? `${cachedPercent(m)}%` : "—"}</span>
-              </div>
-            ))}
-            {kinds.length > 1 ? kinds.map(([kind, u]) => (
-              <div className="aiUsageRow aiUsageKind" role="row" key={kind} title={usageDetail(u)}>
-                <span className="aiUsageModel">{USAGE_KIND_LABELS[kind] || kind}</span>
-                <span>{u.calls}</span>
-                <span>{fmtTokens(u.input)}</span>
-                <span>{fmtTokens(u.output)}</span>
-                <span>{cachedPercent(u) ? `${cachedPercent(u)}%` : "—"}</span>
-              </div>
-            )) : null}
-          </div>
-        ) : null}
+        <Row icon={UserIcon} label={t("Allowance per guest")} hint={t("Tokens a day for each guest; 0 = unlimited")}
+          title={t("The same allowance for guest accounts, on the shared connections whose access admits guests. Guest accounts are open to anyone who can reach this server.")}>
+          <UnitInput unit={t("M tokens")} min={0} max={ALLOWANCE_MAX_M} step="any" label={t("Allowance per guest")}
+            value={inMillions(info.allowance?.guests)} onCommit={(raw) => commitAllowance("guests", raw)} />
+        </Row>
       </> : null}
-    </>
-  );
+      {loadError ? <p className="settingsPaneHint aiKeysError" role="alert">{loadError}</p> : null}
+    </Section>
+    {editor.aiKeysForm ? (
+      <SubDialog draft={editor.aiKeysForm} title={editor.aiKeysForm.id ? t("Edit shared key") : t("Connect a shared AI service")}
+        onClose={editor.close}>
+        <ProviderForm value={editor} onCancel={editor.close} />
+      </SubDialog>
+    ) : null}
+  </>;
 }
 
-export function AiSettings({ value, taskModels, confirm, setStatus }) {
-  const closeKeyForm = () => { value.setAiKeysForm(null); value.setAiKeysError(""); };
-  const activeKeyId = value.aiKeysInfo?.providers.some((item) => item.id === value.aiProvider)
-    ? value.aiProvider
-    : value.aiKeysInfo?.providers[0]?.id;
+// Dictation goes through a connection that transcribes (an OpenAI key,
+// gamma/ai_settings.transcriber_for), named when the server says which.
+function dictationHint(info) {
+  if (info?.transcriber) return t("Through {connection}", { connection: info.transcriber.provider_name });
+  return info?.transcribe ? t("Through your OpenAI connection") : t("Needs an OpenAI key: no connection transcribes");
+}
+
+export function AiSettings({ value }) {
   const canEdit = value.aiKeysInfo?.can_edit;
-  const providers = value.aiKeysInfo?.providers || [];
+  const allProviders = value.aiKeysInfo?.providers || [];
+  const providers = allProviders.filter((provider) => !isClaudeAccountProvider(provider));
+  const claudeProvider = allProviders.find(isClaudeAccountProvider);
+  const claude = useClaudeAccount(value.claudeAccountUser);
+  const [claudeDialog, setClaudeDialog] = React.useState(null);
+  const showClaude = !!claudeDialog && claude.enabled && claudeDialog.account === value.claudeAccountUser;
+  const openClaude = (fromAdd = false) => setClaudeDialog({ account: value.claudeAccountUser, fromAdd });
+  const hasConnections = providers.length > 0 || (claude.enabled && claude.connected);
+  const ai = value.models;
+  const info = ai?.aiInfo;
+  const claudeModels = info?.models?.filter((model) => model.provider === (claudeProvider?.id || CLAUDE_PROVIDER_ID));
+  // The connections the tasks use: what the check at login asks about.
+  const checked = connectionsInUse(info).map((id) => providers.find((p) => p.id === id)?.label
+    || ai.models.find((m) => m.provider === id)?.provider_name).filter(Boolean);
   return (
     <>
-      <Section title="Connections" />
-
-      {!value.aiKeysInfo && !value.aiKeysError ? <Empty icon={KeyIcon}>Loading…</Empty> : null}
-      {value.aiKeysInfo ? (
-        <>
-          {providers.length === 0 && !value.aiKeysForm ? (
-            <Empty icon={KeyIcon}>
-              {canEdit ? <>
-                <span>No AI connection yet.</span>
-                <button className="uiBtn primary" onClick={value.startAddAiProvider}>+ Add provider</button>
-              </> : "Guest accounts cannot store API keys. Ask the admin for an account."}
-            </Empty>
-          ) : null}
-          {providers.map((provider) => {
-            const protocol = value.aiProtocolOf(provider.protocol);
-            const test = value.aiKeyTests?.[provider.id];
-            const usage = value.aiKeyUsage?.[provider.id];
-            const oauth = value.isOauthProto(provider.protocol);
-            const active = activeKeyId === provider.id;
-            return (
-              <label key={provider.id} className={`aiProvRow aiProvSelectable ${active ? "active" : ""}`}>
-                {providers.length > 1 ? (
-                  <input
-                    type="radio"
-                    className="aiProvRadio"
-                    name="activeAiKey"
-                    checked={active}
-                    onChange={() => value.setAiProvider(provider.id)}
-                    title="Use this key for AI requests"
-                  />
-                ) : null}
-                <span className={`aiProvAvatar ${active ? "active" : ""}`}>
-                  {oauth ? <SparklesIcon size={15} /> : <KeyIcon size={15} />}
-                </span>
-                <span className="aiProvMeta">
-                  <span className="aiProvName">
-                    {provider.name || protocol?.label || provider.protocol}
-                    {active ? <span className="aiProvActiveBadge">in use</span> : null}
-                  </span>
-                  <span className="aiProvDesc">
-                    {oauth
-                      ? `${provider.oauth_connected ? `signed in${provider.account ? ` as ${provider.account}` : ""}` : "not connected"} · ChatGPT subscription`
-                      : `key ${provider.key_hint || "set"} · ${protocol?.label || provider.protocol}`}
-                    {provider.base_url ? ` · ${provider.base_url}` : ""}
-                  </span>
-                  <span className="aiProvDesc aiProvModels">
-                    <span className="aiProvModelsLabel">Models</span>
-                    {(parseFolderTags(provider.models).length
-                      ? parseFolderTags(provider.models)
-                      : [protocol?.default_model || "provider default"]).map((model) => (
-                      <span className="categoryTag" key={model}>{model}</span>
-                    ))}
-                  </span>
-                  {test ? (
-                    <span
-                      className={`aiProvDesc ${test.busy ? "" : test.ok ? "aiTestOk" : "aiKeysError"}`}
-                      title={!test.busy && !test.ok ? test.error : undefined}
-                    >
-                      {test.busy
-                        ? "Testing…"
-                        : test.ok
-                          ? `✓ working · ${test.model} · ${(test.latency_ms / 1000).toFixed(1)}s`
-                          : test.auth ? (
-                            // Broken credential: one clear line + the fix,
-                            // never the upstream body (hover shows the detail).
-                            <>
-                              ✗ {oauth ? "ChatGPT sign-in expired" : "API key rejected"} —{" "}
-                              <button
-                                className="chatEmptyLink"
-                                onClick={(event) => { event.preventDefault(); value.startEditAiProvider(provider); }}
-                              >
-                                {oauth ? "reconnect" : "update the key"}
-                              </button>
-                            </>
-                          ) : `✗ ${test.error}`}
-                    </span>
-                  ) : null}
-                  {usage ? (
-                    <ProviderUsage usage={usage} />
-                  ) : null}
-                </span>
-                {canEdit ? (
-                  <span className="aiProvActions">
-                    <button className="uiBtn sm" disabled={value.aiKeysBusy || test?.busy}
-                      title="Send a tiny AI request through this credential to check it still works"
-                      onClick={() => value.testAiProvider(provider)}>
-                      Test
-                    </button>
-                    <button className="uiBtn sm" disabled={value.aiKeysBusy || usage?.busy}
-                      title="Query remaining allowance; subscription percentages are available for ChatGPT sign-in providers"
-                      onClick={() => value.queryAiProviderUsage(provider)}>
-                      Usage
-                    </button>
-                    <button className="uiBtn sm" disabled={value.aiKeysBusy}
-                      title="Edit connection and available models" onClick={() => value.startEditAiProvider(provider)}>Manage</button>
-                    <button className="uiBtn sm iconSq danger" disabled={value.aiKeysBusy} title="Remove this key"
-                      aria-label="Remove key" onClick={() => value.deleteAiProvider(provider)}>
-                      <Trash2Icon size={13} />
-                    </button>
-                  </span>
-                ) : null}
-              </label>
-            );
-          })}
-          {canEdit && providers.length ? (
-            <div className="reportModalBtns settingsAlignStart">
-              <button className="uiBtn primary" onClick={value.startAddAiProvider}>+ Add provider</button>
-            </div>
-          ) : null}
-          {canEdit && providers.length ? (
-            <Section title="Connection check">
-              <Row icon={RefreshIcon} label="Check at login"
-                hint="Verify the active provider when Gamma opens"
-                title="Runs a connection check on the active provider at login; a failure (expired ChatGPT sign-in, rejected key, unreachable provider) shows a warning in the chat window instead of surfacing as a broken chat later. The credential check is free — OAuth entries query subscription usage, API keys list models; the test request sends a tiny completion (through the provider's test model — by default your metadata model) and spends a few tokens.">
-                <MenuSelect
-                  label="Check at login"
-                  value={value.aiLoginCheck}
-                  onChange={value.setAiLoginCheck}
-                  options={[
-                    ["ping", "Credential check (free)"],
-                    ["test", "Test request (uses tokens)"],
-                    ["off", "Off"],
-                  ]}
-                />
-              </Row>
-            </Section>
-          ) : null}
-          {value.aiKeysForm ? (
-            <SubDialog draft={value.aiKeysForm}
-              title={value.aiKeysForm.id ? "Edit key" : "Add key"}
-              onClose={closeKeyForm}
-            >
-              <ProviderForm value={value} onCancel={closeKeyForm} />
-            </SubDialog>
-          ) : null}
-        </>
-      ) : null}
-      {providers.length ? <>
-      <Section title="Models" action={<span className="setScope">This browser</span>}>
-        {(value.aiModels || []).length ? <Row icon={SparklesIcon} label="Default chat model"
-          hint="Also used by citations and generated titles">
-          <MenuSelect label="Default chat model" value={value.chatModel} onChange={value.setChatModel}
-            options={(value.aiModels || []).map((model) => [model.id, model.model])} />
-        </Row> : <p className="setNotice">Pick models on the connection (Manage) to choose one here.</p>}
-        <Row icon={PaperIcon} label="Metadata model"
-          hint="Used only when identifiers cannot resolve the paper"
-          title="Metadata first tries arXiv and DOI records. This model is used only when metadata has to be AI-extracted from PDF text; a fast, cheap model is usually enough.">
+      <Section title={t("Models for each task")}>
+        {!info ? <p className="setNotice loadingHint">{t("Loading…")}</p> : <>
+          {!ai.models.length ? <p className="setNotice">{t("Add a connection below to choose models.")}</p> : null}
+          <Row icon={MessageSquareIcon} label={t("Chat")} {...taskRow(info, "chat")}
+            title={t("The model a new chat starts with, and the one titles and structured notes use. The chat's model chip changes it too, on every device.")}>
+            <TaskModelMenu role="chat" ai={ai} label={t("Chat")} />
+          </Row>
+          <Row icon={StarIcon} label={t("Chat models")} wide
+            hint={ai.favorites.length ? t("The chat's model chip offers these to switch between.")
+              : t("Add the models you switch between: the chat's model chip offers them.")}
+            title={t("The models the chat's model chip lists beside the one in use, to switch with a click. A star in any model menu adds one too.")}>
+            <ChatModels ai={ai} />
+          </Row>
+          <Row icon={PaperIcon} label={t("Metadata & citations")} {...taskRow(info, "metadata")}
+            title={t("Metadata first tries arXiv and DOI records. This model checks which of the records the PDF's text names is this document, reads the metadata off the PDF when no registry has it, and writes the slide citation; a fast, cheap model is usually enough.")}>
+            <TaskModelMenu role="metadata" ai={ai} label={t("Metadata & citations")} />
+          </Row>
+          <Row icon={LanguagesIcon} label={t("Translation")} {...taskRow(info, "translate")}
+            title={t("What translates page text: a model, or a translation service (Settings → Language & translation sets them up).")}>
+            <TaskModelMenu role="translate" ai={ai} label={t("Translation")} />
+          </Row>
+          <Row icon={PenIcon} label={t("Handwriting")} {...taskRow(info, "ink")}
+            title={t("Redraw as shapes and Convert to text. Converting to text needs a model that sees pictures.")}>
+            <TaskModelMenu role="ink" ai={ai} label={t("Handwriting")} />
+          </Row>
+        </>}
+        <Row icon={MicIcon} label={t("Dictation")} scope="browser" hint={dictationHint(info)}
+          className={info && !info.transcribe ? "aiTaskMissing" : ""}
+          title={t("The chat's mic button. gpt-4o-transcribe is what ChatGPT dictation uses; it needs an OpenAI-protocol key.")}>
           <MenuSelect
-            label="Metadata model"
-            value={value.metaModel && (value.aiModels || []).some((model) => model.id === value.metaModel)
-              ? value.metaModel : ""}
-            onChange={value.setMetaModel}
-            options={[
-              ["", `Same as chat: ${(value.aiModels || []).find((m) => m.id === value.chatModel)?.model || "provider default"}`],
-              ...(value.aiModels || []).map((model) => [model.id, model.model]),
-            ]}
-          />
-        </Row>
-        <Row icon={MicIcon} label="Dictation model"
-          hint="For the chat mic button; needs an OpenAI key"
-          title="gpt-4o-transcribe is what ChatGPT dictation uses; it needs an OpenAI-protocol provider key.">
-          <MenuSelect
-            label="Dictation model" value={value.dictationModel} onChange={value.setDictationModel}
+            label={t("Dictation")} value={value.dictationModel} onChange={value.setDictationModel}
             options={[
               ["gpt-4o-transcribe", "gpt-4o-transcribe"],
               ["gpt-4o-mini-transcribe", "gpt-4o-mini-transcribe"],
@@ -507,18 +386,114 @@ export function AiSettings({ value, taskModels, confirm, setStatus }) {
             ]}
           />
         </Row>
-        <Row icon={GlobeIcon} label="Dictation language"
-          hint="Naming the language improves accuracy"
-          title="Telling the model the spoken language improves accuracy; auto-detect handles mixed or unlisted languages.">
+        <Row icon={GlobeIcon} label={t("Dictation language")} scope="browser"
+          hint={t("Naming the language improves accuracy")}
+          title={t("Telling the model the spoken language improves accuracy; auto-detect handles mixed or unlisted languages.")}>
           <MenuSelect
-            label="Dictation language" value={value.dictationLang} onChange={value.setDictationLang}
-            options={DICTATION_LANGS}
+            label={t("Dictation language")} value={value.dictationLang} onChange={value.setDictationLang}
+            options={[
+              ["", `${t("Display language")} (${DICTATION_LANGS.find(([code]) => code === getLocale())?.[1] || getLocale()})`],
+              ["auto", t("Auto-detect")],
+              ...DICTATION_LANGS,
+            ]}
           />
         </Row>
-      {taskModels}
       </Section>
-      {value.aiKeysInfo?.can_edit ? <AiUsageSection confirm={confirm} setStatus={setStatus} /> : null}
-      </> : null}
+
+      {/* Add provider sits on the section's rule once there is a list, as a
+          section's action does everywhere in Settings; before, the empty
+          state offers it. */}
+      <Section title={t("Connections")} action={canEdit && hasConnections ? (
+        <button className="uiBtn sm" onClick={() => value.startAdd()}><PlusIcon size={14} />{t("Add provider")}</button>
+      ) : null} />
+
+      {!value.aiKeysInfo && !value.aiKeysError ? <Empty icon={KeyIcon}>{t("Loading…")}</Empty> : null}
+      {value.aiKeysInfo ? (
+        <>
+          {!hasConnections && !value.aiKeysForm && !showClaude ? (
+            <Empty icon={KeyIcon}>
+              {canEdit ? <>
+                <span>{t("No AI connection yet.")}</span>
+                <button className="uiBtn primary" onClick={() => value.startAdd()}><PlusIcon size={14} />{t("Add provider")}</button>
+              </> : t("Guest accounts cannot store API keys. Ask the admin for an account.")}
+            </Empty>
+          ) : null}
+          {providers.map((provider) => {
+            const test = value.aiKeyTests?.[provider.id];
+            const usage = value.aiKeyUsage?.[provider.id];
+            // A shared entry is read-only here: an admin edits it under
+            // Settings → Server.
+            const own = canEdit && !provider.shared;
+            return (
+              <ProviderRow key={provider.id} provider={provider}
+                protocol={value.aiProtocolOf(provider.protocol)} oauth={value.isOauthProto(provider.protocol)}
+                test={test} health={value.aiHealth?.[provider.id] || null} usage={usage}
+                onFix={own ? () => value.startEdit(provider) : null}
+                onCheckModel={own ? (model) => value.testAiProvider(provider, model) : null}>
+                {own ? <>
+                  <button className="uiBtn sm" disabled={value.aiKeysBusy || test?.busy}
+                    title={t("Send a tiny AI request through this credential to check it still works")}
+                    onClick={() => value.testAiProvider(provider)}>
+                    {t("Test")}
+                  </button>
+                  {provider.quota ? (
+                    <button className="uiBtn sm" disabled={value.aiKeysBusy || usage?.busy}
+                      title={t("What is left of the subscription's usage windows")}
+                      onClick={() => value.queryAiProviderUsage(provider)}>
+                      {t("Usage")}
+                    </button>
+                  ) : null}
+                  <button className="uiBtn sm" disabled={value.aiKeysBusy}
+                    title={t("Edit connection and available models")} onClick={() => value.startEdit(provider)}>{t("Manage")}</button>
+                  <button className="uiBtn sm iconSq danger" disabled={value.aiKeysBusy} title={t("Remove this connection")}
+                    aria-label={t("Remove connection")} onClick={() => value.deleteAiProvider(provider)}>
+                    <Trash2Icon size={16} />
+                  </button>
+                </> : null}
+              </ProviderRow>
+            );
+          })}
+          {claude.enabled && claude.connected ? (
+            <ProviderRow provider={{ label: t("Claude Code"), service: "anthropic", billing: "subscription", ...claudeProvider }}
+              registryModels={claudeModels} credential={t("Connected")}>
+              <button className="uiBtn sm" onClick={() => openClaude()}>{t("Manage Claude Code")}</button>
+            </ProviderRow>
+          ) : null}
+          {canEdit && providers.length ? (
+            <Section title={t("Connection check")} scope="account" prefs={SECTION_PREFS.connections["Connection check"]}>
+              <Row icon={RefreshIcon} label={t("Check at login")}
+                hint={checked.length ? t("Checks {connections} when Gamma opens", { connections: checked.join(", ") })
+                  : t("Checks the connections your tasks use when Gamma opens")}
+                title={t("Runs a connection check on each connection a task's model uses, at login; a failure (expired ChatGPT sign-in, rejected key, unreachable provider) shows a warning in the chat window and a red dot on the connection instead of surfacing as a broken chat later. The credential check is free — OAuth entries query subscription usage, API keys list models; the test request sends a tiny completion (through the connection's test model — by default the model a task uses there) and spends a few tokens.")}>
+                <MenuSelect
+                  label={t("Check at login")}
+                  value={value.aiLoginCheck}
+                  onChange={value.setAiLoginCheck}
+                  options={[
+                    ["ping", t("Credential check (free)")],
+                    ["test", t("Test request (uses tokens)")],
+                    ["off", t("Off")],
+                  ]}
+                />
+              </Row>
+            </Section>
+          ) : null}
+          {value.aiKeysForm && !showClaude ? (
+            <SubDialog draft={value.aiKeysForm}
+              title={value.aiKeysForm.id ? t("Edit key") : t("Connect an AI service")}
+              onClose={value.close}
+            >
+              <ProviderForm value={value} onCancel={value.close} onClaude={canEdit && claude.enabled ? () => openClaude(true) : null} />
+            </SubDialog>
+          ) : null}
+        </>
+      ) : null}
+      {showClaude ? (
+        <ClaudeAccountDialog key={claudeDialog.account} connected={claude.connected}
+          onChanged={(connected) => { claude.update(connected); ai.refresh(); }}
+          onBack={claudeDialog.fromAdd ? () => setClaudeDialog(null) : null}
+          onClose={() => { setClaudeDialog(null); if (claudeDialog.fromAdd) value.close(); }} />
+      ) : null}
       {!value.aiKeysForm && value.aiKeysError ? <div className="settingsPaneHint aiKeysError">{value.aiKeysError}</div> : null}
     </>
   );

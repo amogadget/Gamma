@@ -1,4 +1,5 @@
 import { DASH_CLASS, buildSearchRegex, normalizeQuery } from "../shared/lib/textnorm.js";
+import { filingChips, pagePathLabel, topPageOf } from "./libraryUtils.js";
 
 // Damerau-Levenshtein distance (adjacent transpositions count as one edit),
 // capped: returns max+1 as soon as the budget is provably blown. Both inputs
@@ -88,8 +89,9 @@ function scoreTitle(title, phraseRe, terms, caseSensitive) {
   return score - Math.min(10, first / 10); // earlier first hit nudges up
 }
 
-// Shared by workspace search and chat's library picker.
-export function createTitleScorer(query, { caseSensitive = false, wholeWord = false } = {}) {
+// A query → the phrase regex plus per-term matchers scoreTitle takes, or null
+// for an empty/unusable query.
+function prepareQuery(query, { caseSensitive = false, wholeWord = false } = {}) {
   const phrase = buildSearchRegex(query, { caseSensitive, wholeWord });
   if (!query.trim() || !phrase) return null;
   const dashRe = new RegExp(`[${DASH_CLASS}]`);
@@ -98,12 +100,92 @@ export function createTitleScorer(query, { caseSensitive = false, wholeWord = fa
     text: caseSensitive ? t : t.toLowerCase(),
     plain: !wholeWord && !dashRe.test(t) && !/\d\d/.test(t),
   })).filter((t) => t.re);
+  return { phrase, terms };
+}
+
+// The workspace search's title ranking, under its case and whole-word options.
+export function createTitleScorer(query, { caseSensitive = false, wholeWord = false } = {}) {
+  const prepared = prepareQuery(query, { caseSensitive, wholeWord });
+  if (!prepared) return null;
   const cache = new Map();
   return (page) => {
     if (!cache.has(page.id)) {
       const title = page.content || "";
-      cache.set(page.id, scoreTitle(title, phrase, terms, caseSensitive));
+      cache.set(page.id, scoreTitle(title, prepared.phrase, prepared.terms, caseSensitive));
     }
     return cache.get(page.id);
   };
+}
+
+// The library's own lookups — the home listing's search box, Ctrl+P and the
+// chat's page pickers — match a title OR its folder/label chips ("cs229" surfaces that label's
+// papers; "cs229 attention" needs both). Same typo-tolerant scoring as
+// createTitleScorer, with diacritics folded on both sides. Title hits outrank
+// chip-only hits. Returns (title, chips) → score (0 = no hit), or null for an
+// empty query.
+const TITLE_TIER = 1000;
+const foldMarks = (s) => (s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+export function createLibraryMatcher(query) {
+  const prepared = prepareQuery(foldMarks(query));
+  if (!prepared) return null;
+  const { phrase, terms } = prepared;
+  return (title, chips = []) => {
+    const t = foldMarks(title);
+    const own = scoreTitle(t, phrase, terms, false);
+    if (own > 0) return TITLE_TIER + own;
+    return chips.length ? scoreTitle([t, ...chips.map(foldMarks)].join(" "), phrase, terms, false) : 0;
+  };
+}
+
+// The pages a picker offers for a query, best first: Ctrl+P, the chat's @
+// picker and its "+" page picker. `pages` are the library's page blocks,
+// `tree` its folder and label trees (libraryUtils.libraryTree), `recentViews`
+// App's recents queue ([{id, at}], newest first) and `openTabs` the tab strip.
+// A query ranks through createLibraryMatcher on the title, and as weaker
+// hits the page's folder/label chips and, for a sub-page, the path of pages
+// it is in (libraryUtils.pagePathLabel, from the pages' `_parentPage`). A
+// sub-page's folder chips are its top's (libraryUtils.topPageOf, the
+// server's blocks_store.filed_folders): folders it carries itself count
+// for nothing.
+// Ties, and the whole list with no query, go recently viewed first, then
+// open tabs, then the rest by last edit; `first` (page ids) goes before
+// them all, in its own order: a page picker's suggestions (PagePicker.jsx).
+// `exclude` (a Set of ids) are pages it does not list, which still name the
+// pages inside them in a row's path (a move picker leaves out the open page).
+// Rows are {page, section, time, path}: `section` is "pages" under a
+// query, else "first" / "recent" / "tabs" / "rest"; `time` is when a
+// recent page was viewed, else its last edit; `path` is the sub-page's
+// path ("" for a library page).
+export function rankLibraryPages(pages, tree, query, { recentViews = [], openTabs = [], first = [], exclude = null, limit = 40 } = {}) {
+  const viewedAt = new Map(recentViews.map((r) => [r.id, r.at]));
+  const firstRank = new Map(first.map((id, i) => [id, i - first.length]));
+  const recentRank = new Map(recentViews.map((r, i) => [r.id, i]));
+  const tabs = new Set(openTabs.map((tab) => tab.id));
+  const tabRank = recentViews.length;
+  const match = createLibraryMatcher(query);
+  const byId = new Map(pages.map((page) => [page.id, page]));
+  const chipNames = (page, path) => {
+    const { folders } = filingChips(tree, topPageOf(byId, page.id)?.properties);
+    const { labels } = filingChips(tree, page.properties);
+    return [...folders, ...labels].map((c) => c.name).concat(path || []);
+  };
+  return pages
+    .filter((page) => !exclude?.has(page.id))
+    .map((page) => {
+      const path = pagePathLabel(byId, page.id);
+      return {
+        page, path,
+        score: match ? match(page.content, chipNames(page, path)) : 1,
+        rank: firstRank.get(page.id) ?? recentRank.get(page.id) ?? (tabs.has(page.id) ? tabRank : tabRank + 1),
+      };
+    })
+    .filter((r) => r.score > 0)
+    .sort((a, b) => (b.score - a.score) || (a.rank - b.rank)
+      || (b.page.updated_at || "").localeCompare(a.page.updated_at || ""))
+    .slice(0, limit)
+    .map(({ page, path, rank }) => ({
+      page, path,
+      section: match ? "pages" : rank < 0 ? "first" : rank < tabRank ? "recent" : rank === tabRank ? "tabs" : "rest",
+      time: viewedAt.get(page.id) || page.updated_at,
+    }));
 }

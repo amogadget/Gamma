@@ -7,7 +7,7 @@ import threading
 import time
 from contextlib import closing
 
-from conftest import register, verify
+from conftest import register, steps_after, verify
 from test_oidc import CALLBACK, pkce, signed_in_code
 
 from gammacloud import config, db
@@ -54,6 +54,29 @@ def in_thread(fn):
     t = threading.Thread(target=lambda: box.append(fn()))
     t.start()
     return t, box
+
+
+def _open_quote(line):
+    """The quote of a JS string still open at the end of ``line``, else None.
+    Skips escapes, ``//`` comments and regex literals outside strings."""
+    quote, in_class, i = None, False, 0
+    while i < len(line):
+        c = line[i]
+        if quote:
+            if c == "\\":
+                i += 1
+            elif quote == "/" and c in "[]":
+                in_class = c == "["
+            elif c == quote and not in_class:
+                quote = None
+        elif c in "'\"`":
+            quote = c
+        elif line.startswith("//", i):
+            break
+        elif c == "/" and line[:i].rstrip()[-1:] in "(,=:[!&|?{};":
+            quote = "/"
+        i += 1
+    return quote
 
 
 # --- races --------------------------------------------------------------------
@@ -191,9 +214,15 @@ def test_the_devices_page(client):
     sign_in(client, device_id="install-0001-abcd", device_name="Tim's <ThinkPad>")
     page = client.get("/devices").text
     assert "Tim&#x27;s &lt;ThinkPad&gt;" in page and "<ThinkPad>" not in page
-    assert "Gamma apps" in page and "Browsers" in page and "This browser" in page
+    assert "Gamma servers" in page and "Browsers" in page and "This browser" in page
     assert "aria-label='Sign out Tim&#x27;s &lt;ThinkPad&gt;'" in page
     assert "<time datetime=" in page
+    # the inline script must parse: an apostrophe inside a single-quoted JS
+    # string once broke every button on this page
+    script = page[page.rindex("<script>") + 8:page.rindex("</script>")]
+    for line in script.splitlines():
+        assert _open_quote(line) is None, line
+    assert "ask('Sign out every Gamma server" in script
 
 
 # --- browsers -----------------------------------------------------------------
@@ -273,7 +302,7 @@ def test_the_app_step_stays_done_after_signing_everything_out(client):
     sign_in(client)
     client.post("/api/devices/revoke-all", json={})
     page = client.get("/").text
-    assert "Get started" not in page and "No Gamma app is signed in right now" in page
+    assert "Get started" not in page and "No Gamma server is signed in right now" in page
 
 
 def test_pages_send_a_signed_out_browser_back_after_sign_in(client):
@@ -295,7 +324,7 @@ def test_upgrade_to_devices(client):
         conn.execute("DROP TABLE refresh_history")
         conn.execute("PRAGMA user_version = 2")
         conn.commit()
-    assert db.ensure_current() == ["devices"]
+    assert db.ensure_current() == steps_after(2)
     assert db.ensure_current() == []
     with closing(db.connect()) as conn:
         assert conn.execute("SELECT app_signed_in_at FROM accounts").fetchone()[0]  # from the audit

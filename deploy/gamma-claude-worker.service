@@ -1,0 +1,29 @@
+[Unit]
+Description=Gamma private Claude Code worker
+Wants=docker.service
+After=docker.service
+
+[Service]
+Type=simple
+User=gamma-claude
+Group=gamma-claude
+SupplementaryGroups=docker
+Environment=DOCKER_HOST=unix:///var/run/docker.sock
+EnvironmentFile=/etc/gamma-claude/worker.env
+# Keep the socket directory stable across stop/start, not just restart.
+StateDirectory=gamma-claude-profiles gamma-claude-socket
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/gamma-claude-profiles
+UMask=0077
+ExecStartPre=/usr/bin/rm -f -- /var/lib/gamma-claude-socket/worker.sock
+ExecStart=/usr/bin/python3 -P -m gamma.local_agents.claude_private_worker --socket /var/lib/gamma-claude-socket/worker.sock --profiles /var/lib/gamma-claude-profiles --binary ${GAMMA_CLAUDE_BINARY} --image ${GAMMA_CLAUDE_IMAGE}
+ExecStopPost=/usr/bin/rm -f -- /var/lib/gamma-claude-socket/worker.sock
+Restart=on-failure
+RestartSec=3s
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+
+[Install]
+WantedBy=multi-user.target

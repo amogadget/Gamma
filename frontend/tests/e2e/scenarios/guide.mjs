@@ -2,14 +2,20 @@
 // registered anchor for the home view is in the DOM, the demo step adds a
 // paper by itself (click Add, type the link, Enter — against an uploaded PDF
 // so no network is needed), the user's highlight checks the next step off,
-// Esc leaves and records the dismissal, and the account menu restarts it.
+// finishing records "done", the account menu restarts it, and Esc leaves a
+// replay with its temporary selection cleared.
 import { ANCHORS, anchorsForView } from "../../../src/guide/anchors.js";
+import { TOURS } from "../../../src/guide/tours/index.js";
 import { selectPdfText, waitForPdf } from "./pdf.mjs";
 import { ABSTRACT_PASSAGE } from "../../../src/guide/previewHighlight.js";
 import { readFileSync } from "node:fs";
+import { Account, keyLabel, live } from "../harness.mjs";
+
+// The welcome deck's slides (tours/firstRun.js).
+const SLIDES = TOURS["first-run"].steps[0].slides.length;
 
 export async function guideScenarios(env) {
-  const { server, browser, alice, step, until, assert, assertEq, assertNoProblems, openPage, makePdf } = env;
+  const { server, browser, alice, step, until, assert, assertEq, assertNoProblems, openPage, makePdf, flags } = env;
   await step("guide: first-run tour — demo adds a paper, the user highlights, menu restarts", async () => {
     const pdf = process.env.GAMMA_GUIDE_PDF ? readFileSync(process.env.GAMMA_GUIDE_PDF) : makePdf([[
       "Attention is all you need, said the transformer.",
@@ -21,31 +27,47 @@ export async function guideScenarios(env) {
     const up = await alice.upload("/api/uploads", pdf, "attention.pdf", "application/pdf");
     const ctx = await alice.context(browser);
     await ctx.addInitScript((url) => localStorage.setItem("gamma-guide-vars", JSON.stringify({ demoUrl: url })), `/api/uploads/${up.doc_id}.pdf`);
-    const page = await openPage(ctx, `${server.base}/?ws=${alice.ws}&guide=first-run`);
+    const page = await openPage(ctx, `${server.base}/?ws=${alice.ws}`);
     try {
-      await page.click('[data-guide="header.account"]');
-      await page.click('[data-guide="account.tour"]');
-      await page.click('[data-guide="account.firstRun"]');
-      await page.waitForSelector('[data-guide-overlay="welcome"] .guideCard');
+      await page.waitForSelector('[data-guide="header.home"]');
       for (const id of anchorsForView("home").filter((id) => !ANCHORS[id].open)) {
         assertEq(await page.locator(`[data-guide="${id}"]`).count(), 1, `anchor ${id} (${ANCHORS[id].description}) present once`);
       }
-      await page.click(".guideCard .uiBtn.primary");
+      // Started by name, a run opens on its first step: the welcome deck is
+      // the tour's offer, never a step of the run.
+      await page.click('[data-guide="header.account"]');
+      await page.click('[data-guide="account.tour"]');
+      await page.click('[data-tour="first-run"]');
       // The demo: Add opens, the link is typed, Enter opens the paper.
       await page.waitForSelector('[data-guide-overlay="add-demo"][data-guide-busy]');
+      assertEq(await page.locator(".guideCard .guideCount").textContent(), "Step 1 of 5", "the run opens on its first step");
       assertEq(await page.locator('.guideCard .guideBtns button').count(), 0, "automatic step has no navigation buttons, including during its initial pause");
+      assertEq(await page.locator('.guideCard .guideChip.watch').count(), 1, "a demo says to watch");
+      assertEq(await page.locator('.guideCard .guideLink').count(), 0, "the add demo cannot be skipped: every later step needs its paper");
       await page.keyboard.press("ArrowRight");
       assertEq(await page.locator('[data-guide-overlay="add-demo"]').count(), 1, "keyboard cannot skip the automatic step");
       await page.waitForSelector(".guideCursor");
+      // The pointer waits below the field, faded, so the typed link stays
+      // readable; Enter shows as a key cap beside it.
+      await page.waitForSelector(".guideCursor.faded");
+      await until(async () => page.evaluate(() => new DOMMatrix(getComputedStyle(document.querySelector(".guideCursor")).transform).f
+        >= document.querySelector('[data-guide="add.urlInput"]').getBoundingClientRect().bottom), { what: "the typing pointer is off the text" });
       await until(async () => (await page.inputValue('[data-guide="add.urlInput"]')).endsWith(".pdf"), { what: "the demo typed the link" });
-      await page.waitForSelector('[data-guide-overlay="highlight-demo"] .guideCursor.dragging', { timeout: 30000 });
+      await page.locator(".guideModifier", { hasText: keyLabel("Enter") }).waitFor();
+      // The highlight step shows the drag first, then hands over.
+      await page.waitForSelector('[data-guide-overlay="highlight"][data-guide-busy] .guideCursor.dragging', { timeout: 30000 });
+      assertEq(await page.locator('.guideCard .guideLink').textContent(), "Skip this demo", "other demos can be skipped one by one");
       const firstPointer = await page.locator(".guideCursor").getAttribute("style");
       await until(async () => (await page.locator(".guideCursor").getAttribute("style")) !== firstPointer, { what: "the example pointer moves across the text" });
       await page.waitForSelector('[data-guide="pdf.highlightColor"]');
       assertEq((await page.evaluate(() => window.getSelection().toString())).replace(/\s/g, ""), ABSTRACT_PASSAGE.replace(/\s/g, ""), "demo selects the requested abstract across lines");
-      await page.screenshot({ path: `${server.dir}/highlight-demo.png` });
-      await page.waitForSelector('[data-guide-overlay="highlight"] .guideCard', { timeout: 30000 });
+      if (flags.keep) await page.screenshot({ path: `${server.dir}/highlight-demo.png` });
+      await page.waitForSelector('[data-guide-overlay="highlight"]:not([data-guide-busy]) .guideCard', { timeout: 30000 });
       assertEq(await page.evaluate(() => window.getSelection().toString()), "", "example selection clears before handing over");
+      // A light step: the user may try it, and Next is there whether or not they do.
+      assertEq(await page.locator('.guideCard .guideChip.turn').count(), 0, "a light step does not wait for the user");
+      assertEq(await page.locator('.guideCard .uiBtn.primary').textContent(), "Next", "Next stays on a step that invites a try");
+      assertEq(await page.locator('.guideCard .guideLink').count(), 0, "nothing to skip on a light step");
       assertEq(await page.locator("[data-hl-id]").count(), 0, "the example creates no saved highlight");
       assert(/[?&]block=/.test(page.url()), "the paper opened");
       await waitForPdf(page, 1);
@@ -54,7 +76,7 @@ export async function guideScenarios(env) {
       await page.locator(".plainTip .colorBtn").first().click();
       await page.locator(".guideCard .guideDone").waitFor();
       assertEq(await page.locator('.guideCard .uiBtn.primary').count(), 0, "Done needs no Next button");
-      await page.waitForSelector('[data-guide-overlay="area-demo"] .guideCursor.dragging');
+      await page.waitForSelector('[data-guide-overlay="area"][data-guide-busy] .guideCursor.dragging');
       await page.waitForSelector('.pdfAreaMarquee');
       await until(async () => page.evaluate(() => {
         const marquee = document.querySelector('.pdfAreaMarquee');
@@ -72,74 +94,88 @@ export async function guideScenarios(env) {
         if (Math.abs(box.width - lastWidth) > 0.5) { lastWidth = box.width; stableSince = Date.now(); }
         return Date.now() - stableSince > 150;
       }, { what: "the formula rectangle finishes growing" });
-      assertEq(await page.locator('.guideModifier').textContent(), "Ctrl", "box demonstration shows the modifier");
-      await page.screenshot({ path: `${server.dir}/area-demo.png` });
-      await page.waitForSelector('[data-guide-overlay="area"] .guideCard');
+      assertEq(await page.locator('.guideModifier').textContent(), keyLabel("Mod"), "box demonstration shows the modifier");
+      if (flags.keep) await page.screenshot({ path: `${server.dir}/area-demo.png` });
+      await page.waitForSelector('[data-guide-overlay="area"]:not([data-guide-busy]) .guideCard');
       assertEq(await page.locator('.pdfAreaMarquee').count(), 0, "example rectangle is cleaned up");
       const pdfBox = await page.locator('[data-guide="pdf.page"]').first().boundingBox();
       const viewerBox = await page.locator('[data-guide="pdf.viewer"]').boundingBox();
       const x = Math.max(pdfBox.x, viewerBox.x) + 70;
       const y = Math.max(pdfBox.y, viewerBox.y) + 90;
-      await page.keyboard.down("Control");
+      await page.keyboard.down("ControlOrMeta");
       await page.mouse.move(x, y);
       await page.mouse.down();
       await page.mouse.move(x + 180, y + 95, { steps: 16 });
       await page.mouse.up();
-      await page.keyboard.up("Control");
+      await page.keyboard.up("ControlOrMeta");
       await page.locator('.plainTip .colorBtn').first().click();
       await page.locator('.guideCard .guideDone').waitFor();
-      await page.waitForSelector('[data-guide-overlay="notes"] .guideCard');
+      await page.waitForSelector('[data-guide-overlay="note-label"] .guideCard');
       assertEq(await page.locator('[data-guide="dock.notes"]').count(), 1, "the notes window is anchored");
       await page.waitForSelector('[data-guide="notes.editor"]');
       await until(async () => (await page.locator('[data-guide="notes.editor"]').allTextContents()).some((t) => t.includes("Attention compares queries")), { what: "notes demo types real text" });
       const paperId = new URL(page.url()).searchParams.get("block");
-      await page.waitForSelector('[data-guide-overlay="label"] .guideCard');
-      await page.waitForSelector('[data-guide-overlay="home"] .guideCard');
+      await page.waitForSelector('[data-guide-overlay="home"] .guideCard', { timeout: 20000 });
+      // The label field made the llm label (a block of the label tree) and
+      // filed the page under it, once.
       const saved = await until(async () => {
         const { block } = await alice.api(`/api/blocks/${paperId}/subtree`);
-        return block.properties.category?.split(",").includes("llm") && block.children.some((b) => b.content.includes("Scaling keeps the scores stable.")) ? block : null;
+        const llm = (await alice.api("/api/blocks/labels/subtree")).block.children.filter((l) => l.content === "llm");
+        return llm.length && block.properties.labels?.includes(llm[0].id) && block.children.some((b) => b.content.includes("Scaling keeps the scores stable.")) ? { block, llm } : null;
       }, { what: "demo note and llm label persist" });
-      assertEq(saved.properties.category.split(",").filter((t) => t === "llm").length, 1, "llm is added once");
+      assertEq(saved.llm.length, 1, "llm is made once");
+      assertEq(saved.block.properties.labels.filter((id) => id === saved.llm[0].id).length, 1, "llm is added once");
       await page.click('[data-guide="header.home"]');
       await page.locator('.guideCard .guideDone').waitFor();
       assert(!new URL(page.url()).searchParams.has("block"), "final step returns to the homepage");
-      await until(async () => await page.locator(".guideCard").count() === 0);
-      assertEq(await page.evaluate(() => JSON.parse(localStorage.getItem("gamma-guide:first-run")).state), "done");
+      // The finish card: what the tour made, and what to try next.
+      await page.waitForSelector('[data-guide-finish="first-run"] .guideCardFinish');
+      assertEq(await page.evaluate(() => JSON.parse(localStorage.getItem("gamma-guide:alice:first-run")).state), "done", "done is recorded when the finish card shows");
+      const made = await page.locator(".guideMade li").allTextContents();
+      assertEq(made.length, 4, `the paper, the highlights, the note and the label: ${made.join(" | ")}`);
+      assert(made[1].includes("2 highlights"), `both highlights are counted: ${made[1]}`);
+      if (flags.keep) await page.screenshot({ path: `${server.dir}/finish.png` });
+      await page.locator('.guideNext [data-finish="tours"]').click();
+      await page.waitForSelector('.userPopover [data-tour="ai-chat"]');
+      assertEq(await page.locator(".guideCard").count(), 0, "a tile closes the finish card");
+      assertEq(await page.evaluate(() => JSON.parse(localStorage.getItem("gamma-guide:alice:first-run")).state), "done", "closing it keeps done");
       await page.goto(`${server.base}/?ws=${alice.ws}&block=${paperId}`);
       await page.waitForSelector('[data-guide="pdf.textLayer"] span:visible');
       // Manual re-entry through the Tours submenu.
       await page.click('[data-guide="header.account"]');
       await page.click('[data-guide="account.tour"]');
-      await page.click('[data-guide="account.firstRun"]');
-      await page.waitForSelector('[data-guide-overlay="welcome"] .guideCard');
+      await page.click('[data-tour="first-run"]');
       await until(async () => await page.locator(".userPopover").count() === 0);
       // Replaying with the same PDF already open must still complete.
-      await page.click(".guideCard .uiBtn.primary");
-      await page.waitForSelector('[data-guide-overlay="highlight-demo"] .guideCursor.dragging', { timeout: 30000 });
+      await page.waitForSelector('[data-guide-overlay="highlight"][data-guide-busy] .guideCursor.dragging', { timeout: 30000 });
       assertEq(new URL(page.url()).searchParams.get("block"), paperId, "replay reuses the open paper");
       await page.keyboard.press("Escape");
       await until(async () => await page.locator(".guideCard").count() === 0);
       assertEq(await page.evaluate(() => window.getSelection().toString()), "", "dismissing a drag clears its temporary selection");
       await until(async () => await page.locator(".plainTip").count() === 0);
-      // A known arXiv paper should open its local copy without contacting
-      // the resolver or creating a second page, even from the library.
+      // Without an override the demo paper is Attention Is All You Need on
+      // arXiv, and a library that already holds it opens its own copy: no
+      // resolver, no second page, no network. Here that copy is the tour's
+      // own paper, given the arXiv id.
       const { block } = await alice.api(`/api/blocks/${paperId}/subtree`);
       await alice.api(`/api/blocks/${paperId}`, { method: "PUT", body: {
         properties: { ...block.properties, meta: { ...block.properties.meta, arxiv_id: "1706.03762" } },
       } });
       await page.goto(`${server.base}/?ws=${alice.ws}`);
-      await page.click('[data-guide="header.account"]');
-      await page.click('[data-guide="account.tour"]');
-      await page.click('[data-guide="account.firstRun"]');
-      await page.waitForSelector('[data-guide-overlay="welcome"] .guideCard');
+      await page.waitForSelector('[data-guide="header.home"]');
       await page.evaluate(() => localStorage.removeItem("gamma-guide-vars"));
       const unexpected = [];
       const track = (request) => {
         if (request.url().includes("/api/resolve") || (request.method() === "POST" && /\/api\/(pages(?:\?|$)|blocks\/by-doc\/)/.test(request.url()))) unexpected.push(request.url());
       };
       page.on("request", track);
-      await page.click(".guideCard .uiBtn.primary");
-      await page.waitForSelector('[data-guide-overlay="highlight"] .guideCard', { timeout: 30000 });
+      await page.click('[data-guide="header.account"]');
+      await page.click('[data-guide="account.tour"]');
+      await page.click('[data-tour="first-run"]');
+      await page.waitForSelector('[data-guide-overlay="highlight"][data-guide-busy] .guideCursor.dragging', { timeout: 30000 });
+      await page.locator(".guideCard .guideLink", { hasText: "Skip this demo" }).click();
+      await page.waitForSelector('[data-guide-overlay="highlight"]:not([data-guide-busy]) .guideCard');
+      assertEq(await page.evaluate(() => window.getSelection().toString()), "", "skipping a demo clears its temporary selection");
       assertEq(new URL(page.url()).searchParams.get("block"), paperId, "arXiv demo opens the saved library copy");
       assertEq(unexpected.length, 0, "known paper needs no resolver or page creation");
       await page.waitForSelector('[data-guide="pdf.textLayer"] span:visible');
@@ -147,11 +183,71 @@ export async function guideScenarios(env) {
       await page.keyboard.press("Escape");
       await page.click('[data-guide="header.account"]');
       await page.click('[data-guide="account.tour"]');
-      await page.click('[data-guide="account.firstRun"]');
-      await page.click(".guideCard .uiBtn.primary");
+      await page.click('[data-tour="first-run"]');
       await page.waitForSelector('[data-guide="add.urlInput"]:focus');
       await page.keyboard.press("Escape");
       await until(async () => await page.locator(".guideCard").count() === 0);
+      assertNoProblems(page);
+    } finally { await ctx.close(); }
+  });
+
+  await step("guide: a new account's empty library is offered the first tour as its welcome deck", async () => {
+    await server.manage("create-user", "newcomer", "newcomer-pw");
+    const newcomer = await new Account(server, "newcomer", "newcomer-pw").login();
+    const ctx = await newcomer.context(browser, { suggestTours: true });
+    const page = await openPage(ctx, `${server.base}/?ws=${newcomer.ws}`);
+    try {
+      await page.waitForSelector('[data-guide-offer="first-run"] .guideCard.welcomeDeck', { timeout: 15000 });
+      assertEq(await page.locator(".guideDim").count(), 0, "the arrival offer dims nothing");
+      assertEq(await page.locator(".guideCard .guideTitle").textContent(), "Welcome to Gamma");
+      // What Gamma does, one slide at a time, adding a paper first; the first
+      // slide carries the tour.
+      assertEq(await page.locator(".welcomeStage .guideMedia svg").count(), 1, "one drawing at a time");
+      assertEq(await page.locator(".welcomeSlide").getAttribute("data-slide"), "paper-fetch");
+      assertEq(await page.locator(".welcomeCount").textContent(), `1 / ${SLIDES}`);
+      assertEq(await page.locator(".welcomeTour").textContent(), "Take the 2-minute tour");
+      // The arrow keys and ‹ › turn the slides; what is set up elsewhere
+      // carries its setup guide's way in, and the last holds the Welcome page.
+      await page.keyboard.press("ArrowRight");
+      assertEq(await page.locator(".welcomeCount").textContent(), `2 / ${SLIDES}`, "→ turns a slide");
+      assertEq(await page.locator(".welcomeStage .guideMedia svg").count(), 1, "the next slide's drawing in its place");
+      await page.getByRole("button", { name: "Previous slide", exact: true }).click();
+      assertEq(await page.locator(".welcomeCount").textContent(), `1 / ${SLIDES}`, "‹ turns back");
+      const setups = [];
+      for (let i = 1; i < SLIDES; i++) {
+        await page.getByRole("button", { name: "Next slide", exact: true }).click();
+        const setup = page.locator(".welcomeSetup");
+        if (await setup.count()) setups.push(await setup.getAttribute("data-setup"));
+      }
+      assertEq(setups.join(), "zotero-link,notability,assistants", "Zotero, Notability and the assistants");
+      assertEq(await page.locator(".welcomeWayIn").textContent(), "Open the Welcome page");
+      assertEq(await page.getByRole("button", { name: "Next slide", exact: true }).isDisabled(), true, "the last slide ends the deck");
+      await page.getByRole("button", { name: "Dismiss guide", exact: true }).click();
+      await until(async () => await page.locator(".guideCard").count() === 0);
+      assertEq(await page.evaluate(() => JSON.parse(localStorage.getItem("gamma-guide:newcomer:first-run")).state), "dismissed");
+      await page.reload();
+      await page.waitForSelector('[data-guide="header.home"]');
+      await page.waitForTimeout(4000);
+      assertEq(await page.locator("[data-guide-offer]").count(), 0, "offered once per version");
+      assertNoProblems(page);
+    } finally { await ctx.close(); }
+  });
+
+  await step("guide: the welcome deck's way in opens the seeded Welcome page and answers the offer", async () => {
+    await server.manage("create-user", "arrival", "arrival-pw");
+    const arrival = await new Account(server, "arrival", "arrival-pw").login();
+    const ctx = await arrival.context(browser, { suggestTours: true });
+    const page = await openPage(ctx, `${server.base}/?ws=${arrival.ws}`);
+    try {
+      await page.waitForSelector('[data-guide-offer="first-run"] .guideCard.welcomeDeck', { timeout: 15000 });
+      for (let i = 1; i < SLIDES; i++) await page.keyboard.press("ArrowRight");
+      await page.getByRole("button", { name: "Open the Welcome page", exact: true }).click();
+      // the deck goes; the PDF it opens may offer a tour of its own (suggestTours), so not every card
+      await until(async () => await page.locator('[data-guide-offer="first-run"]').count() === 0, { what: "the welcome deck closed" });
+      await until(() => new URL(page.url()).searchParams.has("block"), { what: "a page opens" });
+      const { block } = await arrival.api(`/api/blocks/${new URL(page.url()).searchParams.get("block")}/subtree`);
+      assertEq(block.properties?.seeded, "welcome", "the seeded Welcome page");
+      assertEq(await page.evaluate(() => JSON.parse(localStorage.getItem("gamma-guide:arrival:first-run")).state), "done", "it answers the offer");
       assertNoProblems(page);
     } finally { await ctx.close(); }
   });

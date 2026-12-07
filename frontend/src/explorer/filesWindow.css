@@ -1,0 +1,8 @@
+/* The Files window (explorer/FilesWindow.jsx, FileTree.jsx): its panel,
+   which scrolls the tree; the tree's rows are explorer/tree.css's. */
+.dockWindowBody .filesPanel {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+}
+.fileTree { padding: var(--space-2) 0; }

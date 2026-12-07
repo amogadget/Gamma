@@ -1,16 +1,47 @@
-"""Named backup tasks with UTC cron, task-specific retention and OS locking."""
+"""Named backup tasks with UTC cron, task-specific retention and OS locking.
+
+A task is a file under ``backups/tasks/``; its ``owner`` is the id of the
+account it belongs to (``users.id``), so a rename never touches it. Its run
+state: ``last_run`` (when the latest run started), ``state``, ``last_success``,
+``last_error``, and ``last_result`` (what the latest successful run made:
+``{snapshots, bytes, seconds}``, and per store a task copies to (``bucket``,
+``drive``, ``onedrive``): the copies sent there; absent until a run
+succeeds).
+
+A task with a store on (gamma/snapshot_copies.py DESTINATIONS: the bucket,
+Google Drive, OneDrive, each set up in Settings → Backups) also uploads each snapshot it takes there, to every store on;
+its retention prunes the copies in each as it prunes the snapshots here.
+Only an admin's task may: every store is the server's. A copy that fails
+leaves the snapshots in place, goes on to the next store, and fails the
+run (``last_error``, the ``backup-failed`` notice); the task keeps its
+schedule, rather than retrying in an hour, since the snapshots were
+taken.
+
+Every run is a full copy, so the limits below bound what an account can
+make the server keep: a task runs at most hourly, keeps at most
+``MAX_RETENTION`` days or snapshots, an account has at most ``MAX_TASKS``
+tasks, and each snapshot passes ``ws_backup.create``'s checks (at most
+``ws_backup.MAX_SCHEDULED_PER_WORKSPACE`` scheduled snapshots per workspace,
+none while the disk has less than ``ws_backup.MIN_FREE_BYTES`` free). A task
+saved before a limit existed fails its next run with the reason in
+``last_error`` (the ``backup-failed`` notice) until it is edited.
+"""
 import asyncio
 import hashlib
 import json
 import os
 import re
+import time
 import uuid
 from contextlib import asynccontextmanager, contextmanager
 from datetime import datetime, timedelta, timezone
 
-from . import config, workspaces, ws_backup
+from . import config, snapshot_copies, workspaces, ws_backup
 from .db import connect_users_db
 from .logbuf import log
+
+MAX_TASKS = 5         # per account
+MAX_RETENTION = 90    # days, or snapshots per workspace
 
 
 class TaskError(ValueError):
@@ -79,6 +110,44 @@ def next_run(expression, after):
     raise TaskError("This schedule has no run in the next five years. Check the date fields.")
 
 
+def check_schedule(expression):
+    """At most one run an hour. One minute value puts every run in a
+    different hour; two or more make two runs within one hour."""
+    _, (minutes, *_rest) = cron_fields(expression)
+    if len(minutes) != 1:
+        raise TaskError("A backup task runs at most once an hour: give the schedule a single minute.")
+
+
+def check_limits(task):
+    """The task's schedule (``check_schedule``) and its retention, at most
+    MAX_RETENTION days or snapshots."""
+    check_schedule(task['cron'])
+    if not 1 <= int(task['retention_value']) <= MAX_RETENTION:
+        unit = "snapshots" if task['retention_mode'] == 'count' else "days"
+        raise TaskError(f"A backup task keeps at most {MAX_RETENTION} {unit}.")
+
+
+def stores(task):
+    """The stores a task copies to: those of snapshot_copies.STORES it has
+    on."""
+    return [where for where in snapshot_copies.STORES if task.get(where)]
+
+
+def check_copies(task, only=None):
+    """A task that copies off this server: its owner a server admin (every
+    store is the server's) and each of its stores (or ``only``) set up."""
+    wanted = [only] if only else stores(task)
+    if not wanted:
+        return
+    if not _account(task['owner']):
+        raise TaskError(f"Only a server admin's backup tasks can copy to "
+                        f"{snapshot_copies.destination(wanted[0]).name}.")
+    for where in wanted:
+        store = snapshot_copies.destination(where)
+        if not store.ready():
+            raise TaskError(store.not_set_up)
+
+
 def root():
     return config.BACKUPS_DIR / 'tasks'
 
@@ -102,7 +171,16 @@ def _write(task):
     path.parent.mkdir(parents=True, exist_ok=True)
     temp = path.with_suffix('.tmp')
     temp.write_text(json.dumps(task), encoding='utf-8')
-    temp.replace(path)
+    # Windows refuses to replace a file another thread is reading (the
+    # Settings table's list_tasks); a reader holds it for one read_text.
+    for attempt in range(50):
+        try:
+            temp.replace(path)
+            return
+        except PermissionError:
+            if attempt == 49:
+                raise
+            time.sleep(0.02)
 
 
 @contextmanager
@@ -138,7 +216,7 @@ def locked(key):
 
 def _account(owner):
     with connect_users_db() as conn:
-        row = conn.execute('SELECT is_admin, is_guest FROM users WHERE username = ?', (owner,)).fetchone()
+        row = conn.execute('SELECT is_admin, is_guest FROM users WHERE id = ?', (owner,)).fetchone()
     if not row or row[1]:
         raise TaskError("The task owner no longer has an eligible account.")
     return bool(row[0])
@@ -151,7 +229,7 @@ def targets(task):
     if not ids:
         raise TaskError("Select at least one workspace you own.")
     for ws in ids:
-        if not workspaces.get(ws) or ws == workspaces.default_workspace('guest'):
+        if not workspaces.get(ws) or workspaces.is_guest_workspace(ws):
             raise TaskError("A selected workspace is unavailable. Edit the task's selection.")
         if not admin and workspaces.role_of(ws, task['owner']) != 'owner':
             raise TaskError("The task owner no longer owns every selected workspace.")
@@ -185,8 +263,8 @@ def save(owner, data, task_id=None):
             if task['owner'] != owner:
                 raise TaskError("Backup task not found.")
         else:
-            if len(list_tasks(owner)) >= 100:
-                raise TaskError("You can keep up to 100 backup tasks.")
+            if len(list_tasks(owner)) >= MAX_TASKS:
+                raise TaskError(f"You can keep up to {MAX_TASKS} backup tasks.")
             task = dict(id=uuid.uuid4().hex, owner=owner, created_at=now().isoformat(),
                         last_run=None, last_success=None, last_error=None, state='pending', requested=False)
         name = data['name'].strip()
@@ -194,9 +272,12 @@ def save(owner, data, task_id=None):
             raise TaskError("Give this task a name.")
         next_time = next_run(data['cron'], now())
         updated = {**task, **data, 'name': name}
-        # Owners can still pause a task after losing access to a target.
+        # Owners can still pause a task after losing access to a target, or
+        # one saved before the limits.
         if updated['enabled'] or not task_id:
+            check_limits(updated)
             targets(updated)  # Recheck permissions again at execution.
+            check_copies(updated)
         changed = not task_id or any(task.get(k) != updated[k] for k in ('cron', 'enabled'))
         updated['next_run'] = (next_time if changed else task.get('next_run')) if updated['enabled'] else None
         if not updated['enabled']:
@@ -219,7 +300,14 @@ def mutate(owner, task_id, action):
             targets(task)
             task.update(requested=True, state='queued')
             _write(task)
-        return task
+    if action == 'delete':
+        try:  # its lock file goes too (one another process holds open stays; nothing reads it)
+            (root() / f'{task_id}.lock').unlink(missing_ok=True)
+        except OSError:
+            pass
+    else:
+        _wake()  # "Run now" starts now, not at the next round
+    return task
 
 
 def _prune(task, ws, at):
@@ -237,6 +325,20 @@ def _prune(task, ws, at):
         ws_backup.delete(ws, snapshot['name'])
 
 
+def _copy_to(where, task, ids, made, at):
+    """Upload the run's snapshots (``made``, one per workspace of ``ids``)
+    to the store ``where`` and prune the task's copies there; how many were
+    sent."""
+    check_copies(task, where)
+    bucket = snapshot_copies.client(where)
+    sent = [(ws, snapshot['name']) for ws, snapshot in zip(ids, made) if snapshot]
+    for ws, name in sent:
+        snapshot_copies.upload(bucket, ws, name)
+    for ws in ids:
+        snapshot_copies.prune(bucket, ws, task, at)
+    return len(sent)
+
+
 def run_due(at=None):
     at = at or now()
     for path in root().glob('*.json'):
@@ -250,15 +352,31 @@ def run_due(at=None):
                     continue
                 task.update(state='running', last_run=at.isoformat())
                 _write(task)
+                started = time.monotonic()
                 try:
+                    check_limits(task)  # a task saved before the limits
                     ids = targets(task)
                     # Publish all selected snapshots before retention removes anything.
-                    for ws in ids:
-                        ws_backup.create(ws, label='task-' + task['id'][:12], uploads=task['uploads'],
-                                         by=task['owner'], scheduled=True, task_id=task['id'])
+                    made = [ws_backup.create(ws, label='task-' + task['id'][:12], uploads=task['uploads'],
+                                             by=task['owner'], scheduled=True, task_id=task['id'])
+                            for ws in ids]
                     for ws in ids:
                         _prune(task, ws, max(at, now()))
-                    task.update(last_success=at.isoformat(), last_error=None, state='finished')
+                    sent, copy_errors = {}, []
+                    for where in stores(task):
+                        try:
+                            sent[where] = _copy_to(where, task, ids, made, max(at, now()))
+                        except (OSError, ValueError) as exc:  # StoreError, StoreConfigError, a TaskError
+                            name = snapshot_copies.destination(where).name
+                            log.warning('[backups] Task %s could not copy to %s: %s', task['id'], name, exc)
+                            copy_errors.append(f"copying them to {name} failed: {exc}")
+                    # What the run made, for the Settings table's Last run cell.
+                    result = dict(snapshots=len(made), bytes=sum(m['size_bytes'] for m in made if m),
+                                  seconds=round(time.monotonic() - started, 1), **sent)
+                    if copy_errors:
+                        task.update(last_error="The snapshots were taken, but " + "; ".join(copy_errors), state='failed')
+                    else:
+                        task.update(last_success=at.isoformat(), last_error=None, state='finished', last_result=result)
                     if due:
                         task['next_run'] = next_run(task['cron'], max(at, now()))
                 except Exception as exc:
@@ -272,24 +390,40 @@ def run_due(at=None):
             log.exception('[backups] Could not process task %s', path.stem)
 
 
+_wakers = set()  # one per running scheduler loop (tests open several app lifespans)
+
+
+def _wake():
+    """Start the scheduler's next round now."""
+    for waker in list(_wakers):
+        waker()
+
+
 @asynccontextmanager
 async def lifespan():
-    stop = asyncio.Event()
+    stop, wake = asyncio.Event(), asyncio.Event()
+    running = asyncio.get_running_loop()
 
     async def loop():
         while not stop.is_set():
+            wake.clear()
             try:
                 await asyncio.to_thread(run_due)
             except Exception:
                 log.exception('[backups] Scheduler round failed')
-            try:
-                await asyncio.wait_for(stop.wait(), timeout=30)
-            except asyncio.TimeoutError:
-                pass
+            waiters = [asyncio.ensure_future(stop.wait()), asyncio.ensure_future(wake.wait())]
+            await asyncio.wait(waiters, timeout=30, return_when=asyncio.FIRST_COMPLETED)
+            for w in waiters:
+                w.cancel()
 
+    # mutate() runs in the threadpool, off the event loop.
+    def waker():
+        running.call_soon_threadsafe(wake.set)
+    _wakers.add(waker)
     task = asyncio.create_task(loop())
     try:
         yield
     finally:
+        _wakers.discard(waker)
         stop.set()
         await task

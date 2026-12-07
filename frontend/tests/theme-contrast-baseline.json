@@ -1,0 +1,48 @@
+{
+  "light": {
+    "text-muted / bg-surface": 3.55,
+    "text-muted / bg-page": 3.24,
+    "text-muted / bg-hover": 2.68,
+    "text-dim / bg-surface": 2.85,
+    "accent / bg-surface": 4.22,
+    "accent / bg-page": 3.86,
+    "on-accent / accent-fill": 4.22
+  },
+  "dark": {
+    "text-muted / bg-hover": 3.58,
+    "on-accent / accent-fill": 4.22
+  },
+  "gamma-light": {
+    "text-muted / bg-page": 4.3,
+    "text-muted / bg-hover": 4.11,
+    "accent / bg-page": 4.19
+  },
+  "sepia": {
+    "text-muted / bg-surface": 4.13,
+    "text-muted / bg-page": 3.68,
+    "text-muted / bg-hover": 3.35,
+    "text-dim / bg-surface": 2.93
+  },
+  "solarized": {
+    "text-primary / bg-surface": 4.13,
+    "text-primary / bg-page": 3.64,
+    "text-tertiary / bg-surface": 4.13,
+    "text-muted / bg-surface": 2.93,
+    "text-muted / bg-page": 2.58,
+    "text-muted / bg-hover": 2.64,
+    "text-dim / bg-surface": 2.48,
+    "accent / bg-surface": 3.41,
+    "accent / bg-page": 3,
+    "on-accent / accent-fill": 3.68,
+    "danger / bg-surface": 4.29
+  },
+  "gray": {
+    "text-muted / bg-surface": 3.74,
+    "text-muted / bg-page": 3.39,
+    "text-muted / bg-hover": 3.12,
+    "text-dim / bg-surface": 2.76,
+    "accent / bg-surface": 3.84,
+    "accent / bg-page": 3.48,
+    "on-accent / accent-fill": 4.22
+  }
+}

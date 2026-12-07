@@ -7,13 +7,13 @@ backend/
 ├── app.py            uvicorn entry — imports gamma.app:app
 ├── manage.py         user CRUD CLI (setup / create-user / …)
 ├── gamma/            the package — see gamma/README.md
-└── tests/            in-process TestClient tests — see tests/README.md
+└── tests/            in-process TestClient tests — see docs/dev/debugging.md "Tests"
 
 data/                repo-root runtime data, outside backend source
 ├── users.db          global: accounts, sessions, workspaces + members, shares, personal prefs (schema-versioned)
 └── workspaces/<id>/  one directory per workspace (pages.db, data.db, uploads/)
-    ├── pages.db        the block tree (see gamma/README.md for schema)
-    ├── data.db         AI chats, cover snapshots, search indexes
+    ├── pages.db        the block tree, AI chats, notes index (see gamma/README.md for schema)
+    ├── data.db         derived only: document text index (PDFs and text files), PDF manifests, cover snapshots
     └── uploads/        PDFs & images, named <sha256[:24]>
 ```
 
@@ -22,7 +22,7 @@ data/                repo-root runtime data, outside backend source
 ```bash
 python -m venv venv && venv\Scripts\activate     # or: source venv/bin/activate
 pip install -r requirements.txt
-python manage.py setup                            # seed guest + missing workspace files (idempotent)
+python manage.py setup                            # personal workspaces + missing workspace files (idempotent)
 uvicorn app:app --host 127.0.0.1 --port 9001 --reload
 ```
 

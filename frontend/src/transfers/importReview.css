@@ -1,43 +1,70 @@
 .reportModal.importReviewModal { width: min(1120px, calc(100vw - 32px)); max-width: 1120px; max-height: calc(100dvh - 48px); }
-.importReviewModal .settingsDialogContent { min-height: 0; overflow-y: auto; }
+/* A row scrolled into view stops above the sticky footer (its padding and
+   button), not under it. */
+.importReviewModal .settingsDialogContent { min-height: 0; overflow-y: auto; scroll-padding-bottom: calc(var(--ctl-btn) * var(--ui-scale, 1) + 24px); }
 .importReviewHeader { margin: 8px 0 16px; }
 .importReviewHeader strong { overflow-wrap: anywhere; }
-.importReviewHeader p, .importDestination { color: var(--text-muted); font-size: calc(13px * var(--ui-font-scale, 1)); margin: 6px 0; }
+.importReviewHeader p, .importDestination { color: var(--text-muted); font-size: var(--fs-sm); margin: 6px 0; }
 .importReviewColumns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
-.importReviewColumns section { border: 1px solid var(--border); border-radius: 10px; min-width: 0; display: flex; flex-direction: column; }
-.importReviewColumns h3 { font-size: calc(14px * var(--ui-font-scale, 1)); margin: 14px 14px 8px; }
+.importReviewColumns.single { grid-template-columns: minmax(0, 1fr); } /* a summary opened again: no upload to show */
+.importReviewColumns section { border: 1px solid var(--border); border-radius: var(--radius-lg); min-width: 0; display: flex; flex-direction: column; }
+.importReviewColumns h3 { font-size: var(--fs-md); margin: 14px 14px 8px; }
 .importDestination { margin: 0 14px 8px; overflow-wrap: anywhere; }
 .importTreeScroll { overflow: auto; height: min(34vh, 360px); padding: 0 10px 12px; }
-.importTree { list-style: none; padding: 0; margin: 0; font-size: calc(13px * var(--ui-font-scale, 1)); }
+.importTree { list-style: none; padding: 0; margin: 0; font-size: var(--fs-sm); }
 .importTree .importTree { padding-left: 16px; border-left: 1px solid var(--border); margin-left: 7px; }
 .importTree summary { padding: 7px 0; cursor: pointer; overflow-wrap: anywhere; }
 .importTree summary svg { vertical-align: middle; margin: 0 6px 0 2px; }
-.importTreeFile { display: flex; gap: 7px; align-items: flex-start; padding: 8px 0; }
+/* A row's side padding sits in a negative margin, so its text keeps its
+   place and a lit row's fill has room around it — no wider than the 4px a
+   folder's content may overflow (motion.css). */
+.importTreeFile { position: relative; isolation: isolate; display: flex; gap: 7px; align-items: flex-start; padding: 8px 4px; margin: 0 -4px; border-radius: var(--radius-sm); }
+/* The rows of a match chosen (ImportTree's `link`), lit in both columns;
+   the match just shown flashes once, as a landed block row does, on a mark
+   under the row's content. */
+.importTreeFile.linked { background: var(--bg-selected); box-shadow: inset 2px 0 0 var(--accent); }
+.importRowFlash { position: absolute; inset: 0; z-index: -1; border-radius: inherit; pointer-events: none; animation: importRowLanded 1.2s ease-out; }
+@keyframes importRowLanded {
+  0%, 25% { background: color-mix(in srgb, var(--accent) 16%, transparent); }
+  100% { background: transparent; }
+}
+/* A folder on the way to the match shown opens at once (motion.css grows a
+   <details> open): the scroll to the match measures it as it will rest. */
+.importTree details.importTreeReveal::details-content { transition: none; }
+.importRowLink { padding: 0; border: 0; background: none; font-family: inherit; font-weight: inherit; line-height: inherit; color: inherit; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+@media (hover: hover) { .importRowLink:hover { text-decoration: underline; text-decoration-color: var(--text-muted); } }
 .importTreeFile > svg { flex-shrink: 0; margin-top: 2px; color: var(--text-muted); }
 .importFileText { flex: 1; min-width: 0; overflow-wrap: anywhere; line-height: 1.45; }
-.importFileText small { display: block; color: var(--text-muted); font-size: calc(11px * var(--ui-font-scale, 1)); margin-top: 3px; }
-.importKind { text-transform: uppercase; color: var(--text-muted); font-size: calc(10px * var(--ui-font-scale, 1)); padding-top: 3px; }
-.importEmpty { display: block; margin: 0 0 8px 22px; color: var(--text-muted); font-size: calc(11px * var(--ui-font-scale, 1)); }
-.importWarning, .importFileText .importWarning { color: var(--text-primary); }
-.importFileText .importWarning { border-left: 2px solid #d9822b; padding-left: 6px; }
-.importWarnings { margin: 14px 0; border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; font-size: calc(13px * var(--ui-font-scale, 1)); }
+.importFileText small { display: block; color: var(--text-muted); font-size: var(--fs-2xs); margin-top: 3px; }
+.importKind { text-transform: uppercase; color: var(--text-muted); font-size: var(--fs-2xs); padding-top: 3px; }
+.importEmpty { display: block; margin: 0 0 8px 22px; color: var(--text-muted); font-size: var(--fs-2xs); }
+/* a tree row's warning; a dialog's own warnings and errors are FormNotice (SettingsKit) */
+.importFileText .importWarning { color: var(--text-primary); border-left: 2px solid var(--warn); padding-left: 6px; }
+.importWarnings { margin: 14px 0; border: 1px solid var(--border); border-radius: var(--radius-md); padding: 10px 12px; font-size: var(--fs-sm); }
 .importWarnings summary { cursor: pointer; font-weight: 600; }
 .importWarnings ul { max-height: 160px; overflow: auto; padding-left: 20px; margin-bottom: 0; }
 .importWarnings li { padding: 5px 0; overflow-wrap: anywhere; }
 .importWarnings li span { display: block; color: var(--text-muted); margin-top: 3px; }
 .importReviewFooter { position: sticky; bottom: 0; background: var(--bg-surface); padding-top: 12px; }
-.importStepsNav { display: flex; gap: 20px; color: var(--text-muted); font-size: calc(12px * var(--ui-font-scale, 1)); padding: 2px 0 8px; }
+.importStepsNav { display: flex; gap: 20px; color: var(--text-muted); font-size: var(--fs-xs); padding: 2px 0 8px; }
 .importStepsNav [aria-current="step"] { color: var(--text-primary); font-weight: 600; }
-.importFileSize { color: var(--text-muted); font-size: calc(12px * var(--ui-font-scale, 1)); margin-left: 10px; }
+.importFileSize { color: var(--text-muted); font-size: var(--fs-xs); margin-left: 10px; }
 .importSelectionToolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 12px; }
 .importSelectionActions { display: flex; gap: 6px; margin-left: auto; }
-.importSelectionToolbar p { width: 100%; margin: 0; color: var(--text-muted); font-size: calc(12px * var(--ui-font-scale, 1)); }
-.importTree input { vertical-align: middle; flex-shrink: 0; margin: 2px 2px 0 0; accent-color: var(--accent); }
+.importSelectionToolbar p { width: 100%; margin: 0; color: var(--text-muted); font-size: var(--fs-xs); }
+.importTree input { vertical-align: middle; flex-shrink: 0; margin: 2px 2px 0 0; }
 .importUploadProgress { padding: 28px 4px 36px; }
-.importUploadProgress > div { display: flex; flex-wrap: wrap; gap: 10px; justify-content: space-between; margin-bottom: 12px; font-size: calc(13px * var(--ui-font-scale, 1)); }
+.importUploadProgress > div { display: flex; flex-wrap: wrap; gap: 10px; justify-content: space-between; margin-bottom: 12px; font-size: var(--fs-sm); }
 .importUploadProgress span { color: var(--text-muted); }
-.importUploadProgress progress { display: block; width: 100%; height: 9px; accent-color: var(--accent); }
+.importUploadProgress progress { display: block; width: 100%; height: 9px; }
 @media (max-width: 640px) {
   .importReviewColumns { grid-template-columns: minmax(0, 1fr); }
   .importTreeScroll { height: 220px; }
 }
+/* The upload dialog (UploadDialog.jsx) borrows the review's header, lists
+   and footer in a narrower box. */
+.reportModal.uploadModal { width: min(600px, calc(100vw - 32px)); max-width: 600px; max-height: calc(100dvh - 48px); }
+.uploadModal .settingsDialogContent { min-height: 0; overflow-y: auto; }
+.uploadNow { margin: 0 0 8px; color: var(--text-muted); font-size: var(--fs-xs); overflow-wrap: anywhere; }
+.uploadModal .importReviewHeader > .importFileSize:first-child { margin-left: 0; } /* loose files: no folder name before it */
+.uploadSummary { margin: 4px 0 12px; font-size: var(--fs-sm); font-weight: 600; }

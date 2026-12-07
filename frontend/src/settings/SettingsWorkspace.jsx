@@ -2,57 +2,91 @@
 // workspaces (just you; several per account, all under your quota) and the
 // shared ones you belong to (admin-made), each row with Open, Export,
 // Import and Manage — a dialog with rename, storage, members and roles
-// (shared), Make default (personal), Leave, Delete. Plus your account's
-// storage meter, New workspace (a personal one) and Export all. GUI for
-// /api/workspaces* (docs/dev/workspaces.md).
+// (shared), Make default (personal), Duplicate, Leave, Delete. Plus your account's
+// storage meter, New workspace (a personal one), Export all and, last, the
+// clones of workspaces on other Gamma servers and the workspaces linked to
+// a Zotero library (MirrorsSection in SettingsMirrors.jsx), which Personal
+// leaves out. GUI for /api/workspaces* (docs/dev/workspaces.md).
 //
 // The dialog (ManageWorkspaceDialog) is shared with the admin's Server pane
-// (settingsWorkspacesAdmin.jsx), which adds access, quota, ownership, kind
+// (SettingsWorkspacesAdmin.jsx), which adds access, quota, ownership, kind
 // conversion and join-as-owner in `admin` mode. Also exported from here:
-// useAccounts, useWorkspace (one workspace's state + every call on it),
-// AccessRows, StorageRow, MembersList, InviteDialog, NameDialog, the role
-// tables and workspaceMeta (the switcher's one-line description).
+// useAccounts, useWorkspace (one workspace's state + every call on it, incl.
+// its invitations by e-mail and by Gamma Cloud username), AccessRows,
+// StorageRow, MembersList, InviteDialog, NameDialog and the access tables,
+// and what every list of e-mail invitations shares (useEmailInvites,
+// looksLikeEmail, inviteExpiry, EmailInviteButtons); the role tables and
+// workspaceMeta (the switcher's one-line description) are in workspaceRoles.js.
 import React from "react";
 import { API, apiJson, fmtBytes } from "../shared/lib/utils";
 import { ActionMenu, MenuSelect } from "../shared/ui/Menus";
-import { PaneHead, Section, Row, SubDialog, Field, Empty, QuotaMeter, UnitInput, AccountPicker } from "./SettingsKit";
+import { PaneHead, Section, Row, SubDialog, Field, DialogButtons, Empty, FormNotice, QuotaMeter, UnitInput, AccountPicker, PersonRow, Segmented, WorkspaceFolder } from "./SettingsKit";
+import { duplicateName, zoteroPdfsNote } from "../transfers/workspaceCopy.js";
+import { copyPreview } from "../transfers/exportApi";
+import { MirrorsSection, useMirrors, useZoteroLinks } from "./SettingsMirrors";
+import { useSettingsRead } from "./settingsReads.js";
+import { parseStamp } from "../library/libraryUtils";
 import {
-  CheckIcon, DatabaseIcon, ExportIcon, GlobeIcon, HardDriveIcon, ImportIcon, LogOutIcon, PenIcon,
-  PlusIcon, ShieldIcon, Trash2Icon, UserIcon, UsersIcon,
+  CheckIcon, DatabaseIcon, DuplicateIcon, ExportIcon, FoldersIcon, GlobeIcon, HardDriveIcon, ImportIcon, LogOutIcon, MailIcon, PenIcon,
+  PlusIcon, RefreshIcon, ShieldIcon, Trash2Icon, UserIcon, UsersIcon,
 } from "../shared/ui/Icons";
-import { MirrorsSection, useMirrors } from "./SettingsMirrors";
+import { T, fmtDate, t, tn } from "../shared/i18n/i18n.js";
+import { ROLE_LABEL, ROLE_OPTIONS, workspaceMeta } from "./workspaceRoles.js";
+import { TaskBlock } from "../tasks/TasksTray";
+import { useActiveJobs, useJobEnd } from "../tasks/useTasks";
+import { composing } from "../shared/lib/hotkeys.js";
 
-// Workspace roles as the UI words them (docs/dev/workspaces.md); the account
-// menu's switcher in App.jsx reads the same table.
-export const ROLE_OPTIONS = [["owner", "Owner"], ["editor", "Can edit"], ["viewer", "View only"]];
-export const ROLE_LABEL = { owner: "owner", editor: "can edit", viewer: "view only" };
-const ROLE_TEXT = { owner: "own it", editor: "can edit", viewer: "can view" };
-// One line under a switcher entry / workspace row: what kind it is and, for
-// a shared one, your role.
-export function workspaceMeta(w) {
-  if (w.mirror_of) return `clone of ${w.mirror_of}`;
-  if (w.personal) return w.default ? "personal · default" : "personal";
-  return `${w.access === "public" ? "public · " : ""}${ROLE_LABEL[w.role] || w.role}`;
-}
-export const ACCESS_OPTIONS = [["private", "Private", UsersIcon], ["public", "Public", GlobeIcon]];
-export const PUBLIC_ROLE_OPTIONS = [["viewer", "Everyone can view"], ["editor", "Everyone can edit"]];
+const ROLE_TEXT = { owner: t("you own it"), editor: t("you can edit"), viewer: t("you can view") };
+export const ACCESS_OPTIONS = [["private", t("Private"), UsersIcon], ["public", t("Public"), GlobeIcon]];
+export const PUBLIC_ROLE_OPTIONS = [["viewer", t("Everyone can view")], ["editor", t("Everyone can edit")]];
 
 // The account directory (GET /api/accounts) for the pickers: null while
-// loading, [] when it cannot be read (the guest).
+// loading, [] when it cannot be read (the guest). In the Settings dialog
+// it is the pane's read, kept while the dialog is open (settingsReads.js).
 export function useAccounts() {
-  const [accounts, setAccounts] = React.useState(null);
-  React.useEffect(() => {
-    let live = true;
-    apiJson(`${API}/accounts`).then((d) => { if (live) setAccounts(d.accounts || []); }).catch(() => { if (live) setAccounts([]); });
-    return () => { live = false; };
-  }, []);
-  return accounts;
+  const { data, error } = useSettingsRead("/accounts");
+  return data ? data.accounts || [] : error ? [] : null;
+}
+
+// Whether a workspace owner may invite someone by e-mail (GET
+// /api/server-config `cloud.email_invites.members`): this server
+// signs in through a Gamma Cloud client of its own, so a mailed link reaches
+// it, and lets new cloud accounts in (the provision and invited policies).
+// False on a server that does not say.
+export function useEmailInvites() {
+  return !!useSettingsRead("/server-config").data?.cloud?.email_invites?.members;
+}
+
+// Whether a typed address is worth sending: no spaces, one @ and a dot in
+// the domain; the server checks the rest (gamma/email_invites.py).
+export const looksLikeEmail = (text) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(text || "").trim());
+
+// When a waiting e-mail invitation's link stops working.
+export const inviteExpiry = (entry) => t("expires {date}", { date: fmtDate(parseStamp(entry.expires_at), { dateStyle: "medium" }) });
+
+// A waiting e-mail invitation's two buttons, wherever it is listed: mail it
+// again (a new link; the one sent before stops working) and withdraw it.
+export function EmailInviteButtons({ email, busy, onResend, onWithdraw }) {
+  return (
+    <>
+      <button type="button" className="uiBtn sm iconSq" disabled={busy} onClick={onResend}
+        title={t("Send the invitation again")} aria-label={t("Send the invitation again")}>
+        <RefreshIcon size={16} />
+      </button>
+      <button type="button" className="uiBtn sm iconSq" disabled={busy} onClick={onWithdraw}
+        title={t("Withdraw the invitation to {who}", { who: email })} aria-label={t("Withdraw the invitation to {who}", { who: email })}>
+        <Trash2Icon size={16} />
+      </button>
+    </>
+  );
 }
 
 // One workspace as the Settings dialogs see it: GET /api/workspaces/{id}
 // (members + quota), plus every call on it. After a successful mutation the
 // workspace is READ AGAIN from the server (not patched from the response),
-// so the dialog always shows what is stored. Calls return the response, or
+// so the dialog always shows what is stored. After a 404 too: what the call
+// named went meanwhile (an invitation accepted or withdrawn elsewhere), so
+// its row leaves while the error says why. Calls return the response, or
 // null after setError.
 export function useWorkspace(wsId) {
   const [info, setInfo] = React.useState(null);
@@ -77,7 +111,7 @@ export function useWorkspace(wsId) {
     reload();
   }, [reload]);
 
-  async function call(path, method, body, { refresh = true } = {}) {
+  async function call(path, method, body) {
     setBusy(true);
     setError("");
     try {
@@ -85,10 +119,11 @@ export function useWorkspace(wsId) {
         method,
         ...(body ? { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {}),
       });
-      if (refresh) await reload();
+      await reload();
       return d;
     } catch (err) {
       setError(err.message);
+      if (err.status === 404) await reload();
       return null;
     } finally {
       setBusy(false);
@@ -100,7 +135,11 @@ export function useWorkspace(wsId) {
     update: (patch) => call("", "PUT", patch),                // {name} | {default} | {kind} | {access, public_role} | {quota_mb}
     setRole: (username, role) => call(`/members/${encodeURIComponent(username)}`, "PUT", { role }),
     removeMember: (username) => call(`/members/${encodeURIComponent(username)}`, "DELETE"),
-    destroy: () => call("", "DELETE", null, { refresh: false }),
+    cancelInvite: (subject) => call(`/invites/${encodeURIComponent(subject)}`, "DELETE"),   // a waiting one by Gamma Cloud username
+    inviteEmail: (email, role) => call("/invites", "POST", { email, role }),
+    setEmailRole: (id, role) => call("/invites", "POST", { invitation: id, role }),
+    resendEmail: (id) => call(`/email-invites/${encodeURIComponent(id)}/resend`, "POST"),
+    withdrawEmail: (id) => call(`/email-invites/${encodeURIComponent(id)}`, "DELETE"),
   };
 }
 
@@ -113,33 +152,33 @@ export function AccessRows({ info, canEdit, onUpdate }) {
   return (
     <>
       <Row
-        icon={isPublic ? GlobeIcon : UsersIcon} label="Access"
-        hint={isPublic ? "every account on this server can open it" : "members only, by invitation"}
-        title="Private: only invited members can open the workspace. Public: every signed-in account on this server can open it with the role below; invited members keep their own role. Set by server admins."
+        icon={isPublic ? GlobeIcon : UsersIcon} label={t("Access")}
+        hint={isPublic ? t("every account on this server can open it") : t("members only, by invitation")}
+        title={t("Private: only invited members can open the workspace. Public: every signed-in account on this server can open it with the role below; invited members keep their own role. Set by server admins.")}
       >
         {canEdit ? (
           <MenuSelect
-            value={info.access} label="Access" options={ACCESS_OPTIONS}
+            value={info.access} label={t("Access")} options={ACCESS_OPTIONS}
             onChange={(access) => { if (access !== info.access) onUpdate({ access, public_role: info.public_role }); }}
           />
-        ) : <span className="settingDesc">{isPublic ? "Public" : "Private"}</span>}
+        ) : <span className="settingDesc">{isPublic ? t("Public") : t("Private")}</span>}
       </Row>
       {isPublic ? (
-        <Row icon={UserIcon} label="Public role" hint="what everyone gets"
-          title="The role every signed-in account holds in this workspace unless they are invited with another.">
+        <Row icon={UserIcon} label={t("Public role")} hint={t("what everyone gets")}
+          title={t("The role every signed-in account holds in this workspace unless they are invited with another.")}>
           {canEdit ? (
             <MenuSelect
-              value={info.public_role} label="Public role" options={PUBLIC_ROLE_OPTIONS}
+              value={info.public_role} label={t("Public role")} options={PUBLIC_ROLE_OPTIONS}
               onChange={(public_role) => { if (public_role !== info.public_role) onUpdate({ access: "public", public_role }); }}
             />
           ) : <span className="settingDesc">{PUBLIC_ROLE_OPTIONS.find(([r]) => r === info.public_role)?.[1]}</span>}
         </Row>
       ) : null}
       {canEdit && info.quota != null ? (
-        <Row icon={HardDriveIcon} label="Workspace quota" hint="total uploads · blank or 0 = unlimited"
-          title="A shared workspace's own storage cap. It counts against nobody's personal quota; the per-file limit is the server default.">
+        <Row icon={HardDriveIcon} label={t("Workspace quota")} hint={t("total uploads · blank or 0 = unlimited")}
+          title={t("A shared workspace's own storage cap. It counts against nobody's personal quota.")}>
           <UnitInput
-            unit="MB" min={0} placeholder="unlimited" value={info.quota_mb ?? ""}
+            unit="MB" min={0} placeholder={t("unlimited")} value={info.quota_mb ?? ""}
             onCommit={(raw) => {
               const n = raw.trim() === "" ? 0 : Number.parseInt(raw, 10);
               if (!Number.isFinite(n) || n < 0) return;
@@ -158,11 +197,13 @@ export function AccessRows({ info, canEdit, onUpdate }) {
 export function StorageRow({ quota, me }) {
   if (!quota) return null;
   const who = quota.account
-    ? `${fmtBytes(quota.workspace_bytes)} here · counts against ${quota.account === me ? "your" : `${quota.account}'s`} storage`
-    : quota.quota_mb ? `this workspace's own quota · ${quota.quota_mb} MB` : "this workspace's own quota · unlimited";
+    ? quota.account === me
+      ? t("{workspace_bytes} here · counts against your storage", { workspace_bytes: fmtBytes(quota.workspace_bytes) })
+      : t("{workspace_bytes} here · counts against {account}'s storage", { workspace_bytes: fmtBytes(quota.workspace_bytes), account: quota.account })
+    : quota.quota_mb ? t("this workspace's own quota · {quota_mb} MB", { quota_mb: quota.quota_mb }) : t("this workspace's own quota · unlimited");
   return (
-    <Row icon={DatabaseIcon} label="Storage" hint={who}
-      title="Uploads into a personal workspace count against its account's quota, together with the account's other personal workspaces; a shared workspace has its own optional quota set by an admin.">
+    <Row icon={DatabaseIcon} label={t("Storage")} hint={who}
+      title={t("Uploads into a personal workspace count against its account's quota, together with the account's other personal workspaces; a shared workspace has its own optional quota set by an admin.")}>
       {quota.account
         ? <QuotaMeter usedBytes={quota.used_bytes} quotaMb={quota.quota_mb} />
         : <span className="settingDesc">{fmtBytes(quota.workspace_bytes)}</span>}
@@ -170,44 +211,76 @@ export function StorageRow({ quota, me }) {
   );
 }
 
+// The roles an invitation by e-mail can carry (the server's INVITE_ROLES):
+// ownership goes only to someone already here.
+const EMAIL_ROLE_OPTIONS = ROLE_OPTIONS.filter(([r]) => r !== "owner");
+
 // The explicit members, each with a role menu and a remove button
 // (owners). `me` marks "you"; the last owner cannot go; leaving yourself
-// is an action row of the dialog, not a button on your own row.
-export function MembersList({ info, me, canManage, busy, onSetRole, onRemove }) {
+// is an action row of the dialog, not a button on your own row. A member
+// whose Gamma Cloud username is not their name here (a `tim-2`) shows it
+// (`cloud`). The invitations still waiting (`pending: true`) follow, tagged:
+// by Gamma Cloud username, with only a withdraw button (`onCancel`); by
+// e-mail (an `email`, no `username`), with their role, a resend (`onResend`)
+// and a withdraw (`onCancel` too). Only an owner's or an admin's payload
+// lists those by e-mail: nobody else gets the addresses.
+export function MembersList({ info, me, canManage, busy, onSetRole, onRemove, onCancel, onSetEmailRole, onResend }) {
   const members = info?.members || [];
-  const owners = members.filter((m) => m.role === "owner").length;
+  const owners = members.filter((m) => m.role === "owner" && !m.pending).length;
   return members.map((m) => {
-    const self = m.username === me;
+    if (m.email) {
+      return (
+        <PersonRow key={`email:${m.id}`} name={m.email} tag={t("invited")} icon={MailIcon}
+          sub={[ROLE_OPTIONS.find(([r]) => r === m.role)?.[1] || m.role,
+            m.added_by ? t("invited by {name}", { name: m.added_by }) : "", inviteExpiry(m)].filter(Boolean).join(" · ")}>
+          {canManage ? (
+            <>
+              <MenuSelect
+                value={m.role} label={t("Role")} options={EMAIL_ROLE_OPTIONS}
+                onChange={(r) => { if (r !== m.role) onSetEmailRole(m.id, r); }}
+              />
+              <EmailInviteButtons email={m.email} busy={busy} onResend={() => onResend(m)} onWithdraw={() => onCancel(m)} />
+            </>
+          ) : null}
+        </PersonRow>
+      );
+    }
+    const self = m.username === me && !m.pending;
     const stuck = m.role === "owner" && owners <= 1;
     return (
-      <div key={m.username} className="aiProvRow">
+      <div key={m.pending ? `pending:${m.subject}` : m.username} className="aiProvRow">
         <span className={`aiProvAvatar ${m.role === "owner" ? "active" : ""}`}>
-          {m.role === "owner" ? <ShieldIcon size={15} /> : <UserIcon size={15} />}
+          {m.role === "owner" ? <ShieldIcon size={16} /> : <UserIcon size={16} />}
         </span>
         <span className="aiProvMeta">
           <span className="aiProvName">
             {m.username}
-            {self ? <span className="uiTag">you</span> : null}
+            {self ? <span className="uiTag">{t("you")}</span> : null}
+            {m.pending ? <span className="uiTag" title={t("Invited by Gamma Cloud username; joins on their first sign-in to this server")}>{t("pending")}</span> : null}
           </span>
           <span className="aiProvDesc">
             {ROLE_OPTIONS.find(([r]) => r === m.role)?.[1] || m.role}
-            {m.added_by && m.added_by !== m.username ? ` · invited by ${m.added_by}` : ""}
+            {m.cloud && !m.pending ? t(" · Gamma Cloud {name}", { name: m.cloud }) : ""}
+            {m.added_by && m.added_by !== m.username ? t(" · invited by {added_by}", { added_by: m.added_by }) : ""}
           </span>
         </span>
         <span className="aiProvActions">
-          {canManage ? (
+          {canManage && !m.pending ? (
             <MenuSelect
-              value={m.role} label="Role" options={ROLE_OPTIONS}
+              value={m.role} label={t("Role")} options={ROLE_OPTIONS}
               onChange={(r) => { if (r !== m.role) onSetRole(m.username, r); }}
             />
           ) : null}
-          {canManage && !self && !stuck ? (
+          {canManage && (m.pending || (!self && !stuck)) ? (
             <button
               className="uiBtn sm iconSq" disabled={busy}
-              title={`Remove ${m.username}`} aria-label="Remove"
-              onClick={() => onRemove(m.username)}
+              title={m.pending
+                ? t("Withdraw the invitation to {who}", { who: m.username })
+                : t("Remove {username}", { username: m.username })}
+              aria-label={t("Remove")}
+              onClick={() => (m.pending ? onCancel(m) : onRemove(m.username))}
             >
-              <Trash2Icon size={13} />
+              <Trash2Icon size={16} />
             </button>
           ) : null}
         </span>
@@ -216,31 +289,64 @@ export function MembersList({ info, me, canManage, busy, onSetRole, onRemove }) 
   });
 }
 
-// Invite: pick an account from the directory, choose a role.
-export function InviteDialog({ name, accounts, exclude, busy, error, onSubmit, onClose }) {
+// Invite: pick an account from the directory, choose a role. With `email`
+// (useEmailInvites) a person with no account here can be named by their
+// address instead: a mail's link makes them a Gamma Cloud account or signs
+// them in with theirs, and they join through it as an editor or a viewer,
+// never an owner.
+// onSubmit(who, role, via) — via is "local" (a username) or "email".
+const INVITE_VIA = [["local", t("On this server")], ["email", t("E-mail")]];
+
+export function InviteDialog({ name, accounts, exclude, email, busy, error, onSubmit, onClose }) {
+  const [via, setVia] = React.useState("local");
   const [username, setUsername] = React.useState("");
+  const [address, setAddress] = React.useState("");
   const [role, setRole] = React.useState("editor");
+  const byEmail = email && via === "email";
+  const who = byEmail ? (looksLikeEmail(address) ? address.trim() : "") : username;
+  const submit = () => { if (who && !busy) onSubmit(who, role, byEmail ? "email" : "local"); };
+  function pickVia(next) {
+    setVia(next);
+    if (next === "email" && role === "owner") setRole("editor");
+  }
   return (
-    <SubDialog title={`Invite to ${name}`} onClose={onClose} draft={{ username, role }}>
+    <SubDialog title={t("Invite to {name}", { name: name })} onClose={onClose} draft={{ username, address, role }}>
       <div className="settingsForm">
-        <Field label="Account" hint="anyone with an account on this server">
-          <AccountPicker accounts={accounts} exclude={exclude} value={username} onChange={setUsername} autoFocus />
-        </Field>
-        <Field label="Role" hint="owners manage members; editors write; viewers read">
-          <MenuSelect value={role} label="Role" options={ROLE_OPTIONS} block onChange={setRole} />
+        {email ? (
+          <Field label={t("Find by")}>
+            <Segmented value={via} onChange={pickVia} options={INVITE_VIA} disabled={busy} />
+          </Field>
+        ) : null}
+        {byEmail ? (
+          <Field label={t("E-mail address")} hint={t("They get a link to join with a Gamma Cloud account")}>
+            <input
+              className="aiKeyInput" type="email" autoFocus spellCheck={false} autoCapitalize="none"
+              placeholder="name@example.org" value={address}
+              onChange={(e) => setAddress(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter" && !composing(e)) submit(); }}
+            />
+          </Field>
+        ) : (
+          <Field label={t("Account")} hint={t("Anyone with an account on this server")}>
+            <AccountPicker accounts={accounts} exclude={exclude} value={username} onChange={setUsername} autoFocus />
+          </Field>
+        )}
+        <Field label={t("Role")} hint={byEmail ? t("Editors write; viewers read") : t("Owners manage members; editors write; viewers read")}>
+          <MenuSelect value={role} label={t("Role")} options={byEmail ? EMAIL_ROLE_OPTIONS : ROLE_OPTIONS} block onChange={setRole} />
         </Field>
         {error ? <div className="settingsPaneHint aiKeysError">{error}</div> : null}
-        <div className="reportModalBtns">
-          <button className="uiBtn" onClick={onClose}>Cancel</button>
-          <button className="uiBtn primary" disabled={busy || !username} onClick={() => onSubmit(username, role)}>Invite</button>
-        </div>
+        <DialogButtons footnote={who ? null : byEmail ? t("Type their e-mail address to continue.") : t("Pick an account to continue.")}>
+          <button className="uiBtn" onClick={onClose}>{t("Cancel")}</button>
+          <button className="uiBtn primary" disabled={busy || !who} onClick={submit}>{t("Invite")}</button>
+        </DialogButtons>
       </div>
     </SubDialog>
   );
 }
 
-// A one-field dialog: rename, or name a new workspace.
-export function NameDialog({ title, label, hint, initial, submitLabel, busy, error, onSubmit, onClose }) {
+// A one-field dialog: rename, or name a new workspace. `children`: what it
+// says under the field (a warning, a note).
+export function NameDialog({ title, label, hint, initial, submitLabel, busy, error, onSubmit, onClose, children }) {
   const [name, setName] = React.useState(initial || "");
   return (
     <SubDialog title={title} onClose={onClose} draft={name}>
@@ -249,36 +355,48 @@ export function NameDialog({ title, label, hint, initial, submitLabel, busy, err
           <input
             className="aiKeyInput" type="text" autoFocus value={name}
             onChange={(e) => setName(e.target.value)}
-            onKeyDown={(e) => { if (e.key === "Enter" && name.trim()) onSubmit(name.trim()); }}
+            onKeyDown={(e) => { if (e.key === "Enter" && !composing(e) && name.trim()) onSubmit(name.trim()); }}
           />
         </Field>
+        {children}
         {error ? <div className="settingsPaneHint aiKeysError">{error}</div> : null}
-        <div className="reportModalBtns">
-          <button className="uiBtn" onClick={onClose}>Cancel</button>
+        <DialogButtons footnote={name.trim() ? null : t("Type a name to continue.")}>
+          <button className="uiBtn" onClick={onClose}>{t("Cancel")}</button>
           <button className="uiBtn primary" disabled={busy || !name.trim()} onClick={() => onSubmit(name.trim())}>{submitLabel}</button>
-        </div>
+        </DialogButtons>
       </div>
     </SubDialog>
   );
 }
 
-// One workspace, everything its owner (or, with `admin`, a server admin)
-// can do to it, in the settings-row grammar: General (name, storage),
-// Access (shared; admins edit, owners read), Members (shared), Actions
-// (default, kind, join, leave, delete — each a labelled row with a hint).
-// `canOpen` / `onOpen` wire the Open button; `onLeft` fires after the
-// caller leaves or deletes it (the pane switches away if it was the open
-// one). `personalCount` hides Delete on an account's last personal workspace.
-function WorkspacePage({ title, onClose, children }) {
+// The Manage page as a page of Settings → Workspaces: one breadcrumb head
+// "Workspaces › <name>" whose first crumb goes back.
+function WorkspacePage({ title, subtitle, action, onClose, children }) {
   return <>
-    <button className="uiBtn sm settingsInlineLink" onClick={onClose}>Back to workspaces</button>
-    <PaneHead icon={UsersIcon} title={title}>Workspace settings</PaneHead>
+    <PaneHead icon={FoldersIcon} title={title} action={action}
+      crumbs={[{ label: t("Workspaces"), ariaLabel: t("Back to workspaces"), onClick: onClose }]}>{subtitle}</PaneHead>
     {children}
   </>;
 }
 
-export function ManageWorkspaceDialog({ wsId, me, admin, accounts, confirm, setStatus, canOpen, onOpen, onClose, onLeft, personalCount, inline = false }) {
+// One workspace, everything its owner (or, with `admin`, a server admin)
+// can do to it, in the settings-row grammar: General (name, storage,
+// default, duplicate, kind, join), Access (shared; admins edit, owners read),
+// Members (shared) and the Danger zone (leave, delete — each hint says what
+// is lost). `onDuplicate` opens the Duplicate dialog (Settings → Workspaces
+// passes it; the admin's Server pane does not, so the row is not there).
+// `canOpen` / `onOpen` wire the Open button; `onLeft` fires after the
+// caller leaves it (the pane switches away if it was the open one). Delete
+// starts a background job on `tasks` (workspace-delete), whose row shows
+// its progress; App says how it ended (useAppJobs). `personalCount` hides
+// Delete on an account's last personal workspace.
+// `inline` (Settings → Workspaces) makes it a WorkspacePage with Open
+// workspace at the head's right and no footer — every row saves at once.
+// Elsewhere it is a SubDialog.
+export function ManageWorkspaceDialog({ wsId, me, admin, accounts, tasks, confirm, setStatus, canOpen, onOpen, onClose, onLeft, onDuplicate, personalCount, inline = false }) {
   const ws = useWorkspace(wsId);
+  const deleting = useActiveJobs(tasks, "workspace-delete", "ws").has(wsId);
+  const emailInvites = useEmailInvites();
   const [renaming, setRenaming] = React.useState(false);
   const [inviting, setInviting] = React.useState(false);
   const info = ws.info;
@@ -286,46 +404,78 @@ export function ManageWorkspaceDialog({ wsId, me, admin, accounts, confirm, setS
   const mine = isPersonal && info?.personal_of === me;
   const isOwner = info?.role === "owner";
   const manages = isOwner || admin;
-  const explicitMember = (info?.members || []).some((m) => m.username === me);
-  const soleOwner = (info?.members || []).filter((m) => m.role === "owner").length <= 1 && isOwner;
+  const members = (info?.members || []).filter((m) => !m.pending); // pending invitations are not members yet
+  const explicitMember = members.some((m) => m.username === me);
+  const soleOwner = members.filter((m) => m.role === "owner").length <= 1 && isOwner;
 
   const done = (msg) => { if (msg) setStatus(msg); };
 
   async function saveName(name) {
     const d = await ws.update({ name });
-    if (d) { setRenaming(false); done(`Renamed to ${d.name}.`); }
+    if (d) { setRenaming(false); done(t("Renamed to {name}.", { name: d.name })); }
   }
 
-  async function invite(username, role) {
-    const d = await ws.setRole(username, role);
-    if (d) { setInviting(false); done(`${username} can now ${role === "viewer" ? "view" : role === "editor" ? "edit" : "manage"} ${d.name}.`); }
+  // `who` is a username, or with `via` "email" an address, which is always
+  // mailed: whoever has it, someone here too, joins through the link.
+  async function invite(who, role, via) {
+    const verb = role === "viewer" ? t("view") : role === "editor" ? t("edit") : t("manage");
+    if (via === "email") {
+      if (await ws.inviteEmail(who, role)) { setInviting(false); done(t("Invitation sent to {email}.", { email: who })); }
+      return;
+    }
+    const d = await ws.setRole(who, role);
+    if (d) { setInviting(false); done(t("{username} can now {verb} {name}.", { username: who, verb, name: d.name })); }
+  }
+
+  // A waiting invitation withdrawn: by Gamma Cloud username (its subject),
+  // or by e-mail (its id; the mailed link stops working).
+  function cancelInvite(m) {
+    const who = m.email || m.username;
+    confirm({
+      title: T("Withdraw invitation"),
+      message: t("Withdraw the invitation to {who} for \"{name}\"?", { who, name: info?.name }),
+      confirmLabel: t("Withdraw"), danger: true,
+      onConfirm: async () => {
+        const d = await (m.email ? ws.withdrawEmail(m.id) : ws.cancelInvite(m.subject));
+        if (d) done(t("Withdrew the invitation to {who}.", { who }));
+      },
+    });
+  }
+
+  async function resendInvite(m) {
+    const d = await ws.resendEmail(m.id);
+    if (d) done(t("Sent the invitation to {email} again.", { email: m.email }));
   }
 
   function remove(username) {
     const leaving = username === me;
     confirm({
-      title: leaving ? "Leave workspace" : "Remove member",
+      title: leaving ? t("Leave workspace") : t("Remove member"),
       message: leaving
-        ? `Leave "${info?.name}"? You will need a new invitation to come back.`
-        : `Remove ${username} from "${info?.name}"? They keep nothing from it.`,
-      confirmLabel: leaving ? "Leave" : "Remove", danger: true,
+        ? t("Leave \"{name}\"? You will need a new invitation to come back.", { name: info?.name })
+        : t("Remove {username} from \"{name}\"? They keep nothing from it.", { username, name: info?.name }),
+      confirmLabel: leaving ? t("Leave") : t("Remove"), danger: true,
       onConfirm: async () => {
         const d = await ws.removeMember(username);
         if (!d) return;
         if (leaving) { onClose(); onLeft?.(wsId); return; }
-        done(`Removed ${username}.`);
+        done(t("Removed {username}.", { username }));
       },
     });
   }
 
   function destroy() {
     confirm({
-      title: "Delete workspace",
-      message: `Delete "${info?.name}" with ALL its pages, PDFs, chats and backups${isPersonal ? "" : ", for every member"}? This can't be undone.`,
-      confirmLabel: "Delete", danger: true,
+      title: T("Delete workspace"),
+      message: t("Delete \"{name}\" with ALL its pages, PDFs, chats and backups{member}? The server keeps one final copy of it, which an administrator can restore.", { name: info?.name, member: isPersonal ? "" : t(", for every member") }),
+      confirmLabel: t("Delete"), danger: true,
+      // The dialog closes once the start is answered; a refused one keeps
+      // it open with why.
       onConfirm: async () => {
-        const d = await ws.destroy();
-        if (d) { done(d.warning || `Deleted ${info?.name}.`); onClose(); onLeft?.(wsId); }
+        try {
+          await tasks.start("workspace-delete", { ws: wsId }, { pill: true });
+          onClose();
+        } catch (err) { ws.setError(err.message); }
       },
     });
   }
@@ -333,123 +483,144 @@ export function ManageWorkspaceDialog({ wsId, me, admin, accounts, confirm, setS
   function convert(kind) {
     const toShared = kind === "shared";
     confirm({
-      title: toShared ? "Convert to shared workspace" : "Convert to personal workspace",
+      title: toShared ? t("Convert to shared workspace") : t("Convert to personal workspace"),
       message: toShared
-        ? `Make "${info?.name}" a shared workspace? ${info?.personal_of} stays its owner and can invite people; it stops counting against their storage. If it is their default, another personal workspace becomes the default.`
-        : `Make "${info?.name}" ${info?.members?.[0]?.username}'s personal workspace? It becomes private, its own quota is cleared, and it counts against their storage.`,
-      confirmLabel: "Convert",
+        ? t("Make \"{name}\" a shared workspace? {personal_of} stays its owner and can invite people; it stops counting against their storage. If it is their default, another personal workspace becomes the default.", { name: info?.name, personal_of: info?.personal_of })
+        : t("Make \"{name}\" {username}'s personal workspace? It becomes private, its own quota is cleared, and it counts against their storage.", { name: info?.name, username: members[0]?.username }),
+      confirmLabel: t("Convert"),
       onConfirm: async () => {
         const d = await ws.update({ kind });
-        if (d) done(`${d.name} is now a ${d.kind} workspace.`);
+        if (d) done(t("{name} is now a {kind} workspace.", { name: d.name, kind: d.kind === "shared" ? t("shared") : t("personal") }));
       },
     });
   }
 
-  const title = info?.name || "Workspace";
+  const title = info?.name || t("Workspace");
   const subtitle = !info ? "" : isPersonal
-    ? (mine ? `Your personal workspace${info.default ? " · your default" : ""}` : `${info.personal_of}'s personal workspace${info.default ? " · their default" : ""}`)
-    : `${info.access === "public" ? "Public" : "Shared"} workspace · ${info.role ? `you ${ROLE_TEXT[info.role]}` : "you manage it as an admin"}`;
+    ? (mine ? t("Your personal workspace{default}", { default: info.default ? t(" · your default") : "" }) : t("{personal_of}'s personal workspace{default}", { personal_of: info.personal_of, default: info.default ? t(" · their default") : "" }))
+    : [info.access === "public" ? t("Public workspace") : t("Shared workspace"),
+      info.role ? ROLE_TEXT[info.role] : t("you manage it as an admin"),
+      tn("{n} member", "{n} members", members.length)].join(" · ");
   const canDelete = manages && (!isPersonal || personalCount == null || personalCount > 1);
+  const canLeave = !isPersonal && explicitMember && !soleOwner;
 
   const Surface = inline ? WorkspacePage : SubDialog;
+  const surface = inline ? {
+    subtitle,
+    action: canOpen ? <button className="uiBtn sm" onClick={onOpen}>{t("Open workspace")}</button> : null,
+  } : {};
   return (
-    <Surface title={title} onClose={onClose}>
+    <Surface title={title} onClose={onClose} {...surface}>
       <div className="settingsForm">
-        {subtitle ? <div className="settingsPaneHint">{subtitle}</div> : null}
-        {!info && !ws.error ? <Empty icon={UsersIcon}>Loading…</Empty> : null}
+        {!inline && subtitle ? <div className="settingsPaneHint">{subtitle}</div> : null}
+        {!info && !ws.error ? <Empty icon={UsersIcon}>{t("Loading…")}</Empty> : null}
         {info ? (
           <>
-            <Section title="General">
-              <Row icon={PenIcon} label="Name" hint={info.name}>
-                {manages ? <button className="uiBtn sm" disabled={ws.busy} onClick={() => setRenaming(true)}>Rename</button> : null}
+            <Section title={t("General")}>
+              <Row icon={PenIcon} label={t("Name")} hint={info.name}>
+                {manages ? <button className="uiBtn sm" disabled={ws.busy} onClick={() => setRenaming(true)}>{t("Rename")}</button> : null}
               </Row>
               <StorageRow quota={info.quota} me={me} />
-            </Section>
-            {!isPersonal ? (
-              <Section title="Access">
-                <AccessRows info={info} canEdit={!!admin} onUpdate={async (patch) => {
-                  const d = await ws.update(patch);
-                  if (d && patch.access) done(d.access === "public" ? `${d.name} is open to everyone on this server.` : `${d.name} is private.`);
-                  else if (d && "quota_mb" in patch) done(d.quota_mb ? `Workspace quota set to ${d.quota_mb} MB.` : "Workspace quota removed.");
-                }} />
-                {!admin ? <div className="settingsPaneHint">Access and the workspace's quota are set by a server admin.</div> : null}
-              </Section>
-            ) : null}
-            {!isPersonal ? (
-              <Section
-                title="Members"
-                action={manages ? (
-                  <button className="uiBtn sm" disabled={ws.busy} onClick={() => { ws.setError(""); setInviting(true); }}>
-                    <PlusIcon size={13} /> Invite
-                  </button>
-                ) : null}
-              >
-                <MembersList info={info} me={me} canManage={manages} busy={ws.busy} onSetRole={ws.setRole} onRemove={remove} />
-                {info.access === "public" && !explicitMember ? (
-                  <div className="settingsPaneHint">You are in because the workspace is public — everyone on this server is.</div>
-                ) : manages ? (
-                  <div className="settingsPaneHint">Naming someone Owner hands the workspace on; the role menu is how ownership moves.</div>
-                ) : null}
-              </Section>
-            ) : null}
-            <Section title="Actions">
               {mine && !info.default ? (
-                <Row icon={CheckIcon} label="Default workspace" hint="where the extension and plain links land"
-                  title="Requests that name no workspace — the browser extension's clips, older clients, a link without a workspace — land in your default workspace.">
-                  <button className="uiBtn sm" disabled={ws.busy} onClick={async () => { const d = await ws.update({ default: true }); if (d) done(`${d.name} is now your default workspace.`); }}>
-                    Make default
+                <Row icon={CheckIcon} label={t("Default workspace")} hint={t("where requests that name no workspace land")}
+                  title={t("Requests that name no workspace — the browser extension unless its own picker names one, older clients, a link without a workspace — land in your default workspace.")}>
+                  <button className="uiBtn sm" disabled={ws.busy} onClick={async () => { const d = await ws.update({ default: true }); if (d) done(t("{name} is now your default workspace.", { name: d.name })); }}>
+                    {t("Make default")}
                   </button>
                 </Row>
               ) : null}
               {isPersonal && !admin ? (
-                <Row icon={UsersIcon} label="Sharing" hint="a personal workspace is just you"
-                  title="Share a page with a link, or ask a server admin for a shared workspace to work with others.">
-                  <span className="settingDesc">page links only</span>
+                <Row icon={UsersIcon} label={t("Sharing")} hint={t("a personal workspace is just you")}
+                  title={t("Share a page with a link, or ask a server admin for a shared workspace to work with others.")}>
+                  <span className="settingDesc">{t("page links only")}</span>
+                </Row>
+              ) : null}
+              {onDuplicate ? (
+                <Row icon={DuplicateIcon} label={t("Duplicate")} hint={t("a new personal workspace with a copy of every page")}
+                  title={t("A new personal workspace of yours with a copy of every page; this one stays as it is")}>
+                  <button className="uiBtn sm" disabled={ws.busy || deleting} onClick={onDuplicate}>{t("Duplicate…")}</button>
                 </Row>
               ) : null}
               {admin && isPersonal ? (
-                <Row icon={UsersIcon} label="Convert to shared" hint="let people in; the owner stays owner, it stops counting against them">
-                  <button className="uiBtn sm" disabled={ws.busy} onClick={() => convert("shared")}>Make shared</button>
+                <Row icon={UsersIcon} label={t("Convert to shared")} hint={t("let people in; the owner stays owner, it stops counting against them")}>
+                  <button className="uiBtn sm" disabled={ws.busy} onClick={() => convert("shared")}>{t("Make shared")}</button>
                 </Row>
               ) : null}
-              {admin && !isPersonal && info.members?.length === 1 ? (
-                <Row icon={UserIcon} label="Convert to personal" hint={`hand it to ${info.members[0].username} as a personal workspace`}>
-                  <button className="uiBtn sm" disabled={ws.busy} onClick={() => convert("personal")}>Make personal</button>
+              {admin && !isPersonal && members.length === 1 ? (
+                <Row icon={UserIcon} label={t("Convert to personal")} hint={t("hand it to {username} as a personal workspace", { username: members[0].username })}>
+                  <button className="uiBtn sm" disabled={ws.busy} onClick={() => convert("personal")}>{t("Make personal")}</button>
                 </Row>
               ) : null}
               {admin && !isPersonal && !explicitMember ? (
-                <Row icon={ShieldIcon} label="Join as owner" hint={info.access === "public" ? "everyone can already open it; this adds you as an owner" : "add yourself so you can open it"}>
-                  <button className="uiBtn sm" disabled={ws.busy} onClick={async () => { const d = await ws.setRole(me, "owner"); if (d) done(`You now own ${d.name}.`); }}>
-                    Join
+                <Row icon={ShieldIcon} label={t("Join as owner")} hint={info.access === "public" ? t("everyone can already open it; this adds you as an owner") : t("add yourself so you can open it")}>
+                  <button className="uiBtn sm" disabled={ws.busy} onClick={async () => { const d = await ws.setRole(me, "owner"); if (d) done(t("You now own {name}.", { name: d.name })); }}>
+                    {t("Join")}
                   </button>
                 </Row>
               ) : null}
-              {!isPersonal && explicitMember && !soleOwner ? (
-                <Row icon={LogOutIcon} label="Leave" hint="you will need a new invitation to come back">
-                  <button className="uiBtn sm" disabled={ws.busy} onClick={() => remove(me)}>Leave</button>
-                </Row>
-              ) : null}
-              {canDelete ? (
-                <Row icon={Trash2Icon} label="Delete workspace" hint={isPersonal ? "everything in it, and its backups" : "everything in it, for every member"}>
-                  <button className="uiBtn sm danger" disabled={ws.busy} onClick={destroy}>Delete…</button>
-                </Row>
-              ) : null}
             </Section>
+            {!isPersonal ? (
+              <Section title={t("Access")}>
+                <AccessRows info={info} canEdit={!!admin} onUpdate={async (patch) => {
+                  const d = await ws.update(patch);
+                  if (d && patch.access) done(d.access === "public" ? t("{name} is open to everyone on this server.", { name: d.name }) : t("{name} is private.", { name: d.name }));
+                  else if (d && "quota_mb" in patch) done(d.quota_mb ? t("Workspace quota set to {quota_mb} MB.", { quota_mb: d.quota_mb }) : t("Workspace quota removed."));
+                }} />
+                {!admin ? <div className="settingsPaneHint">{t("Access and the workspace's quota are set by a server admin.")}</div> : null}
+              </Section>
+            ) : null}
+            {!isPersonal ? (
+              <Section
+                title={t("Members")}
+                action={manages ? (
+                  <button className="uiBtn sm" disabled={ws.busy} onClick={() => { ws.setError(""); setInviting(true); }}>
+                    <PlusIcon size={14} /> {t("Invite")}
+                  </button>
+                ) : null}
+              >
+                <MembersList info={info} me={me} canManage={manages} busy={ws.busy} onSetRole={ws.setRole} onRemove={remove}
+                  onCancel={cancelInvite} onSetEmailRole={ws.setEmailRole} onResend={resendInvite} />
+                {info.access === "public" && !explicitMember ? (
+                  <div className="settingsPaneHint">{t("You are in because the workspace is public — everyone on this server is.")}</div>
+                ) : manages ? (
+                  <div className="settingsPaneHint">{t("To hand this workspace over, make someone else Owner.")}</div>
+                ) : null}
+              </Section>
+            ) : null}
+            {canLeave || canDelete ? (
+              <Section title={t("Danger zone")} tone="danger">
+                {canLeave ? (
+                  <Row icon={LogOutIcon} label={t("Leave")} hint={t("You lose access until someone invites you again.")}>
+                    <button className="uiBtn sm danger" disabled={ws.busy} onClick={() => remove(me)}>{t("Leave…")}</button>
+                  </Row>
+                ) : null}
+                {canDelete ? (
+                  <Row icon={Trash2Icon} label={t("Delete workspace")} hint={isPersonal
+                    ? t("Deletes every page, PDF, chat and backup in it; the server keeps one final copy.")
+                    : tn("Deletes every page, PDF, chat and backup in it, for its {n} member; the server keeps one final copy.",
+                      "Deletes every page, PDF, chat and backup in it, for all {n} members; the server keeps one final copy.", members.length)}>
+                    <button className="uiBtn sm danger" disabled={ws.busy || deleting} onClick={destroy}>{t("Delete…")}</button>
+                  </Row>
+                ) : null}
+              </Section>
+            ) : null}
           </>
         ) : null}
         {ws.error && !inviting && !renaming ? <div className="settingsPaneHint aiKeysError">{ws.error}</div> : null}
-        <div className="reportModalBtns">
-          {canOpen || explicitMember ? <button className="uiBtn" onClick={onOpen}>Open</button> : null}
-          <button className="uiBtn primary" onClick={onClose}>Done</button>
-        </div>
+        {!inline ? (
+          <div className="reportModalBtns">
+            {canOpen || explicitMember ? <button className="uiBtn" onClick={onOpen}>{t("Open")}</button> : null}
+            <button className="uiBtn primary" onClick={onClose}>{t("Done")}</button>
+          </div>
+        ) : null}
       </div>
       {renaming ? (
-        <NameDialog title="Rename workspace" label="Name" initial={info?.name} submitLabel="Save"
+        <NameDialog title={t("Rename workspace")} label={t("Name")} initial={info?.name} submitLabel={t("Save")}
           busy={ws.busy} error={ws.error} onSubmit={saveName} onClose={() => { setRenaming(false); ws.setError(""); }} />
       ) : null}
       {inviting ? (
         <InviteDialog
-          name={title} accounts={accounts} exclude={(info?.members || []).map((m) => m.username)}
+          name={title} accounts={accounts} exclude={members.map((m) => m.username)} email={emailInvites}
           busy={ws.busy} error={ws.error} onSubmit={invite} onClose={() => { setInviting(false); ws.setError(""); }}
         />
       ) : null}
@@ -457,49 +628,82 @@ export function ManageWorkspaceDialog({ wsId, me, admin, accounts, confirm, setS
   );
 }
 
-// The Export / Import menus every workspace row carries. Export downloads
-// an /api/export zip of that workspace; Import restores or merges one into
-// it (owners restore, editors merge).
 // One "Data" menu per workspace row: export (everything / databases) and,
-// for editors and owners, import (merge / restore).
-export function WorkspaceDataMenus({ w, exportWorkspace, importWorkspace, closeSettings }) {
+// for editors and owners, import (merge / restore). Export downloads an
+// /api/export zip of that workspace; Import restores or merges one into it
+// (owners restore, editors merge). Duplicate… is in Manage.
+export function WorkspaceDataMenus({ w, exportWorkspace, importWorkspace, closeSettings, disabled }) {
   const run = (fn) => { closeSettings?.(); fn(); }; // progress shows in the status pill, the confirm wants the screen
   const items = [
-    { icon: ExportIcon, label: "Export everything (.zip)", title: `A zip of ${w.name}: its databases + every uploaded PDF`,
+    { icon: ExportIcon, label: T("Export everything (.zip)"), title: t("A zip of {name}: its databases + every uploaded PDF", { name: w.name }),
       onClick: () => run(() => exportWorkspace(w.id, true)) },
-    { icon: DatabaseIcon, label: "Export databases only (.zip)", title: "A small zip with just the databases — no uploaded PDFs",
+    { icon: DatabaseIcon, label: T("Export databases only (.zip)"), title: T("A small zip with just the databases — no uploaded PDFs"),
       onClick: () => run(() => exportWorkspace(w.id, false)) },
   ];
   if (w.role !== "viewer") {
-    items.push({ icon: PlusIcon, label: "Merge a backup into it…", title: "Add the backup's pages that are not there yet; nothing existing changes",
+    items.push({ icon: PlusIcon, label: T("Merge a backup into it…"), title: T("Add the backup's pages that are not there yet; nothing existing changes"),
       onClick: () => run(() => importWorkspace(w.id, "merge")) });
-    if (w.role === "owner") items.push({ icon: ImportIcon, label: "Restore from a backup (replace)…", title: `Replace ${w.name}'s pages and chats with a backup zip`,
+    if (w.role === "owner") items.push({ icon: ImportIcon, label: T("Restore from a backup (replace)…"), title: t("Replace {name}'s pages and chats with a backup zip", { name: w.name }), danger: true,
       onClick: () => run(() => importWorkspace(w.id, "replace")) });
   }
-  return <ActionMenu label="Data" icon={DatabaseIcon} items={items} />;
+  return <ActionMenu label={t("Data")} icon={DatabaseIcon} items={items} disabled={disabled} />;
 }
 
-export function WorkspacesSettings({ value, onServer }) {
+// Duplicate… a workspace (`w`, a row of GET /workspaces/mine): the name of
+// the new personal workspace, and what the copy leaves behind — the link to
+// Zotero or the clone's origin, the members, and the PDFs still in Zotero,
+// which the server counts first (exportApi.js copyPreview).
+export function DuplicateDialog({ w, onSubmit, onClose }) {
+  const [waiting, setWaiting] = React.useState(0);
+  React.useEffect(() => {
+    let live = true;
+    copyPreview({ ws: w.id }).then((p) => { if (live) setWaiting(p.zotero_pdfs || 0); }, () => {});
+    return () => { live = false; };
+  }, [w.id]);
+  const left = w.zotero_of || w.zotero_detached ? t("The copy is not linked to Zotero: what changes in it stays in it.")
+    : w.mirror_of || w.mirror_detached ? t("The copy is no clone: what changes in it stays on this server.")
+      : !w.personal ? t("Its members are not added: the copy is yours alone.") : "";
+  return (
+    <NameDialog title={t("Duplicate “{name}”", { name: w.name })} label={t("Name of the copy")} initial={duplicateName(w.name)}
+      hint={t("A new personal workspace with a copy of every page of “{name}”, with their notes, highlights, comments and chats. “{name}” stays as it is.", { name: w.name })}
+      submitLabel={t("Duplicate")} onSubmit={onSubmit} onClose={onClose}>
+      {left ? <FormNotice tone="info">{left}</FormNotice> : null}
+      {waiting ? <FormNotice tone="warn">{zoteroPdfsNote(waiting)}</FormNotice> : null}
+    </NameDialog>
+  );
+}
+
+export function WorkspacesSettings({ value, onServer, onAccount }) {
   const { workspace, me, isAdmin, switchWorkspace, refreshSession,
-          exportWorkspace, exportAll, importWorkspace, setStatus, confirm, closeSettings } = value;
-  const [data, setData] = React.useState(null);  // GET /api/workspaces/mine: {workspaces, account}
-  const [error, setError] = React.useState("");
+          exportWorkspace, exportAll, importWorkspace, duplicateWorkspace, tasks, setStatus, confirm, closeSettings } = value;
+  // GET /api/workspaces/mine: {workspaces, account}, the pane's read (settingsReads.js)
+  const { data, error: readError, reload } = useSettingsRead("/workspaces/mine");
+  const [ownError, setError] = React.useState("");
+  const error = ownError || readError;
   const [manage, setManage] = React.useState(null); // workspace id
   const [creating, setCreating] = React.useState(false);
   const [createError, setCreateError] = React.useState("");
+  const [duplicating, setDuplicating] = React.useState(null); // the workspace row Duplicate… is for
   const [busy, setBusy] = React.useState(false);
   const accounts = useAccounts();
   const currentId = workspace?.id;
-  const [mirrors, refreshMirrors] = useMirrors(!!me && me !== "guest");
+  // `value` comes only to a signed-in account that is no guest (App.jsx),
+  // so the account's clones and Zotero links are always read.
+  const [mirrors, refreshMirrors] = useMirrors();
+  const [links, refreshLinks] = useZoteroLinks();
 
   const refresh = React.useCallback(() => {
-    apiJson(`${API}/workspaces/mine`).then(setData).catch((err) => setError(err.message));
-    refreshMirrors();
-  }, [refreshMirrors]);
-  React.useEffect(() => { refresh(); }, [refresh]);
+    reload().then(() => setError(""), (err) => setError(err.message));
+  }, [reload]);
+  // A new clone or link is also a new workspace: read the lists again.
+  const refreshClones = React.useCallback(() => { refreshMirrors(); refreshLinks(); refresh(); }, [refreshMirrors, refreshLinks, refresh]);
+  // So is one deleted, once its job ends (App reads the session again).
+  // A workspace being deleted shows its job and offers nothing else.
+  const deleting = useActiveJobs(tasks, "workspace-delete", "ws");
+  useJobEnd(tasks, ["workspace-delete"], refreshClones);
 
   const all = data?.workspaces || [];
-  const personal = all.filter((w) => w.personal && !w.mirror_of);  // mirrors have their own section
+  const personal = all.filter((w) => w.personal && !w.mirror_of && !w.zotero_of);  // clones and links have their own section, last
   const shared = all.filter((w) => !w.personal);
 
   async function submitCreate(name) {
@@ -519,8 +723,8 @@ export function WorkspacesSettings({ value, onServer }) {
     }
   }
 
-  // After leaving or deleting the open workspace there is nothing to stay
-  // in: go to the default one. Otherwise just refresh the lists.
+  // After leaving the open workspace there is nothing to stay in: go to
+  // the default one. Otherwise just refresh the lists.
   function left(id) {
     if (id === currentId) {
       closeSettings?.();
@@ -534,99 +738,116 @@ export function WorkspacesSettings({ value, onServer }) {
   function row(w) {
     const current = w.id === currentId;
     const isPublic = w.access === "public";
+    const job = deleting.get(w.id);
     return (
       <div key={w.id} className="aiProvRow">
         <span className={`aiProvAvatar ${current ? "active" : ""}`}>
-          {current ? <CheckIcon size={15} /> : w.personal ? <UserIcon size={15} /> : isPublic ? <GlobeIcon size={15} /> : <UsersIcon size={15} />}
+          {current ? <CheckIcon size={16} /> : w.personal ? <UserIcon size={16} /> : isPublic ? <GlobeIcon size={16} /> : <UsersIcon size={16} />}
         </span>
         <span className="aiProvMeta">
           <span className="aiProvName">
             {w.name}
-            {w.default ? <span className="uiTag">default</span> : null}
-            {isPublic ? <span className="uiTag">public</span> : null}
-            {current ? <span className="uiTag">open</span> : null}
+            {w.default ? <span className="uiTag">{t("default")}</span> : null}
+            {isPublic ? <span className="uiTag">{t("public")}</span> : null}
+            {current ? <span className="uiTag">{t("open")}</span> : null}
           </span>
           <span className="aiProvDesc">
-            {w.personal ? "just you" : `${ROLE_LABEL[w.role] || w.role} · ${w.members} member${w.members === 1 ? "" : "s"}`}
+            {w.personal ? t("just you") : `${ROLE_LABEL[w.role] || w.role} · ${tn("{n} member", "{n} members", w.members)}`}
             {` · ${fmtBytes(w.used_bytes)}`}
+            {isAdmin ? <>{" · "}<WorkspaceFolder id={w.id} /></> : null}
           </span>
         </span>
         <span className="aiProvActions">
-          {!current ? <button className="uiBtn sm" onClick={() => { closeSettings?.(); switchWorkspace(w.id); }}>Open</button> : null}
-          <WorkspaceDataMenus w={w} exportWorkspace={exportWorkspace} importWorkspace={importWorkspace} closeSettings={closeSettings} />
-          <button className="uiBtn sm" onClick={() => setManage(w.id)} title={`Manage ${w.name}`}>
-            <PenIcon size={13} /> Manage
+          {!current ? <button className="uiBtn sm" disabled={!!job} onClick={() => { closeSettings?.(); switchWorkspace(w.id); }}>{t("Open")}</button> : null}
+          <WorkspaceDataMenus w={w} exportWorkspace={exportWorkspace} importWorkspace={importWorkspace} closeSettings={closeSettings}
+            disabled={!!job} />
+          <button className="uiBtn sm" disabled={!!job} onClick={() => setManage(w.id)} title={t("Manage {name}", { name: w.name })}>
+            <PenIcon size={14} /> {t("Manage")}
           </button>
         </span>
+        {job ? <div className="aiProvSub"><TaskBlock task={job} tasks={tasks} /></div> : null}
       </div>
     );
   }
 
-  if (manage) return (
-    <ManageWorkspaceDialog inline
-      wsId={manage} me={me} admin={isAdmin} accounts={accounts} confirm={confirm} setStatus={setStatus}
-      canOpen={manage !== currentId} personalCount={personal.length}
-      onOpen={() => { closeSettings?.(); switchWorkspace(manage); }}
-      onClose={() => { setManage(null); refresh(); refreshSession?.(); }}
-      onLeft={left}
-    />
-  );
+  // the copy runs as a job: its progress, and Open once it is done, show in the pill
+  const duplicateDialog = duplicating ? (
+    <DuplicateDialog w={duplicating} onClose={() => setDuplicating(null)}
+      onSubmit={(name) => { setDuplicating(null); closeSettings?.(); duplicateWorkspace(duplicating.id, name); }} />
+  ) : null;
+
+  if (manage) {
+    const managed = all.find((w) => w.id === manage); // its row, which the Duplicate dialog reads
+    return (
+      <>
+        <ManageWorkspaceDialog inline
+          wsId={manage} me={me} admin={isAdmin} accounts={accounts} tasks={tasks} confirm={confirm} setStatus={setStatus}
+          canOpen={manage !== currentId} personalCount={personal.filter((w) => !deleting.has(w.id)).length}
+          onOpen={() => { closeSettings?.(); switchWorkspace(manage); }}
+          onClose={() => { setManage(null); refresh(); refreshSession?.(); }}
+          onLeft={left}
+          onDuplicate={duplicateWorkspace && managed ? () => setDuplicating(managed) : null}
+        />
+        {duplicateDialog}
+      </>
+    );
+  }
 
   return (
     <>
-      <PaneHead icon={UsersIcon} title="Workspaces" />
-      {!data && !error ? <Empty icon={UsersIcon}>Loading…</Empty> : null}
-      {error ? <Empty icon={UsersIcon}>Workspaces unavailable — {error}</Empty> : null}
+      <PaneHead icon={FoldersIcon} title={t("Workspaces")} />
+      {!data && !error ? <Empty icon={UsersIcon} loading>{t("Loading…")}</Empty> : null}
+      {error ? <Empty icon={UsersIcon}>{t("Workspaces unavailable — {error}", { error: error })}</Empty> : null}
       {data ? (
         <>
-          <Section title="Storage">
-            <Row icon={DatabaseIcon} label="Your storage" hint={`all personal workspaces${data.account.max_upload_mb ? ` · max ${data.account.max_upload_mb} MB per file` : ""}`}
-              title="Uploads into your personal workspaces count against your account's quota. Shared workspaces carry their own.">
+          <Section title={t("Storage")}>
+            <Row icon={DatabaseIcon} label={t("Your storage")} hint={t("all personal workspaces")}
+              title={t("Uploads into your personal workspaces count against your account's quota. Shared workspaces carry their own.")}>
               <QuotaMeter usedBytes={data.account.used_bytes} quotaMb={data.account.quota_mb} />
             </Row>
           </Section>
           <Section
-            title="Personal"
+            title={t("Personal")}
             action={(
               <span className="aiProvActions">
                 <ActionMenu
-                  label="Export all" icon={ExportIcon} disabled={!personal.length}
+                  label={t("Export all")} icon={ExportIcon} disabled={!personal.length}
                   items={[
-                    { icon: ExportIcon, label: "Everything (.zip)", title: "One zip holding an export of each personal workspace, PDFs included",
+                    { icon: ExportIcon, label: T("Everything (.zip)"), title: T("One zip holding an export of each personal workspace, PDFs included"),
                       onClick: () => { closeSettings?.(); exportAll(true); } },
-                    { icon: DatabaseIcon, label: "Databases only (.zip)", title: "One zip holding a database-only export of each personal workspace",
+                    { icon: DatabaseIcon, label: T("Databases only (.zip)"), title: T("One zip holding a database-only export of each personal workspace"),
                       onClick: () => { closeSettings?.(); exportAll(false); } },
                   ]}
                 />
                 <button className="uiBtn sm" disabled={busy} onClick={() => { setCreateError(""); setCreating(true); }}>
-                  <PlusIcon size={13} /> New workspace
+                  <PlusIcon size={14} /> {t("New workspace")}
                 </button>
               </span>
             )}
           >
             {personal.map(row)}
           </Section>
-          {!me || me === "guest" ? null : (
-            <MirrorsSection mirrors={mirrors} refresh={refresh} workspaces={all} currentId={currentId}
-              switchWorkspace={switchWorkspace} closeSettings={closeSettings} confirm={confirm} setStatus={setStatus} />
-          )}
-          <Section title="Shared">
+          <Section title={t("Shared")}>
             {shared.length ? shared.map(row) : (
               <Empty icon={UsersIcon}>
-                <span>No shared workspaces yet.</span>
-                {onServer ? <button className="uiBtn sm" onClick={onServer}><PlusIcon size={13} /> New shared workspace</button>
-                  : <span className="settingDesc">An admin makes them.</span>}
+                <span>{t("No shared workspaces yet.")}</span>
+                {onServer ? <button className="uiBtn sm" onClick={onServer}><PlusIcon size={14} /> {t("New shared workspace")}</button>
+                  : <span className="settingDesc">{t("An admin makes them.")}</span>}
               </Empty>
             )}
           </Section>
+          <MirrorsSection mirrors={mirrors} links={links} refresh={refreshClones} workspaces={all} currentId={currentId}
+            switchWorkspace={switchWorkspace} closeSettings={closeSettings} confirm={confirm} setStatus={setStatus} onAccount={onAccount}
+            refreshSession={refreshSession} onDuplicate={duplicateWorkspace ? setDuplicating : null} />
         </>
       ) : null}
 
       {creating ? (
-        <NameDialog title="New personal workspace" label="Name"
-          hint="a separate library of your own — work, life, play"
-          submitLabel="Create and open" busy={busy} error={createError} onSubmit={submitCreate} onClose={() => setCreating(false)} />
+        <NameDialog title={t("New personal workspace")} label={t("Name")}
+          hint={t("A separate library of your own — work, life, play")}
+          submitLabel={t("Create and open")} busy={busy} error={createError} onSubmit={submitCreate} onClose={() => setCreating(false)} />
       ) : null}
+      {duplicateDialog}
     </>
   );
 }

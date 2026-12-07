@@ -8,9 +8,9 @@
     "storage",
     "contextMenus",
     "activeTab",
-    "scripting",
     "tabs",
-    "notifications"
+    "notifications",
+    "scripting"
   ],
   "host_permissions": [
     "<all_urls>"
@@ -26,8 +26,10 @@
         "<all_urls>"
       ],
       "js": [
-        "doi.js",
-        "detect.js"
+        "ids.js",
+        "pageRecord.js",
+        "detect.js",
+        "bridge.js"
       ],
       "run_at": "document_idle"
     }

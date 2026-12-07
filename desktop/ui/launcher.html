@@ -2,81 +2,110 @@
 <html>
 <head>
 <meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
 <title>Gamma — Servers</title>
+<link rel="stylesheet" href="tokens.css" />
 <link rel="stylesheet" href="theme.css" />
 <style>
   html, body { background: var(--bg-page); height: 100%; }
   body { overflow-y: auto; }
+  /* Until the first list arrives: the page's colour only, no empty list. */
+  html[data-loading] .wrap { visibility: hidden; }
   .wrap { max-width: 680px; margin: 0 auto; padding: 40px 28px 64px; }
   .head { display: flex; align-items: center; gap: 14px; margin-bottom: 6px; }
   .head svg { width: 40px; height: 40px; flex-shrink: 0; }
-  h1 { font-size: 21px; margin: 0; letter-spacing: -0.01em; }
+  h1 { font-size: var(--fs-xl); font-weight: 600; line-height: var(--lh-tight); margin: 0; }
   .sub { color: var(--text-muted); margin: 0 0 26px; }
-  .sectionTitle { display: flex; align-items: center; gap: 8px; color: var(--text-muted); font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; margin: 22px 0 8px; }
+  /* A section label: Gamma's (sentence case, the text keeps its own case). */
+  .sectionTitle { display: flex; align-items: center; gap: 8px; color: var(--text-secondary); font-size: var(--fs-xs); font-weight: 600; margin: 22px 0 8px; }
   .cards { display: flex; flex-direction: column; gap: 8px; }
   .card {
-    background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius-surface);
+    background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius-lg);
     padding: 12px 14px; display: flex; align-items: center; gap: 12px;
   }
   .card:hover { border-color: var(--border-light); }
-  .card .kind { width: 34px; height: 34px; border-radius: 9px; background: var(--bg-elevated); border: 1px solid var(--border); display: flex; align-items: center; justify-content: center; color: var(--text-muted); flex-shrink: 0; }
-  .card .kind svg { width: 17px; height: 17px; }
+  .card .kind { width: 34px; height: 34px; border-radius: var(--radius-md); background: var(--bg-elevated); border: 1px solid var(--border); display: flex; align-items: center; justify-content: center; color: var(--text-muted); flex-shrink: 0; }
+  .card .kind svg { width: 20px; height: 20px; stroke-width: 1.92; }
   .card .info { flex: 1; min-width: 0; }
-  .card .name { font-weight: 600; font-size: 14px; display: flex; align-items: center; gap: 8px; }
+  .card .name { font-weight: 600; font-size: var(--fs-md); display: flex; align-items: center; gap: 8px; }
   .card .name .text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .badge { font-size: 10.5px; font-weight: 500; color: var(--text-muted); border: 1px solid var(--border); border-radius: 99px; padding: 1px 7px; flex-shrink: 0; }
+  .badge { font-size: var(--fs-2xs); font-weight: 500; color: var(--text-muted); border: 1px solid var(--border); border-radius: var(--radius-full); padding: 1px 7px; flex-shrink: 0; }
   .badge.last { color: var(--accent); border-color: var(--accent-bg); background: var(--accent-bg-light); }
-  .card .detail { color: var(--text-muted); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 2px; }
+  .card .detail { color: var(--text-muted); font-size: var(--fs-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 2px; }
   .card .detail .sep { margin: 0 6px; color: var(--text-dim); }
+  .card .detail .addr { font-family: var(--font-mono); color: var(--text-secondary); -webkit-user-select: text; user-select: text; }
   .card .actions { display: flex; align-items: center; gap: 2px; flex-shrink: 0; }
   .card .actions .uiBtn { margin-right: 6px; }
   .adders { display: flex; gap: 8px; margin-top: 12px; }
-  .status { margin-top: 16px; color: var(--text-muted); min-height: 20px; font-size: 12px; }
+  .status { margin-top: 16px; color: var(--text-muted); min-height: 20px; font-size: var(--fs-xs); }
   .status.err { color: var(--danger); white-space: pre-wrap; -webkit-user-select: text; user-select: text; }
 
   /* A server that would not open: what happened, in its own words underneath,
      and the one thing that would fix it. Raw output stays folded away. */
-  .fail { margin-top: 16px; border: 1px solid var(--border); border-left: 3px solid var(--danger); border-radius: var(--radius-surface); background: var(--bg-card); padding: 12px 14px; }
+  .fail { margin-top: 16px; border: 1px solid var(--border); border-left: 3px solid var(--danger); border-radius: var(--radius-lg); background: var(--bg-card); padding: 12px 14px; }
   .fail .fHead { display: flex; align-items: flex-start; gap: 8px; }
-  .fail .fHead svg { width: 16px; height: 16px; color: var(--danger); flex-shrink: 0; margin-top: 1px; }
-  .fail .fTitle { font-size: 13px; font-weight: 600; flex: 1; }
-  .fail .fHint { color: var(--text-muted); font-size: 12px; margin-top: 6px; }
-  .fail .fDetail, .fail details pre { font-family: ui-monospace, Consolas, Menlo, monospace; line-height: 1.5; background: var(--bg-input); border: 1px solid var(--border); border-radius: var(--radius-control); -webkit-user-select: text; user-select: text; }
-  .fail .fDetail { font-size: 11.5px; color: var(--text-secondary); padding: 6px 8px; margin-top: 8px; white-space: pre-wrap; }
+  .fail .fHead > svg { width: 16px; height: 16px; stroke-width: 2.4; color: var(--danger); flex-shrink: 0; margin-top: 1px; }
+  .fail .fTitle { font-size: var(--fs-sm); font-weight: 600; flex: 1; }
+  .fail .fHint { color: var(--text-muted); font-size: var(--fs-xs); margin-top: 6px; }
+  .fail .fDetail, .fail details pre { font-family: var(--font-mono); line-height: 1.5; background: var(--bg-input); border: 1px solid var(--border); border-radius: var(--radius-md); -webkit-user-select: text; user-select: text; }
+  .fail .fDetail { font-size: var(--fs-xs); color: var(--text-secondary); padding: 6px 8px; margin-top: 8px; white-space: pre-wrap; }
   .fail .fActs { display: flex; gap: 6px; margin-top: 10px; flex-wrap: wrap; }
+  /* A certificate the card offers to trust: what it says of itself, the fingerprint to compare. */
+  .fail .fCert { margin-top: 8px; font-size: var(--fs-xs); color: var(--text-secondary); display: grid; grid-template-columns: max-content 1fr; gap: 3px 10px; }
+  .fail .fCert .k { color: var(--text-muted); }
+  .fail .fCert .v { overflow-wrap: anywhere; -webkit-user-select: text; user-select: text; }
+  .fail .fCert .v.mono { font-family: var(--font-mono); }
+  .fail .fNote { color: var(--danger); font-size: var(--fs-xs); margin-top: 6px; }
+  dialog .formActs { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
   .fail details { margin: 10px 0 0; }
-  .fail details pre { margin: 6px 0 0; max-height: 220px; overflow: auto; font-size: 11px; color: var(--text-muted); padding: 8px 10px; }
-  .empty { color: var(--text-muted); text-align: center; padding: 30px 16px; border: 1px dashed var(--border-light); border-radius: var(--radius-surface); }
+  .fail details pre { margin: 6px 0 0; max-height: 220px; overflow: auto; font-size: var(--fs-2xs); color: var(--text-muted); padding: 8px 10px; }
+  .empty { color: var(--text-muted); text-align: center; padding: 30px 16px; border: 1px dashed var(--border-light); border-radius: var(--radius-lg); }
   .empty b { color: var(--text-secondary); }
 
   dialog {
     background: var(--bg-elevated); color: var(--text-primary); border: 1px solid var(--border);
-    border-radius: var(--radius-surface); box-shadow: var(--shadow-surface); padding: 20px; width: 400px; max-width: 90vw;
+    border-radius: var(--radius-lg); box-shadow: var(--shadow-3); padding: 20px; width: 440px; max-width: 90vw;
   }
   dialog::backdrop { background: rgba(0, 0, 0, 0.4); }
-  dialog h3 { margin: 0 0 12px; font-size: 14px; }
-  dialog p { margin: 0 0 8px; color: var(--text-muted); font-size: 12px; }
-  dialog label { display: block; color: var(--text-muted); font-size: 11.5px; margin: 10px 0 4px; }
-  dialog .row { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
-  .creds { font: 12px/1.7 ui-monospace, Consolas, Menlo, monospace; background: var(--bg-input); border: 1px solid var(--border); border-radius: var(--radius-control); padding: 8px 10px; -webkit-user-select: text; user-select: text; white-space: pre; }
+  dialog h3 { margin: 0 0 12px; font-size: var(--fs-md); font-weight: 600; }
+  dialog p { margin: 0 0 8px; color: var(--text-muted); font-size: var(--fs-xs); }
+  dialog label { display: block; color: var(--text-muted); font-size: var(--fs-xs); margin: 10px 0 4px; }
+  dialog .row { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+  .creds { font-family: var(--font-mono); font-size: var(--fs-xs); line-height: 1.7; background: var(--bg-input); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 8px 10px; -webkit-user-select: text; user-select: text; white-space: pre-wrap; overflow-wrap: anywhere; }
 
-  .settings { background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius-surface); padding: 12px 14px; }
+  .settings { background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 12px 14px; }
   .setRow { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 0; }
-  .setRow .l { font-size: 13px; }
-  .setRow .d { color: var(--text-muted); font-size: 11.5px; margin-top: 1px; }
-  .setRow .d.path { font: 11.5px/1.4 ui-monospace, Consolas, Menlo, monospace; word-break: break-all; -webkit-user-select: text; user-select: text; }
+  .setRow .l { font-size: var(--fs-sm); }
+  .setRow .d { color: var(--text-muted); font-size: var(--fs-xs); margin-top: 1px; }
+  .setRow .d.path { font-family: var(--font-mono); word-break: break-all; -webkit-user-select: text; user-select: text; }
   .setRow .btns { display: flex; gap: 6px; flex-shrink: 0; }
-  .switch { position: relative; width: 34px; height: 20px; border-radius: 99px; background: var(--bg-active); border: 1px solid var(--border-light); cursor: pointer; flex-shrink: 0; transition: background 0.15s; }
-  .switch::after { content: ''; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: #fff; transition: left 0.15s; box-shadow: 0 1px 2px rgba(0,0,0,0.3); }
-  .switch.on { background: var(--accent); border-color: var(--accent); }
-  .switch.on::after { left: 16px; }
+  .moveProgress { margin-top: 6px; }
+  .moveProgress progress { display: block; width: 100%; max-width: 360px; height: 4px; appearance: none; border: none; border-radius: 2px; overflow: hidden; background: var(--border); }
+  .moveProgress progress::-webkit-progress-bar { background: var(--border); }
+  .moveProgress progress::-webkit-progress-value { background: var(--accent); transition: width 0.15s; }
   details { margin-top: 14px; color: var(--text-muted); }
-  details summary { cursor: pointer; font-size: 12px; }
+  details summary { cursor: pointer; font-size: var(--fs-xs); }
   details .settings { margin-top: 8px; }
-  details label { display: block; font-size: 11.5px; margin: 8px 0 3px; }
+  details label { display: block; font-size: var(--fs-xs); margin: 8px 0 3px; }
   details .row { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; gap: 10px; }
-  .foot { margin-top: 26px; color: var(--text-dim); font-size: 11px; display: flex; justify-content: space-between; }
+  .detected { font-size: var(--fs-2xs); }
+  .foot { margin-top: 26px; color: var(--text-dim); font-size: var(--fs-2xs); display: flex; justify-content: space-between; }
 </style>
+<script>
+  // Gamma's theme on the chrome: tokens.css derives each theme's colours
+  // with its scheme's recipe, so the scheme goes beside it (DARK_THEMES in
+  // Gamma's app/prefDefs.js). The first paint takes the window's theme from
+  // ?theme= (main.js loadLauncher); without it (the iPad and Android apps) it follows the OS,
+  // as Gamma's index.html does.
+  const DARK_THEMES = ['dark', 'gamma-dark'];
+  function paintTheme(theme) {
+    const t = theme || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+    document.documentElement.setAttribute('data-scheme', DARK_THEMES.includes(t) ? 'dark' : 'light');
+    document.documentElement.setAttribute('data-theme', t);
+  }
+  paintTheme(new URLSearchParams(location.search).get('theme') || '');
+  document.documentElement.setAttribute('data-loading', '');
+</script>
 </head>
 <body>
 <div class="wrap">
@@ -94,12 +123,14 @@
       <h1>Servers</h1>
     </div>
   </div>
-  <p class="sub">A server keeps your libraries: one run on this computer, or a Gamma you host elsewhere. Inside a server, workspaces (your own and shared ones) are switched from the toolbar, together with the servers.</p>
+  <p class="sub">A server keeps your libraries: one run on <span id="thisDevice">this computer</span>, or a Gamma you host elsewhere. Inside a server, workspaces (your own and shared ones) are switched from the toolbar, together with the servers.</p>
 
   <div class="cards" id="cards"></div>
   <div class="adders">
-    <button class="uiBtn primary" id="btnAddLocal"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="M5 12h14"/></svg>New local server</button>
+    <button class="uiBtn primary desktopOnly" id="btnAddLocal"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="M5 12h14"/></svg>New local server</button>
     <button class="uiBtn" id="btnAddRemote"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14 14 0 0 1 0 18a14 14 0 0 1 0-18"/></svg>Add remote server…</button>
+    <!-- A directory on this computer becomes a folder of Gamma kept in step with it (lib/vaults.js addDirectoryVault); the dialog opens in the bar's sync panel. -->
+    <button class="uiBtn desktopOnly" id="btnAddVault" title="A directory on this computer becomes a folder of Gamma, its notes and PDFs kept in step with it"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/><path d="M12 10v6"/><path d="M9 13h6"/></svg>Add a synced folder…</button>
   </div>
   <div class="status" id="status"></div>
 
@@ -111,6 +142,8 @@
     </div>
     <div class="fHint" id="failHint"></div>
     <div class="fDetail" id="failDetail" hidden></div>
+    <div class="fCert" id="failCert" hidden></div>
+    <div class="fNote" id="failNote" hidden></div>
     <div class="fActs" id="failActs"></div>
     <details id="failLogBox" hidden>
       <summary>Server output</summary>
@@ -118,49 +151,84 @@
     </details>
   </div>
 
-  <div class="sectionTitle">Settings</div>
-  <div class="settings">
-    <div class="setRow">
-      <div>
-        <div class="l">Reopen the last server at launch</div>
-        <div class="d">Off: start on this page every time.</div>
-      </div>
-      <div class="switch" id="swOpenLast" role="switch"></div>
-    </div>
-    <div class="setRow">
-      <div>
-        <div class="l">Local server storage</div>
-        <div class="d path" id="dataRootText"></div>
-      </div>
-      <div class="btns">
-        <button class="uiBtn sm" id="btnDataRootReset" hidden>Use default</button>
-        <button class="uiBtn sm" id="btnDataRoot">Change…</button>
-      </div>
-    </div>
-    <div class="setRow">
-      <div>
-        <div class="l">Updates</div>
-        <div class="d" id="updText"></div>
-      </div>
-      <button class="uiBtn sm" id="btnUpdate"></button>
-    </div>
-  </div>
-
-  <details id="advanced">
-    <summary>Advanced: run local servers from a source checkout</summary>
+  <div id="settingsBlock" hidden>
+    <div class="sectionTitle">Settings</div>
     <div class="settings">
-      <label>Python executable (blank = auto-detect)</label>
-      <input class="uiInput mono" id="setPython" spellcheck="false" />
-      <label>Backend directory</label>
-      <input class="uiInput mono" id="setBackend" spellcheck="false" />
-      <label>Frontend dist directory</label>
-      <input class="uiInput mono" id="setStatic" spellcheck="false" />
-      <div class="row">
-        <span id="detected" style="font-size:11px"></span>
-        <button class="uiBtn sm" id="btnSaveSettings">Save</button>
+      <div class="setRow">
+        <div>
+          <div class="l">Reopen the last server at launch</div>
+          <div class="d">Off: start on this page every time.</div>
+        </div>
+        <label class="switch"><input type="checkbox" role="switch" id="swOpenLast" aria-label="Reopen the last server at launch"><span class="switchTrack"></span></label>
+      </div>
+      <div class="setRow">
+        <div>
+          <div class="l">Keep running in the background</div>
+          <div class="d">Closing the window leaves Gamma in the tray; clones, synced folders and files keep syncing.</div>
+        </div>
+        <label class="switch"><input type="checkbox" role="switch" id="swBackground" aria-label="Keep running in the background"><span class="switchTrack"></span></label>
+      </div>
+      <div class="setRow" id="rowLogin">
+        <div>
+          <div class="l">Start at login</div>
+          <div class="d">Starts hidden in the tray when you sign in to this computer (the installed app only).</div>
+        </div>
+        <label class="switch"><input type="checkbox" role="switch" id="swLogin" aria-label="Start at login"><span class="switchTrack"></span></label>
+      </div>
+      <div class="setRow" id="rowOpenWithFiles" hidden>
+        <div>
+          <div class="l">Gamma in Open with</div>
+          <div class="d" id="openWithFilesText"></div>
+        </div>
+        <label class="switch"><input type="checkbox" role="switch" id="swOpenWithFiles" aria-label="Gamma in Open with"><span class="switchTrack"></span></label>
+      </div>
+      <div class="setRow" id="rowOpenWithFolders" hidden>
+        <div>
+          <div class="l" id="openWithFoldersLabel"></div>
+          <div class="d" id="openWithFoldersText"></div>
+        </div>
+        <label class="switch"><input type="checkbox" role="switch" id="swOpenWithFolders"><span class="switchTrack"></span></label>
+      </div>
+      <div class="setRow">
+        <div>
+          <div class="l">Local server storage</div>
+          <div class="d path" id="dataRootText"></div>
+          <div class="d" id="dataRootGoes" hidden>Uninstalling the Microsoft Store version deletes this folder and the libraries in it. To keep them past an uninstall, move them to a folder of your own with Change…</div>
+          <div class="moveProgress" id="dataMove" hidden>
+            <progress id="dataMoveBar" max="1" value="0"></progress>
+            <div class="d" id="dataMoveText"></div>
+          </div>
+        </div>
+        <div class="btns">
+          <button class="uiBtn sm" id="btnDataRootReset" hidden>Use default</button>
+          <button class="uiBtn sm" id="btnDataRoot">Change…</button>
+        </div>
+      </div>
+      <div class="setRow">
+        <div>
+          <div class="l">Updates</div>
+          <div class="d" id="updText"></div>
+        </div>
+        <button class="uiBtn sm" id="btnUpdate"></button>
       </div>
     </div>
-  </details>
+
+    <details id="advanced">
+      <summary>Advanced: run local servers from a source checkout</summary>
+      <div class="settings">
+        <label>Python executable (blank = auto-detect)</label>
+        <input class="uiInput mono" id="setPython" spellcheck="false" />
+        <label>Backend directory</label>
+        <input class="uiInput mono" id="setBackend" spellcheck="false" />
+        <label>Frontend dist directory</label>
+        <input class="uiInput mono" id="setStatic" spellcheck="false" />
+        <div class="row">
+          <span class="detected">Dev mode: repo auto-detected.</span>
+          <button class="uiBtn sm" id="btnSaveSettings">Save</button>
+        </div>
+      </div>
+    </details>
+  </div>
 
   <div class="foot"><span id="version"></span><span id="userData" style="-webkit-user-select:text;user-select:text"></span></div>
 </div>
@@ -192,7 +260,7 @@
   <h3>Add remote server</h3>
   <p>A Gamma you host elsewhere (NAS, VPS). You sign in with that server's accounts.</p>
   <label>Server URL</label>
-  <input class="uiInput mono" id="remoteUrl" placeholder="https://gamma.example.com  or  http://192.168.1.10:9001" spellcheck="false" />
+  <input class="uiInput mono" id="remoteUrl" placeholder="https://gamma.example.com  or  http://192.168.1.10:9001" spellcheck="false" autocapitalize="off" autocorrect="off" inputmode="url" />
   <label>Name (optional)</label>
   <input class="uiInput" id="remoteName" placeholder="Home server" />
   <div class="row">
@@ -202,17 +270,24 @@
 </dialog>
 
 <dialog id="dlgRename">
-  <h3>Rename server</h3>
-  <input class="uiInput" id="renameName" />
+  <h3 id="dlgRenameTitle">Rename server</h3>
+  <input class="uiInput" id="renameName" aria-label="Name" />
+  <input class="uiInput mono" id="renameUrl" aria-label="Address" placeholder="http://192.168.1.10:9001" spellcheck="false" autocapitalize="off" autocorrect="off" inputmode="url" hidden />
+  <!-- A remote's trust: the certificate trusted by its fingerprint, and the yes to plain http:// (lib/addresses.js forgetCert, beforeMint). -->
+  <div class="formActs" id="renameTrust" hidden>
+    <button class="uiBtn sm" id="btnForgetCert" hidden>Forget the trusted certificate</button>
+    <button class="uiBtn sm" id="btnForgetPlain" hidden>Ask again before connecting over http://</button>
+  </div>
   <div class="row">
     <button class="uiBtn" onclick="dlgRename.close()">Cancel</button>
-    <button class="uiBtn primary" id="btnRename">Rename</button>
+    <button class="uiBtn primary" id="btnRename">Save</button>
   </div>
 </dialog>
 
 <dialog id="dlgCreds">
   <h3>Local server credentials</h3>
-  <p>The shell created this admin account and signs you in automatically. You only need it to open the server from a browser, or to add more users in Gamma's settings.</p>
+  <p>The shell created this admin account and signs you in automatically. You only need it to open the server from a browser, to sign the Gamma Connector in to it, or to add more users in Gamma's settings.</p>
+  <p>The address stays the same from one launch to the next, unless another program has taken its port by then.</p>
   <div class="creds" id="credsText"></div>
   <div class="row"><button class="uiBtn primary" onclick="dlgCreds.close()">Close</button></div>
 </dialog>
@@ -223,7 +298,7 @@
   <div class="row">
     <button class="uiBtn" onclick="dlgRemove.close()">Cancel</button>
     <button class="uiBtn" id="btnRemoveKeep">Remove, keep files</button>
-    <button class="uiBtn danger" id="btnRemoveWipe">Delete everything</button>
+    <button class="uiBtn primary danger" id="btnRemoveWipe">Delete everything</button>
   </div>
 </dialog>
 
@@ -233,11 +308,26 @@
     remote: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14 14 0 0 1 0 18a14 14 0 0 1 0-18"/></svg>',
     key: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/></svg>',
     folder: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>',
+    copy: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>',
     log: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8"/><path d="M8 17h8"/></svg>',
     pencil: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/><path d="m15 5 4 4"/></svg>',
     trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>',
   };
   const $ = (id) => document.getElementById(id);
+  // The shells besides the desktop's that show this page, by gammaShell's
+  // platform: the iPad and Android apps, touch screens both
+  // (body[data-touch], theme.css), each with its words for the device its
+  // own server runs on and for itself. Any other platform is the desktop's.
+  const SHELLS = {
+    ipad: { device: 'this iPad', product: 'Gamma for iPad' },
+    android: { device: 'this device', product: 'Gamma for Android' },
+  };
+  const shell = SHELLS[gammaShell.platform] || null;
+  document.body.dataset.platform = gammaShell.platform;
+  if (shell) {
+    document.body.dataset.touch = '';
+    $('thisDevice').textContent = shell.device;
+  }
   const statusEl = $('status');
   let busy = false;
   let state = null;
@@ -264,7 +354,7 @@
 
   async function refresh() {
     state = await gammaShell.list();
-    document.documentElement.setAttribute('data-theme', state.theme || 'dark');
+    paintTheme(state.theme);
     const cards = $('cards');
     cards.innerHTML = '';
     if (!state.servers.length) {
@@ -294,8 +384,11 @@
       const detail = document.createElement('div');
       detail.className = 'detail';
       if (ws.type === 'local') {
+        const sep = () => { const s = document.createElement('span'); s.className = 'sep'; s.textContent = '·'; detail.appendChild(s); };
         detail.textContent = fmtBytes(ws.sizeBytes) + ' on disk';
-        const s = document.createElement('span'); s.className = 'sep'; s.textContent = '·'; detail.appendChild(s);
+        // The address it runs at, the one to give the Gamma Connector.
+        if (ws.url) { sep(); const a = document.createElement('span'); a.className = 'addr'; a.textContent = ws.url; detail.appendChild(a); }
+        sep();
         detail.appendChild(document.createTextNode(ws.dataDir));
       } else {
         detail.textContent = ws.url;
@@ -313,14 +406,55 @@
       actions.appendChild(openBtn);
       actions.appendChild(iconBtn('pencil', 'Rename', () => {
         $('renameName').value = ws.name;
+        // A remote's card edits its address too (a typo, http versus https).
+        $('dlgRenameTitle').textContent = ws.type === 'remote' ? 'Edit server' : 'Rename server';
+        $('renameUrl').hidden = ws.type !== 'remote';
+        $('renameUrl').value = ws.url || '';
+        $('btnRename').textContent = 'Save';
+        $('btnForgetCert').hidden = !ws.pinned;
+        $('btnForgetPlain').hidden = !ws.plainAccepted;
+        $('renameTrust').hidden = !ws.pinned && !ws.plainAccepted;
+        $('btnForgetCert').onclick = async () => {
+          await gammaShell.forgetCert(ws.id);
+          $('btnForgetCert').hidden = true;
+          setStatus(`Gamma no longer trusts the certificate it was told to trust for ${ws.name}.`);
+        };
+        $('btnForgetPlain').onclick = async () => {
+          await gammaShell.forgetPlain(ws.id);
+          $('btnForgetPlain').hidden = true;
+          setStatus(`Gamma asks again before it connects to ${ws.name} over http://.`);
+        };
+        // A new address moves the server's links with it (lib/addresses.js moveServer), asked
+        // first; a refusal keeps the dialog open on the server's words, to try again.
         $('btnRename').onclick = async () => {
-          try { await gammaShell.rename(ws.id, $('renameName').value); $('dlgRename').close(); refresh(); }
-          catch (e) { setStatus(cleanErr(e), true); }
+          try {
+            await gammaShell.rename(ws.id, $('renameName').value);
+            const url = $('renameUrl').value.trim();
+            if (ws.type === 'remote' && url && url !== ws.url) {
+              setStatus(`Moving the links to ${url}…`);
+              if (!(await gammaShell.setUrl(ws.id, url))) {
+                setStatus('');
+                return;
+              }
+              setStatus('');
+            }
+            $('dlgRename').close();
+            refresh();
+          } catch (e) {
+            setStatus(cleanErr(e), true);
+            $('btnRename').textContent = 'Try again';
+          }
         };
         $('dlgRename').showModal();
         $('renameName').select();
       }));
       if (ws.type === 'local') {
+        if (ws.running) {
+          actions.appendChild(iconBtn('copy', 'Copy address', async () => {
+            const url = await gammaShell.copyAddress(ws.id);
+            setStatus(url ? `Copied ${url}` : `${ws.name} is not running.`);
+          }));
+        }
         actions.appendChild(iconBtn('key', 'Show credentials', () => {
           $('credsText').textContent = `username: ${ws.adminUser}\npassword: ${ws.adminPassword}\nserver:   ${ws.url || '(starts when opened)'}`;
           $('dlgCreds').showModal();
@@ -328,6 +462,7 @@
         actions.appendChild(iconBtn('folder', 'Open data folder', () => gammaShell.revealData(ws.id)));
         actions.appendChild(iconBtn('log', 'Show server log', () => gammaShell.revealLog(ws.id)));
       }
+      // The iPad and Android apps' one local server (This iPad, This device) cannot be removed.
       actions.appendChild(iconBtn('trash', 'Remove server', () => {
         $('removeTitle').textContent = `Remove "${ws.name}"?`;
         if (ws.type === 'local') {
@@ -342,12 +477,27 @@
         $('btnRemoveKeep').onclick = async () => { $('dlgRemove').close(); await gammaShell.remove(ws.id, {}); refresh(); };
         $('btnRemoveWipe').onclick = async () => { $('dlgRemove').close(); await gammaShell.remove(ws.id, { deleteData: ws.type === 'local' }); refresh(); };
         $('dlgRemove').showModal();
-      }, 'danger'));
+      }, 'danger' + (ws.type === 'local' ? ' desktopOnly' : '')));
       card.appendChild(actions);
       cards.appendChild(card);
     }
 
-    $('swOpenLast').classList.toggle('on', Boolean(state.settings.openLastOnLaunch));
+    $('settingsBlock').hidden = !state.settings;
+    if (state.settings) renderSettings();
+    $('version').textContent = shell ? `${shell.product} ${state.version}` : `Gamma desktop ${state.version}${state.packaged ? '' : ' (dev)'}`;
+    $('userData').textContent = state.userDataDir || '';
+  }
+
+  // The Settings block, the desktop's alone: the iPad and Android apps' state has no settings.
+  // A Mac App Store build has no login item. A packaged build runs only its bundled
+  // server (lib/sidecar.js), so the source-checkout settings are a dev run's alone.
+  function renderSettings() {
+    $('swOpenLast').checked = Boolean(state.settings.openLastOnLaunch);
+    $('swBackground').checked = Boolean(state.settings.background);
+    $('swLogin').checked = Boolean(state.settings.openAtLogin);
+    $('rowLogin').hidden = Boolean(state.mas);
+    renderOpenWith(state.openWith);
+    $('advanced').hidden = Boolean(state.packaged);
     renderUpdate(state.update || {});
     $('setPython').value = state.settings.pythonPath || '';
     $('setBackend').value = state.settings.backendDir || '';
@@ -355,12 +505,46 @@
     $('setPython').placeholder = state.detected.pythonPath;
     $('setBackend').placeholder = state.detected.backendDir;
     $('setStatic').placeholder = state.detected.staticDir;
-    $('detected').textContent = state.packaged ? 'Packaged app: the bundled server is used unless a Python path is set.' : 'Dev mode: repo auto-detected.';
-    $('version').textContent = `Gamma desktop ${state.version}${state.packaged ? '' : ' (dev)'}`;
-    $('userData').textContent = state.userDataDir;
     $('dataRootText').textContent = state.dataRoot;
     $('btnDataRootReset').hidden = !state.settings.dataRoot;
+    $('dataRootGoes').hidden = !state.dataRootGoesWithApp;
+    showDataMove(state.dataMove);
   }
+
+  // Gamma's entries in File Explorer, the Windows installer's two parts
+  // (main.js lib/openWith.js): a row each where it can be switched or shown;
+  // none elsewhere, and no file types row in the Store build, whose are fixed.
+  function renderOpenWith(ow) {
+    const allUsers = ' Installed for all users: an administrator changes this by running the installer again.';
+    const row = (name, part, text) => {
+      $(`row${name}`).hidden = !part;
+      if (!part) return;
+      $(`sw${name}`).checked = part.on;
+      $(`sw${name}`).disabled = !part.editable;
+      $(`${name[0].toLowerCase()}${name.slice(1)}Text`).textContent = text + (part.editable ? '' : allUsers);
+    };
+    row('OpenWithFiles', ow && ow.files, ow ? `${ow.types} files list Gamma under Open with and in Default apps. Gamma becomes their default app only when you choose it.` : '');
+    row('OpenWithFolders', ow && ow.folders, ow ? `In a folder's right-click menu${ow.store ? '' : ' (on Windows 11, under Show more options)'}, and on an open folder's background.` : '');
+    if (ow) {
+      $('openWithFoldersLabel').textContent = `${ow.verb} on folders`;
+      $('swOpenWithFolders').setAttribute('aria-label', `${ow.verb} on folders`);
+    }
+  }
+
+  // A storage-folder move under way: a bar under the setting and the bytes
+  // copied, also on the status line at the top; the buttons wait for it.
+  function showDataMove(m) {
+    $('dataMove').hidden = !m;
+    $('btnDataRoot').disabled = Boolean(m);
+    $('btnDataRootReset').disabled = Boolean(m);
+    if (!m) return;
+    const frac = m.total ? Math.min(1, m.done / m.total) : 0;
+    $('dataMoveBar').value = frac;
+    const text = `Moving ${m.name || 'server data'}… ${fmtBytes(m.done)} of ${fmtBytes(m.total)} (${Math.floor(frac * 100)}%)`;
+    $('dataMoveText').textContent = text;
+    setStatus(text);
+  }
+  if (gammaShell.onDataMove) gammaShell.onDataMove(showDataMove);
 
   // Storage root: pick a folder (or reset to the default), then choose
   // whether the existing local workspaces move there too.
@@ -409,6 +593,7 @@
         text.textContent =
           u.error === 'dev build' ? 'Development build: update from git.'
           : u.error === 'store' ? 'Installed from the Microsoft Store: updates arrive through the Store.'
+          : u.error === 'mas' ? 'Installed from the Mac App Store: updates arrive through the App Store.'
           : 'Not available in this build.';
         btn.hidden = true;
         break;
@@ -420,19 +605,23 @@
         text.textContent = `Up to date (${u.current}).`;
         break;
       case 'available':
-        text.textContent = `Gamma ${u.version} is available. This build cannot update itself; the download page opens in your browser.`;
+        text.textContent = u.line;
         btn.className = 'uiBtn sm primary';
         btn.textContent = `Download ${u.version}`;
         btn.onclick = () => gammaShell.updateInstall();
         break;
       case 'downloading':
-        text.textContent = `Downloading Gamma ${u.version}… ${u.percent || 0}%`;
-        btn.disabled = true;
+        // Update now while it downloads: Gamma restarts into it once it is done.
+        text.textContent = u.line;
+        btn.className = 'uiBtn sm primary';
+        btn.textContent = u.installing ? 'Updating…' : 'Update now';
+        btn.disabled = Boolean(u.installing);
+        btn.onclick = () => gammaShell.updateInstall();
         break;
       case 'downloaded':
-        text.textContent = `Gamma ${u.version} is ready; it installs when you restart.`;
+        text.textContent = u.line;
         btn.className = 'uiBtn sm primary';
-        btn.textContent = 'Restart to update';
+        btn.textContent = 'Update now';
         btn.onclick = () => gammaShell.updateInstall();
         break;
       case 'error':
@@ -477,11 +666,33 @@
     }
   };
   $('remoteUrl').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('btnCreateRemote').click(); });
+  // The shell says a failure in a dialog of its own; the status line keeps it after.
+  $('btnAddVault').onclick = () => gammaShell.addVault().catch((e) => setStatus(cleanErr(e), true));
   $('renameName').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('btnRename').click(); });
-  $('swOpenLast').onclick = async () => {
-    await gammaShell.setSettings({ openLastOnLaunch: !state.settings.openLastOnLaunch });
+  $('renameUrl').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('btnRename').click(); });
+  $('swOpenLast').onchange = async () => {
+    await gammaShell.setSettings({ openLastOnLaunch: $('swOpenLast').checked });
     refresh();
   };
+  $('swBackground').onchange = async () => {
+    await gammaShell.setSettings({ background: $('swBackground').checked });
+    refresh();
+  };
+  $('swLogin').onchange = async () => {
+    await gammaShell.setSettings({ openAtLogin: $('swLogin').checked });
+    refresh();
+  };
+  for (const [id, part] of [['swOpenWithFiles', 'files'], ['swOpenWithFolders', 'folders']]) {
+    $(id).onchange = async () => {
+      $(id).disabled = true; // reg.exe takes a moment
+      try {
+        await gammaShell.setOpenWith(part, $(id).checked);
+      } catch (e) {
+        setStatus(cleanErr(e), true);
+      }
+      refresh();
+    };
+  }
   $('btnSaveSettings').onclick = async () => {
     await gammaShell.setSettings({
       pythonPath: $('setPython').value.trim(),
@@ -492,9 +703,9 @@
     refresh();
   };
 
-  // A failed open arrives as ?error= carrying the diagnosis main.js built
-  // (lib/startup.js) as JSON; a payload without one falls back to a line of
-  // status text.
+  // A failed open arrives as ?error= carrying the diagnosis the shell built
+  // (main.js with lib/startup.js, or the iPad or Android app) as JSON; a payload without
+  // one falls back to a line of status text.
   function showFailure(f) {
     $('failTitle').textContent = f.summary;
     $('failHint').textContent = f.hint || '';
@@ -504,6 +715,25 @@
     $('failLog').textContent = f.log || '';
     $('failLogBox').hidden = !f.log;
     $('failLogBox').open = false;
+    // A certificate to trust by its fingerprint (lib/addresses.js certCard): its words are
+    // the server's, so they go in as text only.
+    const box = $('failCert');
+    box.textContent = '';
+    box.hidden = !f.cert;
+    if (f.cert) {
+      const line = (k, v, mono) => {
+        const a = document.createElement('div'); a.className = 'k'; a.textContent = k;
+        const b = document.createElement('div'); b.className = 'v' + (mono ? ' mono' : ''); b.textContent = v || '—';
+        box.append(a, b);
+      };
+      line('SHA-256 fingerprint', f.cert.grouped, true);
+      line('Issued to', f.cert.subject);
+      line('Issued by', f.cert.issuer);
+      line('Valid', `from ${(f.cert.validFrom || '').slice(0, 10)} to ${(f.cert.validTo || '').slice(0, 10)}`);
+    }
+    const notes = [f.expired, f.stale].filter(Boolean).join(' ');
+    $('failNote').textContent = notes;
+    $('failNote').hidden = !notes;
 
     const acts = $('failActs');
     acts.innerHTML = '';
@@ -515,10 +745,52 @@
       acts.appendChild(b);
     };
     const server = () => (state ? state.servers.find((s) => s.id === f.server) : null);
-    if (f.action === 'update') {
-      act('Check for updates', () => { gammaShell.updateCheck(); $('btnUpdate').scrollIntoView({ block: 'center', behavior: 'smooth' }); }, true);
-    } else if (f.action === 'data' && f.server) {
+    if (f.action === 'data' && f.server) {
       act('Open data folder', () => gammaShell.revealData(f.server), true);
+    } else if (f.action === 'access' && f.server) {
+      // Mac App Store: choose the server's folder again, then open it.
+      act('Choose folder…', async (b) => {
+        try {
+          if (!(await gammaShell.grantFolder(f.server))) return;
+          hideFailure();
+          const ws = server();
+          if (ws) openWs(ws, b);
+        } catch (e) { setStatus(cleanErr(e), true); }
+      }, true);
+    }
+    if ((f.action === 'trust' || f.action === 'retrust') && f.server && f.cert) {
+      // Pins only the certificate this card shows: main checks the nonce and the fingerprint.
+      act(f.action === 'retrust' ? 'Trust the new certificate' : 'Trust this certificate', async () => {
+        try {
+          await gammaShell.trustCert(f.server, f.nonce, f.cert.sha256);
+        } catch (e) { setStatus(cleanErr(e), true); }
+      }, f.action === 'trust');
+    }
+    // A plain-HTTP server behind an https:// address (`http`), or an http:// one
+    // that sent this window to https:// (`https`): the address changes, the links with it
+    // (lib/addresses.js moveServer asks first), and the server opens again.
+    const moveTo = async (b, url) => {
+      const ws = server();
+      if (!ws) return;
+      try {
+        setStatus(`Moving the links to ${url}…`);
+        if (!(await gammaShell.setUrl(ws.id, url))) {
+          setStatus('');
+          return;
+        }
+        setStatus('');
+        hideFailure();
+        const again = (await gammaShell.list()).servers.find((s) => s.id === ws.id);
+        if (again) openWs(again, b);
+      } catch (e) { setStatus(cleanErr(e), true); }
+    };
+    if (f.action === 'http' && f.server && /^https:/i.test((server() || {}).url || '')) {
+      act('Use http:// instead', (b) => moveTo(b, server().url.replace(/^https:/i, 'http:')), true);
+    }
+    if (f.action === 'https' && f.server && /^http:/i.test((server() || {}).url || '')) {
+      // `to`: the shell's address for it (the redirect's, the same host name), else the name's own https://
+      const secure = /^https:\/\//i.test(f.to || '') ? f.to : `https://${new URL(server().url).hostname}`;
+      act(`Use ${secure}`, (b) => moveTo(b, secure), true);
     }
     if (f.server) act('Try again', (b) => { const ws = server(); if (ws) { hideFailure(); openWs(ws, b); } }, f.action === 'retry');
     if (f.server && f.log) act('Show log file', () => gammaShell.revealLog(f.server));
@@ -530,7 +802,7 @@
   const err = new URLSearchParams(location.search).get('error');
   if (err) showFailure(JSON.parse(err));
   gammaShell.onState(() => refresh());
-  refresh();
+  refresh().finally(() => document.documentElement.removeAttribute('data-loading'));
 </script>
 </body>
 </html>

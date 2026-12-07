@@ -5,7 +5,6 @@ text, a round cut short between the push and its bookkeeping, a block moved
 to another page while edited here, resolving a conflict after further
 typing. Every case ends with both sides holding the same tree and nothing
 written on either side lost."""
-from fractional_indexing import generate_key_between
 from gamma import sync_engine
 from gamma.integrations import create_token
 from test_mirror import Side, _pair, _sync, _transport  # noqa: F401 — the transport fixture applies here too
@@ -42,8 +41,9 @@ def test_typing_while_a_round_pushes_is_kept_and_merged(monkeypatch):
     def push_with_interference(remote_, page_id, ops):
         # the remote edits the same block just before our batch lands, and we keep typing meanwhile
         remote.ops(page_id, [{"op": "set", "id": "b1", "content": "REMOTE alpha beta gamma"}])
-        real_push(remote_, page_id, ops)
+        answers = real_push(remote_, page_id, ops)
         local.ops(page_id, [{"op": "set", "id": "b1", "content": "alpha beta gamma LOCAL more", "base": "alpha beta gamma LOCAL"}])
+        return answers
     monkeypatch.setattr(sync_engine, "_push", push_with_interference)
     _sync(local)
     monkeypatch.setattr(sync_engine, "_push", real_push)
@@ -57,7 +57,7 @@ def test_typing_while_a_round_pushes_is_kept_and_merged(monkeypatch):
 
 def test_two_clones_of_one_remote_edit_the_same_blocks():
     remote, a, _ = _pair()
-    token = create_token(remote.name, remote.ws, "mirror-b", 90, scope="write")["token"]
+    token = create_token(remote.id, remote.ws, "mirror-b", 90, scope="write")["token"]
     b = Side("mr_edge_b")
     r = b.client.post("/api/mirrors", json={"remote_url": "http://testserver", "token": token, "mode": "two-way"})
     assert r.status_code == 201, r.text
@@ -151,14 +151,15 @@ def test_props_changed_here_and_text_changed_there_both_survive():
     remote, local, _ = _pair()
     page = remote.page("Props")
     remote.ops(page["id"], [{"op": "insert", "id": "h1", "parent": page["id"], "position": "a0",
-                             "content": "a highlight", "props": {"color": "yellow", "highlight_id": "hl-1"}}])
+                             "content": "a highlight", "props": {"color": "yellow", "pdf_position": {"pageNumber": 1}}}])
     _sync(local)
     local.ops(page["id"], [{"op": "set", "id": "h1", "props": {"color": "green"}}])
     remote.ops(page["id"], [{"op": "set", "id": "h1", "content": "a highlight, annotated"}])
     _sync(local)
     for side in (remote, local):
         t = flat(side.tree(page["id"]))["h1"]
-        assert (t["content"], t["props"]["color"], t["props"]["highlight_id"]) == ("a highlight, annotated", "green", "hl-1"), side.name
+        assert (t["content"], t["props"]["color"], t["props"]["pdf_position"]) == (
+            "a highlight, annotated", "green", {"pageNumber": 1}), side.name
     assert conflicts(local) == []
 
 
@@ -263,3 +264,28 @@ def test_edits_during_an_unreachable_remote_stay_pending_and_land_later(monkeypa
     _sync(local)
     assert remote.texts(page["id"])["o1"] == "text (typed on the train)"
     assert local.client.get(f"/api/mirrors/{local.ws}").json()["pending_local"] is False
+
+
+def test_a_block_moved_out_of_a_subtree_deleted_here_survives():
+    """The remote moves a block (with its own child) out of a section, edits
+    it; this copy deletes the section meanwhile. The moved block is no part
+    of that deletion any more: it comes back here where the remote put it,
+    the section stays deleted, and nothing is deleted on the remote."""
+    remote, local, _ = _pair()
+    page = remote.page("Moved out")
+    remote.insert(page["id"], "mo_x", "section X", position="a0")
+    remote.insert(page["id"], "mo_y", "section Y", position="a1")
+    remote.insert(page["id"], "mo_c", "child of X", parent="mo_x")
+    remote.insert(page["id"], "mo_g", "grandchild", parent="mo_c")
+    _sync(local)
+    local.ops(page["id"], [{"op": "delete", "id": "mo_x"}])
+    remote.ops(page["id"], [{"op": "move", "id": "mo_c", "parent": "mo_y", "position": "a0"},
+                            {"op": "set", "id": "mo_c", "content": "child of X, edited there"}])
+    _sync(local)
+    t = same_tree(remote, local, page["id"])
+    assert "mo_x" not in t, "the section deleted here stays deleted"
+    assert t["mo_c"] == {"parent": "mo_y", "content": "child of X, edited there", "props": {}}
+    assert t["mo_g"]["parent"] == "mo_c"
+    assert [(c["kind"], c["block_id"]) for c in conflicts(local)] == [("restored_remote_edit", "mo_c")]
+    _sync(local)
+    same_tree(remote, local, page["id"])

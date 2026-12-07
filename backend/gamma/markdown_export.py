@@ -1,37 +1,37 @@
 """Render a page's block subtree to readable Markdown: clean nested bullets,
-highlights as blockquotes with a page marker, page title as an H1, scalar
-metadata as YAML front-matter and the cached BibTeX as a fenced block. Lossy
-but portable. (Logseq-app export lives in ``logseq_graph_export``.)
+highlights as blockquotes with a page marker, a text box on a PDF page as a
+note with one, a picture as its image line with one when it is on a PDF
+page, a recording as its length with a link per audio file, page
+title as an H1, scalar metadata as YAML front-matter and
+the cached BibTeX as a fenced block. Lossy but portable. (Logseq-app export
+lives in ``logseq_graph_export``.)
 
-Upload references (``/api/uploads/<sha>.<ext>``, and the native assets that also
-answer to ``/api/assets/<sha>.<ext>``) are collected and rewritten to relative
-``assets/<sha>.<ext>`` paths as a post-processing pass over the rendered text,
-so the renderers themselves stay ignorant of bundling.
+Upload references (``/api/uploads/<sha>.<ext>``) are collected and rewritten to
+relative ``assets/<sha>.<ext>`` paths as a post-processing pass over the rendered
+text, so the renderers themselves stay ignorant of bundling.
 """
 
 import re
 # aliased: _render_readable_block has a local ``quote`` (the highlight text)
 from urllib.parse import quote as urlquote
 
-from .blocks_store import block_to_dict
-from .native_ink import AUDIO_REF_RE, DRAWING_REF_RE, PREVIEW_REF_RE, REPLAY_REF_RE
-from .note_markup import obsidian_image_sizes
+from . import bibtex as bibtex_mod
+from .blocks_store import TRASH, block_to_dict
+from .documents.model import page_document
+from .highlights import is_highlight, is_ink, is_link, page_of
+from .markdown_import import EMPTY_ITEM_RE
+from .note_markup import BLOCK_REF_RE, obsidian_image_sizes, ref_alias
+from .notebook import is_sheet
+from .picture import is_picture, markdown_of, picture_page
+from .recording import heading as recording_heading, is_recording, segments_of
+from .text_box import box_page
 
-# rgba → Logseq colour name, the inverse of logseq_import._LOGSEQ_COLORS (using
-# the canonical name for each distinct rgba we emit). Used by the Logseq graph
-# export.
-_RGBA_TO_NAME = {
-    "rgba(255, 226, 143, 0.65)": "yellow",
-    "rgba(170, 235, 170, 0.65)": "green",
-    "rgba(155, 205, 255, 0.65)": "blue",
-    "rgba(230, 180, 255, 0.65)": "purple",
-}
-
-# /api/uploads/<hexsha>.<ext> — content-addressed, so the filename is a stable
-# key. Native annotation assets (gamma/native_ink.py) live in the same directory
-# and answer to /api/assets/<hexsha>.<ext> as well, so both forms name the same
-# file and both are collected/rewritten.
-UPLOAD_RE = re.compile(r"/api/(?:uploads|assets)/([0-9a-fA-F]+\.[A-Za-z0-9]+)")
+# /api/uploads/<hexsha>.<ext> — content-addressed, so the filename is a stable key.
+# Narrower than storage.UPLOAD_REF_RE on purpose: only hex stems (what the
+# server writes) are rewritten into an export or opened as an ink/image file,
+# and its extension is unbounded; the two match different strings, so neither
+# can stand in for the other.
+UPLOAD_RE = re.compile(r"/api/uploads/([0-9a-fA-F]+\.[A-Za-z0-9]+)")
 
 _INVALID_FILENAME = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 
@@ -55,21 +55,54 @@ def build_tree(rows, root_id):
     return by_id.get(root_id)
 
 
-def _is_highlight(props):
-    return bool(props.get("highlight_id"))
+def block_ref_resolver(conn):
+    """id → {content, page_title, page_id} for [[refs]], ``![[embeds]]`` and
+    internal document links — walks the parent chain for the root page, with a
+    per-render cache (the same ref often appears many times). A block in
+    Recently deleted resolves to nothing, like a deleted one."""
+    cache = {}
 
+    def resolve(block_id):
+        if block_id in cache:
+            return cache[block_id]
+        row = conn.execute(
+            "SELECT content, parent_id FROM unified_blocks WHERE id = ?",
+            (block_id,)).fetchone()
+        result = None
+        if row is not None:
+            content, parent = row
+            page_id, title = block_id, ""
+            for _ in range(64):                  # parent chain → the page block
+                if not parent or parent in ("root", TRASH):
+                    break
+                up = conn.execute(
+                    "SELECT content, parent_id FROM unified_blocks WHERE id = ?",
+                    (parent,)).fetchone()
+                if up is None:
+                    break
+                page_id, title, parent = parent, (up[0] or ""), up[1]
+            if page_id == block_id:              # the ref IS a page block
+                title = content or ""
+            if parent != TRASH:
+                result = {"content": content or "", "page_title": title.strip(),
+                          "page_id": page_id}
+        cache[block_id] = result
+        return result
 
-def _asset_ref(props, key):
-    """A stored asset URL as text. Never None and never a non-string, so a
-    corrupt property can only fail the pattern check, not raise in a renderer."""
-    value = (props or {}).get(key)
-    return value if isinstance(value, str) else ""
+    return resolve
 
 
 # --- readable rendering ------------------------------------------------------
 
+def front_matter_folder(names) -> str:
+    """A folder path (names from the top) as the front matter's ``folder:``
+    value: the names joined with "/", a "/" inside a name written as "-" so
+    the path reads back (markdown_zip_import) as one folder per name."""
+    return "/".join(name.replace("/", "-") for name in names)
+
+
 def render_readable(page, highlights=True, notes=True, resolve_ref=None, page_file=None,
-                    folder_scope=None):
+                    folder=(), parent=""):
     """Nested-bullet Markdown with a title, YAML front-matter and BibTeX block.
 
     ``highlights``/``notes`` are the export dialog's two switches: dropping
@@ -78,21 +111,23 @@ def render_readable(page, highlights=True, notes=True, resolve_ref=None, page_fi
     stay. ``resolve_ref`` (block id → {content, page_title, page_id} | None)
     and ``page_file`` (page id → exported filename | None) resolve [[refs]],
     ![[embeds]] and internal document links — see ``resolve_block_links``.
-    ``folder_scope`` is the folder a folder export was opened on: the page's
-    folder label is written relative to it (``folder:``), so importing the
-    zip into a folder rebuilds the same tree there.
+    ``folder`` is the page's folder path (names) below the folder a folder
+    export was opened on — from the top for one page — written as
+    ``folder:`` (``front_matter_folder``), so importing the zip into a
+    folder rebuilds the same tree there. ``parent`` is a sub-page's link to
+    its parent's file, written as ``parent:`` the way its links are
+    written (relative, percent-encoded), which the import reads back.
     """
     props = page.get("properties") or {}
     title = (page.get("content") or "").strip() or "Untitled"
 
     fm = [f"title: {title}"]
-    folders = [t.strip() for t in (props.get("folder") or "").split(",") if t.strip()]
-    if folder_scope:
-        folders = [f[len(folder_scope) + 1:] for f in folders if f.startswith(folder_scope + "/")]
-    if folders:
-        fm.append(f"folder: {folders[0]}")
-    if props.get("source_url"):
-        fm.append(f"source: {props['source_url']}")
+    if folder:
+        fm.append(f"folder: {front_matter_folder(folder)}")
+    if parent:
+        fm.append(f"parent: {urlquote(parent)}")
+    if view := page_document(props):
+        fm.append(f"source: {view['url']}")
     meta = props.get("meta")
     if isinstance(meta, dict):
         if meta.get("doi"):
@@ -106,19 +141,15 @@ def render_readable(page, highlights=True, notes=True, resolve_ref=None, page_fi
             fm.append(f"year: {meta['year']}")
 
     lines = ["---", *fm, "---", "", f"# {title}", ""]
-    if props.get("bibtex"):
-        lines += ["```bibtex", (props["bibtex"] or "").strip(), "```", ""]
+    entry = bibtex_mod.page_entry(props)
+    if entry:
+        lines += ["```bibtex", entry, "```", ""]
 
     for child in page["children"]:
         _render_readable_block(child, 0, lines, highlights, notes,
                                resolve_ref, page_file, page["id"])
 
-    return "\n".join(lines).rstrip() + "\n"
-
-
-# [[id]] mention / ![[id]] synced-block embed — the same id charset the
-# editor's mdPreprocess matches.
-_BLOCK_REF_RE = re.compile(r"(!?)\[\[([A-Za-z0-9_-]+)\]\]")
+    return "\n".join(lines).rstrip("\n") + "\n"
 
 
 def _link_label(text, fallback):
@@ -132,8 +163,9 @@ def resolve_block_links(md, resolve_ref, page_file=None, page_id=None, nested=Fa
     """Rewrite ``[[id]]`` mentions and ``![[id]]`` embeds for the readable
     export. A mention becomes ``[first line](<target file>)`` when its page is
     part of the export (``page_file``: page id → zip filename) and just the
-    text when it isn't; an embed materializes the synced block's content, with
-    a ``from`` attribution when the source lives on another page. ``page_id``
+    text when it isn't, a ``[[id|words]]`` its words in place of the line;
+    an embed materializes the synced block's content, with a ``from``
+    attribution when the source lives on another page. ``page_id``
     is the page being rendered (same-page targets don't link to their own
     file); ``nested`` marks content already inside an embed, where further
     embeds degrade to mentions so transclusion can't recurse. An id the
@@ -164,24 +196,45 @@ def resolve_block_links(md, resolve_ref, page_file=None, page_id=None, nested=Fa
                 return f"{content} *(from {title})*"
             return content
         # A mention — or an embed degrading to one (nested, or empty target).
-        label = _link_label(content, block_id)
+        label = ref_alias(m) or _link_label(content, block_id)
         return f"[{label}]({href})" if href else label
 
-    return _BLOCK_REF_RE.sub(repl, md)
+    return BLOCK_REF_RE.sub(repl, md)
+
+
+def block_text(node) -> str:
+    """A block's text for an export: stripped, but an empty list block keeps
+    the space that makes it one, or it comes back a dash."""
+    content = (node.get("content") or "").lstrip()
+    return content if EMPTY_ITEM_RE.fullmatch(content) else content.rstrip()
+
+
+def _bullet(text, indent, lines):
+    """``text`` as one list item, its next lines under the marker: only
+    bullets start a line of this export, which is how the import knows it
+    (``markdown_import.readable_outline``)."""
+    first, *rest = text.split("\n")
+    lines.append(f"{indent}- {first}")
+    lines += [f"{indent}  {line}" for line in rest]
 
 
 def _render_readable_block(node, depth, lines, highlights=True, notes=True,
-                           resolve_ref=None, page_file=None, page_id=None):
+                           resolve_ref=None, page_file=None, page_id=None, on_sheet=False):
+    """One block and its subtree. ``on_sheet``: a sheet of paper is among
+    the block's ancestors, so a text box or a picture under it is on that
+    sheet."""
     props = node.get("properties") or {}
-    content = obsidian_image_sizes((node.get("content") or "").strip())
+    under_sheet = on_sheet or is_sheet(props)
+    # A picture is placed on the page as a text box is, so the notes switch
+    # takes it out with the other notes and the highlights switch leaves it.
+    picture_line = markdown_of(node.get("content"), props["picture"]) if notes and is_picture(props) else ""
+    content = obsidian_image_sizes(block_text(node))
     content = resolve_block_links(content, resolve_ref, page_file, page_id)
     # The two export switches. A highlight block carries both a PDF region and
     # (often) writing of your own, so dropping highlights keeps its text as a
-    # plain bullet rather than losing the note with the quote. A native ink
-    # annotation is the same kind of thing (a PDF region plus its caption), so
-    # the highlights switch governs it too.
-    if not highlights and (props.get("highlight_id") or props.get("link_url")
-                           or props.get("ink_url") or props.get("type") == "pdf_ink"):
+    # plain bullet rather than losing the note with the quote.
+    if not highlights and (is_highlight(props) or is_link(props) or is_ink(props)
+                           or is_recording(props)):
         props = {}
     if not notes:
         content = ""
@@ -191,7 +244,7 @@ def _render_readable_block(node, depth, lines, highlights=True, notes=True,
     # A link region: an internal document link whose paper is in the export
     # links to its .md by relative filename; otherwise the stored URL.
     link_href = None
-    if props.get("link_url") or props.get("link_page_id"):
+    if is_link(props):
         filename = page_file(props["link_page_id"]) \
             if page_file and props.get("link_page_id") else None
         link_href = urlquote(filename) if filename else (props.get("link_url") or None)
@@ -201,16 +254,16 @@ def _render_readable_block(node, depth, lines, highlights=True, notes=True,
         if not label and resolve_ref and props.get("link_page_id"):
             ref = resolve_ref(props["link_page_id"])
             label = _link_label((ref or {}).get("content"), "")
-        lines.append(f"{indent}- [{label or link_href}]({link_href})")
+        _bullet(f"[{label or link_href}]({link_href})", indent, lines)
         emitted = True
-    elif _is_highlight(props):
+    elif is_highlight(props):
         quote = (props.get("quote") or "").strip()
         if quote:
             qlines = quote.split("\n")
             lines.append(f"{indent}- > {qlines[0]}")
             for q in qlines[1:]:
                 lines.append(f"{indent}  > {q}")
-            page_no = props.get("pdf_page")
+            page_no = page_of(props)
             if page_no is not None:
                 lines.append(f"{indent}  `p.{page_no}`")
             emitted = True
@@ -219,53 +272,46 @@ def _render_readable_block(node, depth, lines, highlights=True, notes=True,
                 for c in content.split("\n"):
                     lines.append(f"{indent}  {c}")
             else:
-                lines.append(f"{indent}- {content}")
+                _bullet(content, indent, lines)
                 emitted = True
-    elif props.get("ink_url"):
+    elif is_ink(props):
         # A handwriting group: its picture (the builder renders the .ink file
-        # to an SVG of the same stem — ink_svg_name) and the caption under it.
-        page_no = props.get("pdf_page")
+        # to an SVG of the same stem — ink_svg_name) and the caption under it;
+        # a group whose file is not stored yet has no picture, its caption
+        # alone.
+        page_no = page_of(props)
         label = f"Handwriting (p.{page_no})" if page_no else "Handwriting"
-        lines.append(f"{indent}- ![{label}]({ink_svg_name(props['ink_url'])})")
+        body = [f"![{label}]({ink_svg_name(props['ink_url'])})"] if props.get("ink_url") else []
+        body += content.split("\n") if content else []
+        for n, line in enumerate(body):
+            lines.append(f"{indent}{'- ' if n == 0 else '  '}{line}")
+        emitted = bool(body)
+    elif is_recording(props):
+        # A recording: its length and a link per audio file (bundled like
+        # any upload), its title under it; the transcript is its children.
+        urls = [s["url"] for s in segments_of(props)]
+        links = [f"[audio]({urls[0]})"] if len(urls) == 1 else \
+            [f"[part {i}]({url})" for i, url in enumerate(urls, 1)]
+        lines.append(f"{indent}- " + " ".join([f"**{recording_heading(props)}**", *links]))
         for c in content.split("\n") if content else []:
             lines.append(f"{indent}  {c}")
         emitted = True
-    elif props.get("type") == "pdf_ink":
-        # A native PencilKit annotation: the preview picture, the editable
-        # drawing and (once one exists) the replay timeline. All three are
-        # bundled like any other asset, so the zip keeps the annotation
-        # restorable rather than only visible.
-        preview = _asset_ref(props, "preview_asset")
-        if PREVIEW_REF_RE.fullmatch(preview):
-            lines.append(f"{indent}- ![Ink annotation]({preview})")
-            emitted = True
-        drawing = _asset_ref(props, "ink_asset")
-        if DRAWING_REF_RE.fullmatch(drawing):
-            lines.append(f"{indent}  [Editable PencilKit drawing]({drawing})")
-            emitted = True
-        replay = _asset_ref(props, "replay_asset")
-        if REPLAY_REF_RE.fullmatch(replay):
-            lines.append(f"{indent}  [Ink replay]({replay})")
-            emitted = True
-        for c in content.split("\n") if content else []:
-            lines.append(f"{indent}  {c}")
-        emitted = emitted or bool(content)
-    elif notes and props.get("type") == "audio":
-        # A native recording: one link per segment (the asset is an opaque
-        # .m4a the client plays), then whatever note text was typed with it.
-        for seg in props.get("segments") or []:
-            asset = _asset_ref(seg, "asset") if isinstance(seg, dict) else ""
-            if AUDIO_REF_RE.fullmatch(asset):
-                lines.append(f"{indent}- [Audio recording]({asset}) ({seg.get('duration', 0)}s)")
-                emitted = True
-        for c in content.split("\n") if content else []:
-            lines.append(f"{indent}  {c}")
-        emitted = emitted or bool(content)
+    elif picture_line:
+        # A picture placed on a page: its image, the caption as its alt
+        # text (bundled like any upload), then the page line a text box
+        # carries.
+        lines.append(f"{indent}- {picture_line}")
+        page_no = picture_page(props, on_sheet)
+        if page_no:
+            lines.append(f"{indent}  `p.{page_no}`")
+        emitted = True
     elif content:
-        clines = content.split("\n")
-        lines.append(f"{indent}- {clines[0]}")
-        for c in clines[1:]:
-            lines.append(f"{indent}  {c}")
+        _bullet(content, indent, lines)
+        # A text box on a PDF page is your writing placed there: the note,
+        # then the page line a highlight carries.
+        page_no = box_page(props, on_sheet)
+        if page_no:
+            lines.append(f"{indent}  `p.{page_no}`")
         emitted = True
 
     # Blocks with nothing to show (empty containers) don't consume an indent
@@ -273,7 +319,7 @@ def _render_readable_block(node, depth, lines, highlights=True, notes=True,
     child_depth = depth + 1 if emitted else depth
     for child in node["children"]:
         _render_readable_block(child, child_depth, lines, highlights, notes,
-                               resolve_ref, page_file, page_id)
+                               resolve_ref, page_file, page_id, under_sheet)
 
 
 # --- asset handling ----------------------------------------------------------

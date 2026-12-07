@@ -1,0 +1,56 @@
+/* A page's standing with this computer (vault/VaultChip.jsx) and the
+   dialogs it opens (FolderPickerDialog.jsx, FileSourceDialog.jsx). */
+
+/* The chip among the page header's buttons, in their own icon-button shape
+   (app.css .pageActionBtn): one icon for how the page stands with this
+   computer: kept in step, pushed from a file of its own, read where it
+   lies, paused, or something to see to. An icon and not a name: the
+   header's button column never shrinks (app.css .pageActionCol), so a name
+   there would be cut short on a narrow page. Its tooltip says it in words,
+   its card has the path and the actions. */
+.vaultChip.warn { color: var(--warn); }
+
+.vaultPopover { max-width: 360px; display: flex; flex-direction: column; gap: var(--space-2); }
+.vaultPath { font-family: var(--font-mono); overflow-wrap: anywhere; }
+/* A work folder's agent on this computer: its name, why it cannot run, what it is at. */
+.vaultAgent { display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; }
+.vaultAgent .stateTag { margin-left: 0; }
+.vaultActions { display: flex; flex-direction: column; margin-top: var(--space-1); }
+
+/* On another server, the computer that keeps the page: a dot on the chip's
+   icon and before its state in the card, filled while the computer is
+   online, hollow while it is not. */
+.vaultComputerChip { position: relative; }
+.vaultComputerChip > .vaultComputerDot { position: absolute; right: 3px; bottom: 3px; }
+.vaultComputerDot {
+  display: inline-block; flex: none; width: 7px; height: 7px; border-radius: 50%;
+  box-sizing: border-box; border: 1.5px solid var(--text-muted); background: var(--bg-surface);
+}
+.vaultComputerDot.online { border-color: var(--ok); background: var(--ok); }
+.vaultComputerState { display: flex; align-items: center; gap: var(--space-2); }
+
+/* Add to library…: the folder list, ↑↓ stepping through its rows, and the
+   switch under it. */
+.folderPickerList { display: flex; flex-direction: column; max-height: 300px; overflow-y: auto; margin-top: 2px; }
+.folderPickerList .ctxMenuItem { border-radius: var(--radius-sm); }
+.folderPickerList .ctxMenuItem:focus-visible { background: var(--bg-hover); outline: none; }
+.folderPickerKeep { margin-top: var(--space-3); }
+/* Another server's library: the hint beside its button, which wraps under it when narrow. */
+.folderPickerCarry { margin-top: var(--space-3); align-items: center; justify-content: space-between; }
+.folderPickerCarry .reportModalHint { flex: 1 1 14em; }
+
+/* Edit the file: the whole file in one editor, as tall as the window lets it be. */
+.fileSourceModal { width: min(820px, calc(100vw - 32px)); }
+.fileSourcePath { font-family: var(--font-mono); overflow-wrap: anywhere; }
+.fileSourceEditor {
+  height: min(60vh, 560px); margin-top: var(--space-3); overflow: hidden;
+  border: 1px solid var(--border-light); border-radius: var(--radius-md); background: var(--bg-field);
+}
+.fileSourceEditor .cm-editor { height: 100%; font-family: var(--font-mono); font-size: var(--fs-sm); }
+.fileSourceEditor .cm-editor.cm-focused { outline: none; }
+.fileSourceEditor .cm-scroller { font-family: var(--font-mono); line-height: var(--lh-ui); }
+/* The theme's text and caret, as .blockEditorCm's: CodeMirror's base theme
+   paints the caret black, unseen on a dark theme's field. */
+.fileSourceEditor .cm-content { padding: var(--space-3) 0; color: var(--text-primary); caret-color: var(--text-primary); }
+.fileSourceEditor .cm-line { padding: 0 var(--space-4); }
+.fileSourceMoved { margin-top: var(--space-3); color: var(--warn); }

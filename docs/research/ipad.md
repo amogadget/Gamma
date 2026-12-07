@@ -1,9 +1,23 @@
 # The iPad client: native app or installed web app?
 
 Survey from 2026-09-18, when the upstream feature study
-([todos/upstream-feature-study-2026-09-18.md](../../todos/upstream-feature-study-2026-09-18.md))
+([upstream-features.md](upstream-features.md))
 ranked upstream's native iPad app first. Findings only; what was built is
 in [dev/ipad.md](../dev/ipad.md).
+
+**Revisited 2026-09-29.** The decision below held until two requirements
+came up: reading and writing with no connection, synced by the desktop
+mirror's rules, and native Pencil capture. Both needed a native app. The
+format argument still holds, so the app writes `gamma-ink`, never
+PencilKit's drawing. The reasoning against a second implementation of
+Gamma's rules also holds, so the app runs the web app's own JavaScript
+for ink, notebooks and the mirror's merges, and Swift only stores, draws
+and talks to the network ([dev/ipad.md](../dev/ipad.md) "The native app").
+The installed web app remains, for everything online.
+
+**Revisited 2026-10-16.** The native app's own interface is the next
+question: [ipad-web-shell.md](ipad-web-shell.md) surveys turning it into
+a shell over the web app with only the Pencil native.
 
 ## What upstream's app delivers
 
@@ -52,7 +66,9 @@ Build (a) and keep (b) as the existing browser layer:
   PencilKit is the one the handwriting research already rejected.
 - A Swift app cannot be built, signed or run from this repository's
   Windows/Linux toolchain or CI; upstream needs a Mac per user and a
-  build agent. The web app is the product on every other platform too
+  build agent. (Since: `.github/workflows/ipad.yml` tests and builds the
+  app unsigned on a macOS runner; it is still built from source, with no
+  store release.) The web app is the product on every other platform too
   (the desktop is an Electron shell over it).
 - A `WKWebView` wrapper is a later distribution decision (App Store,
   share sheet), not a feature one; it would be built like the desktop

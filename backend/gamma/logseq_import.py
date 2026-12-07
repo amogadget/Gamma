@@ -1,9 +1,13 @@
-"""Parsers for Logseq PDF-highlight exports (EDN + MD) and conversion to Gamma blocks."""
+"""Parsers for Logseq PDF-highlight exports (EDN + MD) and conversion to
+Gamma blocks: ``{id, content, properties}`` with the properties a dict."""
 
-import json
 import random
 import re
 import string
+
+from .colors import logseq_color
+from .highlights import from_scaled
+from .note_markup import obsidian_image_sizes
 
 
 def parse_edn(text):
@@ -113,25 +117,17 @@ def make_block_id():
     return ''.join(random.choices(string.ascii_lowercase + string.digits, k=8))
 
 
-# Logseq named colors → app rgba colors (closest match)
-_LOGSEQ_COLORS = {
-    'yellow': 'rgba(255, 226, 143, 0.65)',
-    'orange': 'rgba(255, 226, 143, 0.65)',
-    'red':    'rgba(255, 226, 143, 0.65)',
-    'green':  'rgba(170, 235, 170, 0.65)',
-    'blue':   'rgba(155, 205, 255, 0.65)',
-    'purple': 'rgba(230, 180, 255, 0.65)',
-    'pink':   'rgba(230, 180, 255, 0.65)',
-}
-
-
 def map_color(c):
-    """Map a Logseq color name to the app's closest rgba color."""
-    return _LOGSEQ_COLORS.get(str(c).lower().strip(), 'rgba(255, 226, 143, 0.65)')
+    """A Logseq colour name → the highlight colour the import stores
+    (gamma/colors.py logseq_color: the wash swatch of that name at the
+    highlight alpha, yellow for an unknown name)."""
+    return logseq_color(c)
 
 
 def parse_logseq_md(text):
-    """Parse a Logseq PDF-highlights .md file into a block tree."""
+    """Parse a Logseq PDF-highlights .md file into a block tree. A note's
+    image size, ``![alt](url){:width 300}`` in Logseq, becomes the one
+    Gamma stores, ``![alt|300](url)``."""
     lines = text.split('\n')
 
     def count_tabs(line):
@@ -172,6 +168,8 @@ def parse_logseq_md(text):
                 else:
                     break
             i = j
+            if props.get('ls-type') != 'annotation':  # an annotation's text is its quote, as the PDF has it
+                content = obsidian_image_sizes(content)
             block = {'content': content, 'indent': tabs, 'properties': props, 'children': []}
             while len(stack) > 1 and stack[-1]['indent'] >= tabs:
                 stack.pop()
@@ -200,23 +198,20 @@ def md_to_ordered_blocks(md_blocks, edn_by_quote, edn_by_uuid):
     used_quotes = set()
 
     def make_highlight(edn, notes, color_name):
-        bid = make_block_id()
         ordered.append({
-            'id': bid,
+            'id': make_block_id(),
             'content': notes,
-            'properties': json.dumps({
-                'highlight_id': bid,
+            'properties': {
                 'color': map_color(color_name or edn.get('color', 'yellow')),
                 'quote': edn['quote'],
-                'pdf_page': edn['page'],
                 'pdf_position': edn['position'],
-            }),
+            },
         })
         used_quotes.add(edn['quote'])
 
     def make_note(content):
         if content:
-            ordered.append({'id': make_block_id(), 'content': content, 'properties': json.dumps({})})
+            ordered.append({'id': make_block_id(), 'content': content, 'properties': {}})
 
     def process(block):
         props = block['properties']
@@ -230,19 +225,18 @@ def md_to_ordered_blocks(md_blocks, edn_by_quote, edn_by_uuid):
             if edn:
                 make_highlight(edn, notes, props.get('hl-color'))
             else:
-                # Still a real highlight — just no bounding box in this EDN snapshot
+                # Still a real highlight — just no bounding box in this EDN
+                # snapshot: its position is its page alone (without one, a note
+                # with the quote).
                 page = props.get('hl-page', '')
-                bid = make_block_id()
                 ordered.append({
-                    'id': bid,
+                    'id': make_block_id(),
                     'content': notes,
-                    'properties': json.dumps({
-                        'highlight_id': bid,
+                    'properties': {
                         'color': map_color(props.get('hl-color', 'yellow')),
                         'quote': content,
-                        'pdf_page': int(page) if page else None,
-                        'pdf_position': None,
-                    }),
+                        **({'pdf_position': {'pageNumber': int(page)}} if page else {}),
+                    },
                 })
             # Recurse only into annotation children
             for child in block.get('children', []):
@@ -262,35 +256,22 @@ def md_to_ordered_blocks(md_blocks, edn_by_quote, edn_by_uuid):
 
 
 def edn_highlight_position(h):
-    """Extract (page, position dict) from an EDN highlight entry."""
+    """The ``pdf_position`` of an EDN highlight entry: Logseq keeps the page
+    size in every rect, Gamma once (gamma/highlights.py ``from_scaled``)."""
     pos_edn = h.get('position', {})
     page = h.get('page') or pos_edn.get('page') or 1
-    bounding = pos_edn.get('bounding', {})
-    rects = pos_edn.get('rects', [])
-
-    def add_page(r):
-        return {**r, 'pageNumber': page}
-
-    return page, {
-        'pageNumber': page,
-        'boundingRect': add_page(bounding),
-        'rects': [add_page(r) for r in rects],
-    }
+    return from_scaled({'boundingRect': pos_edn.get('bounding', {}), 'rects': pos_edn.get('rects', [])}, page)
 
 
 def edn_highlight_to_block(h):
-    bid = make_block_id()
-    page, pdf_position = edn_highlight_position(h)
     props = h.get('properties', {})
     quote = (h.get('content') or {}).get('text', '')
     return {
-        'id': bid,
+        'id': make_block_id(),
         'content': '',
-        'properties': json.dumps({
-            'highlight_id': bid,
+        'properties': {
             'color': map_color(props.get('color', 'yellow')),
             'quote': quote,
-            'pdf_page': page,
-            'pdf_position': pdf_position,
-        }),
+            'pdf_position': edn_highlight_position(h),
+        },
     }

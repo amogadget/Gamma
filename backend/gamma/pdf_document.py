@@ -1,37 +1,26 @@
 """A note page typeset as a fresh PDF ("Notes as PDF" export).
 
 ``pdf_export``/``pdf_notes`` write *onto a paper*: highlights become
-annotations, notes get painted into the free space around them. This module is
+annotations, notes and comments go beside its pages or on them. This module is
 the other direction — the notes themselves as a document. It takes the block
 subtrees the export driver walks (a note page, a paper's notes, or a whole
 folder of them) and lays them out as a real PDF: title and metadata, nested
 bullets, headings, quotes, code, tables of pasted images, typeset math.
 
-No font file is embedded and no imaging or PDF-generation library is used:
+No font file is embedded and no PDF-generation library is used:
 ``pdf_typeset`` measures and draws with the fonts every viewer has built in,
 ``vector_text`` + ``pdf_glyphs`` turn LaTeX and CJK into Type 3 text built
 from glyph outlines, and ``pdf_image`` embeds the pasted uploads as image
-XObjects — the same machinery the note boxes use.
+XObjects (Pillow decodes only those that can't go in as they are) — the
+same machinery the cards beside a paper use.
 
 Blocks carry markdown, so each block's content is parsed twice over: into
 *chunks* (headings, paragraphs, quotes, list items, todos, fenced code, rules,
 images, display math — the constructs the block editor renders live) and then
-each chunk's text into styled inline spans (bold, italic, code, strike,
-``==marked==``, links, ``$…$`` math). Links become real /Link annotations and
+each chunk's text into styled inline spans (bold, italic, ``<u>underline</u>``,
+code, strike, ``==marked==``, links, ``$…$`` math; a colored run's
+``<span style>`` tags are dropped and its text kept). Links become real /Link annotations and
 page titles become PDF bookmarks, so a folder export is navigable.
-
-The two native (iPad) block kinds are here too, each rendered as what it
-actually is (docs/dev/handwriting.md): a ``type: "pdf_ink"`` annotation shows
-its readable picture — the high-resolution per-stroke replay derivative when
-one exists, else the whole-block PNG preview, never strokes invented from a
-raster, since Apple's PKDrawing cannot be opened here — under a caption naming
-its page; a ``type: "audio"`` recording becomes its segment durations and links
-to the stored ``.m4a`` files, because a PDF has no player and embedding audio
-would only pretend otherwise. A downloaded document has no origin of its own, so
-those links go through ``render_document``'s ``asset_link`` resolver: the export
-endpoint passes ``absolute_asset_link``, and every link comes out absolute and
-naming the workspace the export was made in (see that helper — no credentials,
-and never a share token).
 
 The whole page is drawn in ``pdf_typeset``'s y-down frame and flipped into user
 space by one ``cm`` at the top of the content stream.
@@ -39,16 +28,17 @@ space by one ``cm`` at the top of the content stream.
 
 import io
 import re
-from urllib.parse import quote
 
-from PyPDF2 import PdfWriter
-from PyPDF2.generic import DecodedStreamObject, DictionaryObject, NameObject
+from pypdf import PdfWriter
+from pypdf.annotations import Link
+from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
 
 from . import vector_text
+from .documents.model import page_document, source_address
 from .logbuf import log
-from .native_ink import AUDIO_REF_RE
-from .note_markup import MATH, TEXT, latex_spans
-from .pdf_export import native_ink_image, native_ink_picture, parse_css_color
+from .note_markup import (INLINE_RE, LINK_PARTS, LINK_TARGET, MATH, TEXT, WIDTH_SUFFIX, alt_and_width, latex_spans,
+                          ref_parts)
+from .pdf_export import parse_css_color
 from .pdf_glyphs import GlyphFonts
 from .pdf_image import XObjectStore
 from .pdf_typeset import (
@@ -61,10 +51,12 @@ from .pdf_typeset import (
     MONO,
     PLAIN,
     STRIKE,
+    UNDERLINE,
     Style,
     TEXT_COLOR,
     draw_spans,
     fill_rect,
+    finalize_cid,
     font_resources,
     line_metrics,
     merge,
@@ -76,6 +68,11 @@ from .pdf_typeset import (
     styled,
     wrap,
 )
+from .highlights import is_highlight, is_ink, page_of
+from .notebook import is_sheet
+from .picture import is_picture, normalize_picture, pdf_ops as picture_ops, picture_page, turned_box
+from .recording import heading as recording_heading, is_recording
+from .text_box import box_page
 
 PAGE_W, PAGE_H = 595.28, 841.89          # A4
 MARGIN_X = 56.0
@@ -85,7 +82,7 @@ BODY_SIZE = 10.0
 CODE_SIZE = 8.8
 SMALL_SIZE = 8.2
 TITLE_SIZE = 19.0
-LEADING = 1.45                           # × font size, roomier than a note box
+LEADING = 1.45                           # × font size, roomier than a note card
 HEADING_SIZES = {1: 15.5, 2: 13.4, 3: 11.8, 4: 11.0, 5: 10.4, 6: 10.0}
 INDENT = 15.0                            # per nesting level
 MAX_INDENT_LEVELS = 8                    # deeper blocks stop marching right
@@ -120,32 +117,22 @@ _QUOTE_RE = re.compile(r"^\s{0,3}>\s?(.*)$")
 _CALLOUT_RE = re.compile(r"^\[!(\w+)\][+-]?\s*(.*)$")
 _TODO_RE = re.compile(r"^(\s*)(?:([-*+])\s+)?\[([ xX])\]\s+(.*)$")
 _LIST_RE = re.compile(r"^(\s*)([-*+]|\d{1,3}[.)])\s+(.*)$")
-# An ![](…) image — sized Obsidian-style (``![alt|300](url)``) or with the
-# legacy Logseq ``{:width N}`` suffix — or an ![[id]] synced-block embed;
-# each leaves the text flow as its own chunk.
+# An ![](…) image — its size in the alt or after it (note_markup's image
+# sizes) — or an ![[id]] synced-block embed; each leaves the text flow as
+# its own chunk. A source reads as a link's target does (``LINK_TARGET``),
+# so "Foo_(bar).png" is one source.
 _MEDIA_RE = re.compile(
-    r"!\[(?P<alt>[^\]]*)\]\(\s*(?P<src>[^)\s]+)[^)]*\)(?:\{:width\s+(?P<pxw>\d+)\})?"
-    r"|!\[\[(?P<refid>[a-zA-Z0-9_-]+)\]\]")
-_ALT_WIDTH_RE = re.compile(r"(.*?)\|(\d+)(?:x\d+)?$")
+    r"!\[(?P<alt>[^\]]*)\]\(\s*(?P<src>" + LINK_TARGET + r")(?:\s[^)]*)?\)(?:" + WIDTH_SUFFIX + ")?"
+    r"|!\[\[(?P<refid>[a-zA-Z0-9_-]+)(?:\\?\|[^\[\]\n]*)?\]\]")   # BLOCK_REF_RE's, its words none
 _DELIM_CELL_RE = re.compile(r":?-+:?")
 
-# One pass over a line of markdown. Order matters: ** before *, ![[ before [[.
-_INLINE_RE = re.compile(
-    r"(?P<code>``[^`]+``|`[^`\n]+`)"
-    r"|(?P<dmath>\$\$[^\n]+?\$\$)"
-    r"|(?P<math>\$[^$\n]+?\$|\\\([^\n]+?\\\))"
-    r"|(?P<bold>\*\*(?=\S).+?(?<=\S)\*\*|__(?=\S).+?(?<=\S)__)"
-    r"|(?P<italic>\*(?=\S)[^*\n]+?(?<=\S)\*|(?<![\w_])_(?=\S)[^_\n]+?(?<=\S)_(?![\w_]))"
-    r"|(?P<strike>~~(?=\S).+?(?<=\S)~~)"
-    r"|(?P<mark>==(?=\S).+?(?<=\S)==)"
-    r"|(?P<embed>!\[\[[^\]]+\]\])"
-    r"|(?P<ref>\[\[[^\]]+\]\])"
-    r"|(?P<link>\[[^\]]*\]\(\s*[^)\s]+[^)]*\))"
-    r"|(?P<url>https?://[^\s<>()\[\]]+)"
-)
-_LINK_PARTS = re.compile(r"\[([^\]]*)\]\(\s*([^)\s]+)")
-_WRAPPERS = {"bold": 2, "italic": 1, "strike": 2, "mark": 2}
-_BITS = {"bold": BOLD, "italic": ITALIC, "strike": STRIKE, "mark": MARK}
+# The constructs that wrap their content: the characters that open and close
+# one, and the style bit its content takes. Underline and color are the
+# inline HTML the note editor writes; a colored run's opening tag varies
+# with its style (None: up to its '">'), and the PDF keeps its text, not
+# its color.
+_WRAPPERS = {"bold": (2, 2, BOLD), "italic": (1, 1, ITALIC), "strike": (2, 2, STRIKE), "mark": (2, 2, MARK),
+             "underline": (3, 4, UNDERLINE), "color": (None, 7, 0)}
 
 
 # --- markdown → chunks -------------------------------------------------------
@@ -162,9 +149,10 @@ def _ref_label(name: str, resolver) -> str:
 
 
 def inline(text: str, style: Style = PLAIN, resolver=None):
-    """One line of markdown → styled spans (see pdf_typeset for the shape)."""
+    """A line or a paragraph of markdown → styled spans (see pdf_typeset for
+    the shape), a paragraph's line breaks kept in its text spans."""
     out, pos = [], 0
-    for m in _INLINE_RE.finditer(text):
+    for m in INLINE_RE.finditer(text):
         if m.start() > pos:
             out.append((TEXT, text[pos:m.start()], 0, style))
         pos = m.end()
@@ -172,21 +160,24 @@ def inline(text: str, style: Style = PLAIN, resolver=None):
         body = m.group(which)
         if which == "code":
             out.append((TEXT, body.strip("`"), 0, styled(style, MONO)))
+        elif which == "esc":
+            out.append((TEXT, body[1], 0, style))
         elif which in ("math", "dmath"):
             tex = body.strip("$").strip() if body[0] == "$" else body[2:-2].strip()
             if tex:
                 out.append((MATH, tex, 0, style))
         elif which in _WRAPPERS:
-            marks = _WRAPPERS[which]
-            out.extend(inline(body[marks:-marks], styled(style, _BITS[which]), resolver))
+            opens, closes, bit = _WRAPPERS[which]
+            opens = opens or body.index('">') + 2
+            out.extend(inline(body[opens:-closes], styled(style, bit), resolver))
         elif which in ("embed", "ref"):
             # A page reference can't be followed outside Gamma; it still reads
-            # as a reference — with the referenced block's text when the
-            # resolver knows it — in link colour without a target.
-            name = body.strip("![]").split("|")[0].strip()
-            out.append((TEXT, _ref_label(name, resolver), 0, Style(style.bits | LINK, None)))
+            # as a reference — its own words, or the referenced block's text
+            # when the resolver knows it — in link colour without a target.
+            name, alias = ref_parts(body)
+            out.append((TEXT, alias or _ref_label(name, resolver), 0, Style(style.bits | LINK, None)))
         elif which == "link":
-            label, href = _LINK_PARTS.match(body).groups()
+            label, href = LINK_PARTS.match(body).groups()
             out.extend(inline(label or href, styled(style, LINK, href=href), resolver))
         else:                                    # bare URL
             out.append((TEXT, body, 0, styled(style, LINK, href=body)))
@@ -195,28 +186,60 @@ def inline(text: str, style: Style = PLAIN, resolver=None):
     return merge(out)
 
 
-def _text_chunks(text: str, style: Style, resolver=None, **extra):
-    """A line of prose → its text chunk plus a chunk per ``![](…)`` image and
-    per ``![[id]]`` synced-block embed."""
-    chunks, pos = [], 0
-    for m in _MEDIA_RE.finditer(text):
-        head = text[pos:m.start()]
-        if head.strip():
-            chunks.append({"kind": "text", "spans": inline(head, style, resolver), **extra})
-        if m.group("refid"):
-            chunks.append({"kind": "embed", "id": m.group("refid")})
-        else:
-            alt, pxw = m.group("alt"), m.group("pxw")
-            pipe = _ALT_WIDTH_RE.fullmatch(alt or "")
-            if pipe:                             # Obsidian ![alt|300](url)
-                alt, pxw = pipe.group(1), pxw or pipe.group(2)
-            chunks.append({"kind": "image", "src": m.group("src"), "alt": alt,
-                           "px_w": int(pxw) if pxw else None})
-        pos = m.end()
-    tail = text[pos:]
-    if tail.strip() or not chunks:
-        chunks.append({"kind": "text", "spans": inline(tail, style, resolver), **extra})
+def _split_lines(spans):
+    """Spans whose text holds line breaks → the spans of each line."""
+    lines = [[]]
+    for kind, payload, level, style in spans:
+        parts = payload.split("\n") if kind == TEXT else [payload]
+        for n, part in enumerate(parts):
+            if n:
+                lines.append([])
+            if part or kind != TEXT:
+                lines[-1].append((kind, part, level, style))
+    return lines
+
+
+def _text_chunks(lines, style: Style, resolver=None):
+    """A paragraph — ``(text, flags)`` per line — → a text chunk per line
+    (with that line's flags) plus a chunk per ``![](…)`` image and per
+    ``![[id]]`` synced-block embed. Its text is parsed as a whole, so a mark
+    may cross its line breaks; an image or embed ends the text it crosses."""
+    chunks, run = [], []                   # run: the text since the last image, (text, flags, keep) per line
+
+    def flush():
+        spans = _split_lines(inline("\n".join(text for text, _, _ in run), style, resolver))
+        for (text, flags, keep), line in zip(run, spans):
+            if text.strip() or keep:
+                chunks.append({"kind": "text", "spans": line, **flags})
+        run.clear()
+
+    for text, flags in lines:
+        pos = 0
+        for m in _MEDIA_RE.finditer(text):
+            run.append((text[pos:m.start()], flags, False))
+            flush()
+            if m.group("refid"):
+                chunks.append({"kind": "embed", "id": m.group("refid")})
+            else:
+                alt, pxw = alt_and_width(m.group("alt"), m.group("lw"))
+                chunks.append({"kind": "image", "src": m.group("src"), "alt": alt,
+                               "px_w": int(pxw) if pxw else None})
+            pos = m.end()
+        run.append((text[pos:], flags, pos == 0))  # a line without media keeps its chunk, even empty
+    flush()
     return chunks
+
+
+def _prose(out, text: str, style: Style, joins=None, takes=None, **flags):
+    """A line of prose onto ``out``: the next line of the paragraph before
+    it when that paragraph ``takes`` this line's kind (``joins``: "plain" or
+    "quote"), else a paragraph of its own that takes ``takes`` lines next.
+    ``chunks`` expands the paragraphs."""
+    last = out[-1] if out else {}
+    if joins and last.get("takes") == joins:
+        last["lines"].append((text, flags))
+    else:
+        out.append({"kind": "para", "style": style, "takes": takes, "lines": [(text, flags)]})
 
 
 def _split_row(line: str):
@@ -238,6 +261,11 @@ def chunks(md: str, resolver=None):
     ``table``, ``math``, ``code`` and ``rule`` are their own kinds. Blank
     lines become ``gap``. ``resolver`` (id → {content, page_title} or None)
     gives [[refs]] their referenced text.
+
+    Prose lines are read as paragraphs, the lines CommonMark joins: a plain
+    line continues the plain text, list item or to-do above it, and a quote
+    line the quote above it, so their marks may cross the line break. Each
+    line keeps its own chunk.
     """
     lines = (md or "").replace("\r\n", "\n").replace("\r", "\n").split("\n")
     out, i = [], 0
@@ -291,7 +319,7 @@ def chunks(md: str, resolver=None):
         heading = _HEADING_RE.match(line)
         if heading:
             level = len(heading.group(1))
-            out += _text_chunks(heading.group(2), Style(BOLD, None), resolver, heading=level)
+            _prose(out, heading.group(2), Style(BOLD, None), heading=level)
             continue
         quote = _QUOTE_RE.match(line)
         if quote:
@@ -302,25 +330,29 @@ def chunks(md: str, resolver=None):
                 out.append({"kind": "text", "spans": inline(title, Style(BOLD, None), resolver),
                             "quote": True})
                 continue
-            out += _text_chunks(body, Style(ITALIC, None), resolver, quote=True)
+            # A blank ">" line ends the quote's paragraph.
+            kind = "quote" if body.strip() else None
+            _prose(out, body, Style(ITALIC, None), joins=kind, takes=kind, quote=True)
             continue
         todo = _TODO_RE.match(line)
         if todo:
             lead, marker, box, body = todo.groups()
             # "- [ ] x" is a list item too, so it lines up with its neighbours.
-            out += _text_chunks(body, PLAIN, resolver, todo=box.lower() == "x",
-                                sub=len(lead) // 2 + 1 if marker else 0)
+            _prose(out, body, PLAIN, takes="plain", todo=box.lower() == "x",
+                   sub=len(lead) // 2 + 1 if marker else 0)
             continue
         item = _LIST_RE.match(line)
         if item:
             marker = item.group(2)
             # "" = a dot; a numbered marker keeps its number.
-            out += _text_chunks(item.group(3), PLAIN, resolver,
-                                bullet=marker if marker[:1].isdigit() else "",
-                                sub=len(item.group(1)) // 2 + 1)
+            _prose(out, item.group(3), PLAIN, takes="plain",
+                   bullet=marker if marker[:1].isdigit() else "",
+                   sub=len(item.group(1)) // 2 + 1)
             continue
-        out += _text_chunks(line.strip(), PLAIN, resolver)
-    return out
+        _prose(out, line.strip(), PLAIN, joins="plain", takes="plain")
+    return [c for entry in out
+            for c in (_text_chunks(entry["lines"], entry["style"], resolver)
+                      if entry["kind"] == "para" else [entry])]
 
 
 # --- the canvas --------------------------------------------------------------
@@ -330,21 +362,19 @@ class _Canvas:
     images and link boxes each page ends up needing. Every draw call
     paginates itself, so callers never track the page break."""
 
-    def __init__(self, writer: PdfWriter, uploads_dir=None, resolve_ref=None,
-                 asset_link=None):
+    def __init__(self, writer: PdfWriter, stored=None, resolve_ref=None):
         self.writer = writer
-        self.uploads_dir = uploads_dir
-        self.images = XObjectStore(writer, uploads_dir)
+        self.stored = stored
+        self.images = XObjectStore(writer, stored)
         self.glyphs = GlyphFonts(writer)
         self.resolve_ref = resolve_ref   # [[id]] → {content, page_title} | None
-        self.asset_link = asset_link     # stored /api/… ref → the URL to write
         self.pages = []
         self.outline = []          # (title, page index, level) → PDF bookmarks
         self._new_page()
 
     # -- page bookkeeping --
     def _new_page(self):
-        self.pages.append({"ops": [], "fonts": {HELV}, "xobjects": {}, "links": []})
+        self.pages.append({"ops": [], "fonts": {HELV}, "xobjects": {}, "links": [], "states": False})
         self.y = MARGIN_TOP
 
     @property
@@ -434,8 +464,8 @@ class _Canvas:
         self.y += 3.0
 
     def image(self, src: str, x: float, width: float, alt: str = "", px_w=None):
-        """``px_w`` is the editor's ``{:width N}`` (CSS px) — the drawn width,
-        still capped at the column."""
+        """``px_w`` is the image's size from the editor (``![alt|300]``, CSS
+        px): the drawn width, still capped at the column."""
         info = self.images.resolve(src)
         if not info:
             self.paragraph(inline(alt.strip() or "image", Style(ITALIC, None)),
@@ -454,12 +484,36 @@ class _Canvas:
         self.page["xobjects"][name] = self.images.refs[name]
         self.y += h + IMAGE_GAP
 
+    def picture(self, pic: dict, x: float, width: float) -> bool:
+        """A picture placed on a page (normalized), drawn as it is placed
+        there: cropped, flipped and turned, at its opacity
+        (``picture.pdf_ops``), its turned frame fitted to the column (never
+        enlarged). False when its file is missing or cannot be embedded:
+        the caller falls back to text."""
+        info = self.images.resolve(pic["url"])
+        if not info:
+            return False
+        x0, y0, x1, y1 = turned_box(pic)
+        scale = min(1.0, width / (x1 - x0))
+        cap = PAGE_H - MARGIN_TOP - MARGIN_BOTTOM
+        if (y1 - y0) * scale > cap:
+            scale = cap / (y1 - y0)
+        h = (y1 - y0) * scale
+        self.need(h)
+        self.page["ops"].append(b"q %s 0 0 %s %s %s cm\n%s\nQ" % (
+            num(scale), num(scale), num(x - x0 * scale), num(self.y - y0 * scale), picture_ops(pic, info[0])))
+        self.page["xobjects"][info[0]] = self.images.refs[info[0]]
+        if "opacity" in pic:
+            self.page["states"] = True
+        self.y += h + IMAGE_GAP
+        return True
+
     def ink(self, ink_url: str, x: float, width: float) -> bool:
         """A handwriting group drawn as vector strokes, fitted to the column
         (never enlarged). False when the ink file is missing or unreadable —
         the caller falls back to text."""
         from . import ink as inkmod
-        ink_file = inkmod.read_upload(self.uploads_dir, ink_url)
+        ink_file = inkmod.read_upload(self.stored, ink_url)
         box = inkmod.bounding_box(ink_file) if ink_file else None
         if not box:
             return False
@@ -472,60 +526,15 @@ class _Canvas:
         self.need(h)
         top = self.y
         self.page["ops"].append(inkmod.pdf_path_ops(
-            ink_file, lambda px, py: (x + (px - box[0]) * scale, top + (py - box[1]) * scale), scale))
+            ink_file, lambda px, py: (x + (px - box[0]) * scale, top + (py - box[1]) * scale), scale,
+            frame=(1, 0, 0, -1, 0, PAGE_H)))            # the page's y-down frame (write)
+        self.page["states"] = True
         self.y += h + IMAGE_GAP
         return True
 
-    def native_ink(self, props: dict, x: float, width: float) -> dict | None:
-        """A native (iPad) PencilKit annotation's picture, fitted to the column
-        (never enlarged). → ``{"source", "strokes"}`` for the caption, or None
-        when neither its PNG preview nor a replay derivative is readable.
-
-        A document has no page position to preserve, so resolution wins: the
-        per-stroke ``.inkjson`` derivative is preferred (the web's Notes pane
-        makes the same choice, with the block's whole-block PNG as its
-        fallback), trimmed to the strokes' own bounds. Nothing is invented —
-        Apple's PKDrawing cannot be drawn here, so a block with neither
-        rendering is reported as such by the caller and its vector ink is never
-        faked from a picture."""
-        picture = native_ink_picture(self.uploads_dir, props, prefer_replay=True,
-                                     crop_to_content=True)
-        if not picture:
-            return None
-        frame_w, frame_h = picture["frame"]
-        scale = min(1.0, width / frame_w) if frame_w else 1.0
-        cap = PAGE_H - MARGIN_TOP - MARGIN_BOTTOM
-        if frame_h * scale > cap:
-            scale = cap / frame_h
-        if scale <= 0:
-            return None
-        self.need(frame_h * scale)
-        top = self.y
-        drawn = 0
-        for draw in picture["draws"]:
-            built = native_ink_image(self.writer, draw["data"])
-            if not built:
-                continue
-            name, ref = built
-            bx, by, bw, bh = draw["box"]
-            w, h = bw * scale, bh * scale
-            if w <= 0 or h <= 0:
-                continue
-            # The y-down frame, like image(): the picture's top edge sits at
-            # top + by·scale, so the flipped matrix flips about that edge.
-            self.page["ops"].append(b"q %s 0 0 %s %s %s cm /%s Do Q" % (
-                num(w), num(-h), num(x + bx * scale), num(top + (by + bh) * scale),
-                name.encode("ascii")))
-            self.page["xobjects"][name] = ref
-            drawn += 1
-        if not drawn:
-            return None
-        self.y += frame_h * scale + IMAGE_GAP
-        return {"source": picture["source"], "strokes": picture.get("strokes")}
-
     def display_math(self, tex: str, x: float, width: float, size: float = BODY_SIZE):
         drawn = vector_text.math(tex, size * DISPLAY_MATH_SCALE)
-        if not drawn:                    # no ziamath, or it choked: approximate
+        if not drawn:                    # ziamath choked: approximate
             self.paragraph(plain(latex_spans(tex)), x, width, size)
             return
         drawing, w, h, _ascent = drawn
@@ -654,9 +663,12 @@ class _Canvas:
     # -- output --
     def write(self):
         """Flush the pages into the writer and return its PDF bytes."""
+        from . import ink as inkmod
         total = len(self.pages)
         self.glyphs.finalize()
+        finalize_cid(self.writer)
         glyph_fonts = self.glyphs.resources()
+        grain = inkmod.GrainPatterns(self.writer)   # one tile per pencil colour for the whole document
         for n, page in enumerate(self.pages):
             self._footer(page, n + 1, total)
             # add_blank_page returns the page it was handed, not the clone that
@@ -669,12 +681,19 @@ class _Canvas:
             stream.set_data(body)
             # Streams must be indirect objects or the file is unreadable.
             pdf_page[NameObject("/Contents")] = self.writer._add_object(stream.flate_encode())
-            fonts = font_resources(sorted(page["fonts"]))
+            fonts = font_resources(sorted(page["fonts"]), self.writer)
             fonts.update({NameObject("/" + name): ref for name, ref in glyph_fonts.items()})
             resources = DictionaryObject({NameObject("/Font"): fonts})
             if page["xobjects"]:
                 resources[NameObject("/XObject")] = DictionaryObject(
                     {NameObject("/" + name): ref for name, ref in page["xobjects"].items()})
+            if page["states"]:                   # the graphics states and grain its handwriting and pictures set
+                states = inkmod.pdf_path_resources(body)
+                if states:
+                    resources[NameObject("/ExtGState")] = states
+                patterns = grain.resources(body)
+                if patterns:
+                    resources[NameObject("/Pattern")] = patterns
             pdf_page[NameObject("/Resources")] = resources
             self._link_annotations(n, page["links"])
         self._bookmarks()
@@ -693,19 +712,11 @@ class _Canvas:
                    fonts=page["fonts"])
 
     def _link_annotations(self, index: int, links):
-        if not links:
-            return
-        try:
-            from PyPDF2.generic import AnnotationBuilder
-        except ImportError:                      # older PyPDF2: text stays, link doesn't
-            log.info("[pdf-document] no AnnotationBuilder; links are not clickable")
-            return
         for x0, y0, x1, y1, href in links:
             try:
                 self.writer.add_annotation(
                     page_number=index,
-                    annotation=AnnotationBuilder.link(
-                        rect=(x0, PAGE_H - y1, x1, PAGE_H - y0), url=href))
+                    annotation=Link(rect=(x0, PAGE_H - y1, x1, PAGE_H - y0), url=href))
             except Exception as e:
                 log.info(f"[pdf-document] could not link {href[:60]}: {e}")
 
@@ -822,105 +833,25 @@ def _emit_chunks(cv: _Canvas, md: str, x: float, width: float, color=TEXT_COLOR,
         first = False
 
 
-def _clock(seconds: float) -> str:
-    """A recording duration as ``h:mm:ss`` / ``m:ss`` — the shape a player
-    shows. Whole seconds, from the finalized segments' own durations: the
-    document repeats a recording's timeline, it never invents one."""
-    total = max(0, int(round(float(seconds))))
-    hours, rest = divmod(total, 3600)
-    minutes, secs = divmod(rest, 60)
-    return f"{hours}:{minutes:02d}:{secs:02d}" if hours else f"{minutes}:{secs:02d}"
-
-
-def absolute_asset_link(base_url: str, workspace: str | None = None):
-    """``render_document``'s ``asset_link``: a stored local reference
-    (``/api/assets/<hash>.m4a``) → the URL an exported document must carry.
-
-    A downloaded PDF has no origin: a bare ``/api/assets/…`` resolves against
-    whatever base the reader's viewer happens to assume, and the same file
-    fetched without ``?ws=`` comes from the READER's default workspace rather
-    than the one the export was made in. So the link is absolute and names its
-    workspace explicitly. ``base_url`` may carry a deployment's root path
-    (``https://host/gamma``) — the reference is appended to it verbatim.
-
-    Nothing else is added: no session, no credentials, and NEVER a share token.
-    An exported file is not a capability — a reader still needs their own
-    Gamma session (or membership) and access to that workspace, and a view
-    share must not turn into durable access to the workspace's assets just
-    because someone exported the notes. Non-local references (``https://…``,
-    ``data:``, a bare name) pass through untouched."""
-    base = str(base_url or "").strip().rstrip("/")
-    ws = str(workspace).strip() if workspace else ""
-
-    def link(ref):
-        if not isinstance(ref, str) or not ref.startswith("/api/"):
-            return ref
-        url = f"{base}{ref}"
-        if not ws:
-            return url
-        return f"{url}{'&' if '?' in url else '?'}ws={quote(ws)}"
-
-    return link
-
-
-def audio_summary(props: dict, link=None) -> tuple[str, list[tuple[str, str | None]]]:
-    """A native recording's text for the notes document: a one-line summary
-    (segment count and total duration) plus one line per finalized segment,
-    each linked to its stored ``.m4a``.
-
-    A PDF has no audio player, so the recording is NOT embedded and no playback
-    is implied — the document carries what a reader can actually use: how long
-    each segment is and where the file lives. ``link`` (``render_document``'s
-    asset-link resolver, i.e. ``absolute_asset_link`` at the export endpoint)
-    rewrites that local reference into the URL a reader of the downloaded file
-    needs; without it the stored reference is written as-is, which is what a
-    standalone document wants. Durations come from the finalized segments (or
-    the server-derived ``duration``); a block with no segments says so rather
-    than showing a made-up ``0:00``, and an asset reference that is not a local
-    ``/api/assets/<hash>.m4a`` stays plain text — never a dead link."""
-    segments = [s for s in (props.get("segments") or []) if isinstance(s, dict)]
-    durations = []
-    for segment in segments:
-        value = segment.get("duration")
-        durations.append(float(value) if isinstance(value, (int, float))
-                         and not isinstance(value, bool) and value > 0 else 0.0)
-    total = props.get("duration")
-    if not isinstance(total, (int, float)) or isinstance(total, bool) or total <= 0:
-        total = sum(durations)
-    if segments:
-        summary = (f"audio recording · {len(segments)} segment"
-                   f"{'s' if len(segments) != 1 else ''} · {_clock(total)} total"
-                   " · audio not embedded")
-    else:
-        summary = "audio recording · no finalized segments"
-    lines = []
-    for n, segment in enumerate(segments, 1):
-        asset = segment.get("asset")
-        href = asset if isinstance(asset, str) and AUDIO_REF_RE.fullmatch(asset) else None
-        if href is not None and link is not None:
-            href = link(href)
-        lines.append((f"Segment {n} · {_clock(durations[n - 1])}", href))
-    return summary, lines
-
-
-def _emit_block(cv: _Canvas, node: dict, depth: int, highlights: bool, notes: bool):
+def _emit_block(cv: _Canvas, node: dict, depth: int, highlights: bool, notes: bool,
+                on_sheet: bool = False):
     """One block and its subtree. Mirrors the Markdown export's switches: with
-    highlights off a highlight block keeps its own writing as a plain bullet;
-    with notes off only the quoted passages remain."""
+    highlights off a highlight block keeps its own writing as a plain note;
+    with notes off only the quoted passages remain. ``on_sheet``: a sheet of
+    paper is among the block's ancestors, so a text box or a picture under
+    it is on that sheet. A picture is placed on the page as a text box is,
+    so the notes switch takes it out with the notes."""
     props = node.get("properties") or {}
+    under_sheet = on_sheet or is_sheet(props)
     content = (node.get("content") or "").strip()
-    is_highlight = bool(props.get("highlight_id"))
+    is_region = is_highlight(props)
     is_link = bool(props.get("link_url"))
-    is_ink = bool(props.get("ink_url"))
-    # Native (iPad) annotations: handwriting is a PDF region too, so the
-    # highlights switch governs it exactly as it does for ink_url and
-    # highlights (the Markdown export's rule); a recording follows the notes
-    # switch instead, because it is writing, not a mark on the paper.
-    is_native_ink = props.get("type") == "pdf_ink"
-    is_audio = props.get("type") == "audio"
-    if is_highlight or is_link or is_ink or is_native_ink:
+    is_drawing = is_ink(props)
+    is_rec = is_recording(props)
+    is_pic = notes and is_picture(props)
+    if is_region or is_link or is_drawing or is_rec:
         if not highlights:
-            props, is_highlight, is_link, is_ink, is_native_ink = {}, False, False, False, False
+            props, is_region, is_link, is_drawing, is_rec = {}, False, False, False, False
         if not notes:
             content = ""
     elif not notes:
@@ -938,10 +869,10 @@ def _emit_block(cv: _Canvas, node: dict, depth: int, highlights: bool, notes: bo
         cv.paragraph(inline(label, Style(LINK, props["link_url"])), x, width,
                      bullet="" if depth else None)
         emitted = True
-    elif is_ink:
+    elif is_drawing:
         cv.gap(BLOCK_GAP)
         drawn = cv.ink(props["ink_url"], x + QUOTE_PAD, width - QUOTE_PAD)
-        page_no = props.get("pdf_page")
+        page_no = page_of(props)
         if drawn and page_no is not None:
             cv.paragraph([(TEXT, f"handwriting, p. {page_no}", 0, PLAIN)],
                          x + QUOTE_PAD, width - QUOTE_PAD, SMALL_SIZE, color=MUTED)
@@ -949,32 +880,33 @@ def _emit_block(cv: _Canvas, node: dict, depth: int, highlights: bool, notes: bo
         if content:
             cv.gap(BLOCK_GAP)
             inset = QUOTE_PAD if emitted else 0
-            _emit_chunks(cv, content, x + inset, width - inset, bullet=bool(depth or inset))
+            _emit_chunks(cv, content, x + inset, width - inset, bullet=bool(inset))
             emitted = True
-    elif is_native_ink:
+    elif is_pic:
+        # A picture placed on a page: drawn as placed, then a line naming
+        # its page, as handwriting has, then its caption.
         cv.gap(BLOCK_GAP)
-        drawn = cv.native_ink(props, x + QUOTE_PAD, width - QUOTE_PAD)
-        page_no = props.get("pdf_page")
-        if drawn:
-            caption = f"handwriting, p. {page_no}" if page_no else "handwriting"
-            if drawn.get("strokes"):
-                caption += f" · {drawn['strokes']} strokes"
-        else:
-            # Explicit, not silent: the block really is handwriting, and the
-            # picture it renders with is simply not on this server any more.
-            caption = (f"handwriting, p. {page_no} · no preview available" if page_no
-                       else "handwriting · no preview available")
-        # ``bullet`` is the MARKER to draw ("" = the outliner dot, a string =
-        # that number, None = none) — not the "nested?" flag the content lines
-        # take, which is why a nested block crashed here before.
-        cv.paragraph([(TEXT, caption, 0, PLAIN)], x + QUOTE_PAD, width - QUOTE_PAD,
-                     SMALL_SIZE, color=MUTED, bullet="" if depth else None)
-        emitted = True
+        pic = normalize_picture(props["picture"])
+        drawn = pic is not None and cv.picture(pic, x + QUOTE_PAD, width - QUOTE_PAD)
+        page_no = picture_page(props, on_sheet)
+        if page_no or not drawn:  # a picture that cannot be drawn is still named
+            cv.paragraph([(TEXT, f"picture, p. {page_no}" if page_no else "picture", 0, PLAIN)],
+                         x + QUOTE_PAD, width - QUOTE_PAD, SMALL_SIZE, color=MUTED)
         if content:
             cv.gap(BLOCK_GAP)
             _emit_chunks(cv, content, x + QUOTE_PAD, width - QUOTE_PAD, bullet=True)
-            emitted = True
-    elif is_highlight:
+        emitted = True
+    elif is_rec:
+        # A recording: a line naming it, as a text box's does, then its
+        # title; its transcript is its children.
+        cv.gap(BLOCK_GAP)
+        cv.need((SMALL_SIZE + BODY_SIZE) * LEADING)
+        cv.paragraph([(TEXT, f"{recording_heading(props)} (audio not included in a PDF)", 0, PLAIN)],
+                     x, width, SMALL_SIZE, color=MUTED, bullet="" if depth else None)
+        if content:
+            _emit_chunks(cv, content, x, width)
+        emitted = True
+    elif is_region:
         quote = (props.get("quote") or "").strip()
         bar = tuple(max(0.0, c * 0.7) for c in parse_css_color(props.get("color"))[:3])
         if quote:
@@ -982,7 +914,7 @@ def _emit_block(cv: _Canvas, node: dict, depth: int, highlights: bool, notes: bo
             _emit_chunks(cv, quote, x + QUOTE_PAD, width - QUOTE_PAD,
                          color=QUOTE_COLOR, quote_bar=bar,
                          base_style=Style(ITALIC, None))
-            page_no = props.get("pdf_page")
+            page_no = page_of(props)
             if page_no is not None:
                 cv.paragraph([(TEXT, f"p. {page_no}", 0, PLAIN)],
                              x + QUOTE_PAD, width - QUOTE_PAD, SMALL_SIZE,
@@ -993,22 +925,19 @@ def _emit_block(cv: _Canvas, node: dict, depth: int, highlights: bool, notes: bo
             inset = QUOTE_PAD if emitted else 0
             _emit_chunks(cv, content, x + inset, width - inset, bullet=bool(depth or inset))
             emitted = True
-    elif is_audio and notes:
-        summary, segments = audio_summary(props, cv.asset_link)
+    elif content and (page_no := box_page(props, on_sheet)):
+        # A text box on a PDF page: a line naming its page, as handwriting
+        # has, kept with the text under it.
         cv.gap(BLOCK_GAP)
-        cv.paragraph([(TEXT, summary, 0, PLAIN)], x, width, SMALL_SIZE,
+        cv.need((SMALL_SIZE + BODY_SIZE) * LEADING)
+        cv.paragraph([(TEXT, f"text box, p. {page_no}", 0, PLAIN)], x, width, SMALL_SIZE,
                      color=MUTED, bullet="" if depth else None)
-        for label, href in segments:
-            cv.paragraph([(TEXT, label, 0, Style(LINK, href) if href else PLAIN)],
-                         x + QUOTE_PAD, width - QUOTE_PAD, SMALL_SIZE, color=MUTED)
+        _emit_chunks(cv, content, x, width)
         emitted = True
-        if content:
-            cv.gap(BLOCK_GAP)
-            _emit_chunks(cv, content, x, width, bullet=True)
-            emitted = True
     elif content:
+        # A plain note is indented text, as on the page; a list keeps its marker.
         cv.gap(BLOCK_GAP)
-        _emit_chunks(cv, content, x, width, bullet=bool(depth))
+        _emit_chunks(cv, content, x, width)
         emitted = True
 
     # A block with nothing to show doesn't consume an indent level, so its
@@ -1016,7 +945,7 @@ def _emit_block(cv: _Canvas, node: dict, depth: int, highlights: bool, notes: bo
     # export does the same).
     child_depth = depth + 1 if emitted else depth
     for child in node.get("children") or []:
-        _emit_block(cv, child, child_depth, highlights, notes)
+        _emit_block(cv, child, child_depth, highlights, notes, under_sheet)
 
 
 def _emit_page(cv: _Canvas, page: dict, highlights: bool, notes: bool):
@@ -1032,7 +961,7 @@ def _emit_page(cv: _Canvas, page: dict, highlights: bool, notes: bool):
     if meta_line:
         cv.gap(2.0)
         cv.paragraph(inline(meta_line), MARGIN_X, width, SMALL_SIZE + 0.6, color=MUTED)
-    source = props.get("source_url") or ""
+    source = source_address(page_document(props))
     doi = meta.get("doi")
     link = f"https://doi.org/{doi}" if doi else (source if source.startswith("http") else "")
     if link:
@@ -1047,22 +976,17 @@ def _emit_page(cv: _Canvas, page: dict, highlights: bool, notes: bool):
         _emit_block(cv, child, 0, highlights, notes)
 
 
-def render_document(pages, uploads_dir=None, highlights: bool = True,
-                    notes: bool = True, resolve_ref=None, asset_link=None) -> bytes:
+def render_document(pages, stored=None, highlights: bool = True,
+                    notes: bool = True, resolve_ref=None) -> bytes:
     """Page trees (``markdown_export.build_tree`` nodes) → a PDF document, one
     page starting on a fresh sheet. ``highlights``/``notes`` are the export
-    dialog's switches; ``uploads_dir`` is where ``/api/uploads/…`` refs are
-    read from (without it images degrade to their alt text); ``resolve_ref``
-    (block id → {content, page_title} | None) lets [[refs]] read as their
-    target's text and ``![[embeds]]`` render the synced block's content.
-
-    ``asset_link`` (a stored local reference → the URL to write) is how the
-    export endpoint turns the recording links into absolute, workspace-scoped
-    URLs a reader of the downloaded file can follow (``absolute_asset_link``).
-    Left out, the references are written exactly as stored — the standalone
-    rendering this function also is."""
+    dialog's switches; ``stored`` (``storage.files``) finds the files of
+    ``/api/uploads/…`` refs (without it images degrade to their alt text);
+    ``resolve_ref`` (block id → {content, page_title} | None) lets [[refs]]
+    read as their target's text and ``![[embeds]]`` render the synced
+    block's content."""
     writer = PdfWriter()
-    canvas = _Canvas(writer, uploads_dir, resolve_ref, asset_link)
+    canvas = _Canvas(writer, stored, resolve_ref)
     for n, page in enumerate(pages):
         if n:
             canvas.page_break()

@@ -8,7 +8,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import jwt
 import pytest
-from conftest import invite, register, verify
+from conftest import invite, register, set_setting, steps_after, verify
 from cryptography.hazmat.primitives.asymmetric import rsa
 from test_oidc import CALLBACK, authorize_params, pkce, request_id_from
 
@@ -85,6 +85,28 @@ def test_new_person_signs_up(client, provider_says):
     assert r.headers["location"] == "/" and client.get("/api/me").json()["account"]["username"] == "new-person"
 
 
+def test_allowed_domains_apply_to_a_provider_sign_up(client, provider_says):
+    """The password form's rule: an address at an allowed domain needs no
+    code, any other does, and the form asks for one only then."""
+    set_setting("allowed_email_domains", "uni.example")
+    provider_says(gh(email="new@uni.example"))
+    round_trip(client)
+    assert "Invite code <small>if you have one</small>" in client.get("/signup/finish").text
+    assert client.post("/api/oauth/signup", json={"username": "new-person"}).status_code == 201
+    client.post("/api/logout")
+    provider_says(gh(email="out@other.example", subject="43", login="outsider"))
+    round_trip(client)
+    page = client.get("/signup/finish").text
+    assert "<label>Invite code<input name=invite value='' autocomplete=off required></label>" in page
+    assert "sessionStorage.getItem('gc_invite')" in page   # a code typed on the register page comes along
+    r = client.post("/api/oauth/signup", json={"username": "outsider"})
+    assert r.status_code == 403 and "without an invite code" in r.json()["detail"]
+    r = client.post("/api/oauth/signup", json={"username": "outsider", "invite": invite(plan="plus")})
+    assert r.status_code == 201 and r.json()["account"]["plan"] == "plus"
+    with closing(db.connect()) as conn:
+        assert conn.execute("SELECT invite_code FROM accounts WHERE username = 'outsider'").fetchone()[0]
+
+
 def test_state_must_match_the_browser(client, provider_says):
     provider_says(gh())
     client.post("/api/oauth/github/start", json={})
@@ -139,7 +161,7 @@ def test_unverified_account_is_claimed(client, provider_says):
 
 
 def test_closed_registration_refuses_new_identity(client, provider_says):
-    config.REGISTRATION = "closed"
+    set_setting("registration", "closed")
     provider_says(gh())
     r = round_trip(client)
     assert r.status_code == 403 and "registration is closed" in r.text
@@ -229,6 +251,7 @@ def test_connect_and_disconnect(client, provider_says):
     # one GitHub account signs in to one Gamma Cloud account
     client.post("/api/logout")
     register(client, "bob")
+    verify(client)
     r = round_trip(client, link=True)
     assert r.status_code == 409
     client.post("/api/logout")
@@ -268,7 +291,7 @@ def test_upgrade_adds_external_logins():
         conn.execute("DROP TABLE external_logins")
         conn.execute("PRAGMA user_version = 1")
         conn.commit()
-    assert db.ensure_current() == ["external_logins", "devices"]
+    assert db.ensure_current() == steps_after(1)
     with closing(sqlite3.connect(str(config.DB_PATH))) as conn:
         assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION
         assert conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'external_logins'").fetchone()

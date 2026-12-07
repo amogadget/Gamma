@@ -1,107 +1,110 @@
 // The Logseq-style outliner: block rows (markdown rendering, inline
 // editing, [[refs]], link chips, image drop/paste), drag handles, and the tree.
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { textOf } from "../shared/lib/textOf";
+import { pickFiles } from "../shared/lib/pickFiles.js";
 import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
 import remarkBreaks from "remark-breaks";
 import { MergeChip } from "../collaboration/MergeResolver";
+import { ZoteroReadonlyBadge, warnOnce, zoteroReadonlyWords } from "../collaboration/ZoteroPage.jsx";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 import rehypeKatex from "rehype-katex";
 import rehypeRaw from "rehype-raw";
-import { withLegacyAccessors } from "../shared/model/blockModel";
-import { COLORS } from "../shared/model/highlightColors.js";
-import { gammaLinkId, gammaLinkIds, parseGammaLink, relativeGammaLink } from "../shared/model/gammaLinks.js";
-import { InkCard } from "../ink/InkLayer";
-import { GammaLinkCard, handleMarkdownCopy } from "../shared/ui/Widgets";
-import { MermaidDiagram, mermaidCodeProps } from "../shared/ui/MermaidDiagram";
-import { mapOutsideCodeFences, remarkMermaid, setMermaidWidth } from "../shared/lib/mermaidMarkdown.js";
-import { LinkIcon, PenIcon } from "../shared/ui/Icons";
-import { FileChip, parseUploadUrl, postFile, uploadFilesAsLines } from "../transfers/FileChip";
+import { rehypeNoteSanitize } from "./noteSanitize.js";
 import {
-  envCompletions, findMathAtCursor, latexCompletionEdit, latexCompletions,
-  LatexAcPopup, MathLivePreview, mathTabJump,
-} from "./LatexEditor";
-import { BlockCmEditor, scanMathSpans } from "./BlockCmEditor";
-import { expandBlankLines } from "./mdMarks";
-import { fenceInnerAt, highlightCode, makeCopyButton, scanFences } from "./codeHighlight";
-import { filterSlashCommands, SlashMenuPopup } from "./SlashMenu";
+  blockAgent, blockColor, blockPage, blockPosition, blockQuote, countBlocks, isFolded, isInkGroup, isLinkBlock,
+  isPlaceBlock, isPlainNote, isRegionBlock, placeKeyOf, POSITION_KEY, roughMatchPercent, textSpan,
+} from "../shared/model/blockModel";
+import { lockedRow } from "../vault/notesLock.js";
+import { DEFAULT_HIGHLIGHT, darkPageLine } from "../shared/model/palette.js";
+import { blockStyle, isLineStyle } from "../shared/model/markStyle.js";
+import { MarkGlyph } from "../shared/ui/MarkGlyph.jsx";
+import { citesSeveralSources, gammaLinkId, isSourceLink, parseGammaLink, relativeGammaLink } from "../shared/model/gammaLinks.js";
+import { EMBED_RE, NO_LABELS, REF_RE, refIdsOf, refWords, unlinkedText } from "./refLabels.js";
+import { applyLinkChange, linkKey, linkSpans, nthLinkSpan, spanWords } from "./linkEdit.js";
+import { LinkHover, bareLinkText, describeLink, siteIconUrl, useSitePreview, webLinkLabel } from "../shared/ui/LinkCard.jsx";
+import { plainSnippet } from "../search/snippets.js";
+import { InkCard } from "../ink/InkLayer";
+import { RecordingCard } from "../recording/RecordingCard";
+import { isRecordingBlock } from "../recording/recording.js";
+import { useRecordings } from "../recording/RecordingContext.js";
+import { useBlockFrame } from "../replay/useFrame.js";
+import { isTextBox } from "../markup/textBox.js";
+import { isPicture } from "../markup/picture.js";
+import { blockMarkdown, subtreeMarkdown } from "./blockSelection.js";
+import { PictureCard } from "../markup/PictureLayer";
+import { picturesDrag } from "../markup/pictureUpload.js";
+import { chordFromEvent, composing } from "../shared/lib/hotkeys.js";
+import { isSheet } from "../notebook/notebook";
+import { NoteSheet } from "../notebook/NoteSheet";
+import { CitationPill, GammaLinkCard, handleMarkdownCopy, linePlace, useDockFolded } from "../shared/ui/Widgets";
+import { Collapse } from "../shared/ui/MotionWidgets";
+import { DiagramFigure, diagramCodeProps } from "../shared/ui/DiagramFigure";
+import { mapOutsideCodeFences, remarkDiagrams, scanDiagramFences, setDiagramWidth } from "../shared/lib/diagramMarkdown.js";
+import { MdObject, ObjectMenuButton, findObject } from "./MdObject";
+import { cutObject } from "./mdObjects";
+import { blockSpans, mathTex, parseTable, protectedSpans, scanMathSpans, scanTables, tableMathPipes } from "./mdScan";
+import { diffMarkdown, rehypeDiffMarks } from "./mdDiff.js";
+import { NoteReviewBar } from "./NoteReviewBar";
+import { useNoteAsk, useNoteChange } from "../chat/noteReview.js";
+import { ImageIcon, LinkIcon, LocateIcon, MicIcon, PenIcon, PlayIcon, TypeIcon, XIcon } from "../shared/ui/Icons";
+import { FileChip, parseUploadUrl, postFile, uploadFilesAsLines } from "../transfers/FileChip";
+import { isRelativeHref } from "../explorer/workPaths.js";
+import { InternalLinkChip, PathLink, PathLinkScope } from "./PathLink";
+import { findMathAtCursor, LatexAcPopup, MathLivePreview } from "./LatexEditor";
+import { useMathUi } from "./useMathUi.js";
+import { BlockCmEditor, OBJECT_DRAG_TYPE } from "./BlockCmEditor";
+import { expandBlankLines, sizedImagesHtml } from "./mdMarks";
+import { BLOCK_COMMANDS, codeBreak, newBlockKey } from "./blockCommands.js";
+import { EditBarHost, useEditBarRow } from "./EditBar";
+import SelectionToolbar from "./SelectionToolbar";
+import { useSelectionToolbar } from "./useSelectionToolbar.js";
+import { dispatch as dispatchHotkey } from "../shared/lib/hotkeys.js";
+import { blockStartInSource, gapInSource, renderedGaps, sourceOffsetAtPoint } from "./clickToSource";
+import { highlightCode, makeCopyButton } from "./codeHighlight";
+import { codeMarksAt, codePaste, fenceInnerAt } from "./fences.js";
+import { backspacePlan, enterPlan, pastePlacements } from "./mdLines.js";
+import { dollarMath, pasteMath } from "./pasteMath.js";
+import { isOutlineCopy, isSourceCopy, sourceCopied } from "./sourceCopy.js";
+import { escapedAt } from "./latexInput.js";
+import { SlashMenuPopup } from "./SlashMenu";
+import { RefPickerPopup } from "./RefPicker";
+import { useRefPicker } from "./useRefPicker.js";
+import { useSlashMenu } from "./useSlashMenu.js";
+import { mentionMarkdown } from "./mentions.js";
+import { useMentionMenu } from "./useMentionMenu.js";
+import { MentionChip, MentionContext, MentionMenuPopup } from "./MentionMenu";
 import { remarkCallouts } from "./callouts";
-import { PeerChips } from "../collaboration/Presence";
+import { AgentAvatar, PeerChips, RenderedCarets } from "../collaboration/Presence";
+import { agentKind, stampLabel } from "../chat/agents.js";
+import { personColor } from "../collaboration/personColor.js";
 import { ContextMenu, MenuItem } from "../shared/ui/Menus";
-import { API, apiJson, assetUrl, copyText, withWorkspace } from "../shared/lib/utils";
-import { CopyIcon, ExportIcon, MessageSquareIcon, PlusIcon, Trash2Icon } from "../shared/ui/Icons";
-import { inkBlockPreview } from "../native/inkBlock.js";
-import { audioSegments, formatAudioDuration } from "../native/audioBlock.js";
-import { StaticInkPreview } from "../native/ReplayInkLayer.jsx";
-import { NATIVE_CONTROL_REASON, isNativeClaim } from "../native/nativeClaim.js";
+import { API, apiJson, assetUrl, blockLinkUrl, copyText, withShare } from "../shared/lib/utils";
+import { copyImage } from "../shared/lib/copyImage.js";
+import { BracesIcon, CopyIcon, ExportIcon, GripIcon, MessageSquareIcon, PlusIcon, SheetIcon, SparklesIcon, Trash2Icon } from "../shared/ui/Icons";
+import { T, t, tn } from "../shared/i18n/i18n.js";
+import { shortCount } from "../comments/comments.js";
+import { guideEvents } from "../guide/events.js";
+import { useIsRecent } from "../guide/recent.js";
 import {
   applyImageEdit, applyTableEdit, formatTables, htmlTableToMarkdown,
-  MdImage, MdTableWrap, parseTable, scanTables, tsvToMarkdown,
+  MdImage, MdTableWrap, noteTableMade, openTableCell, tsvToMarkdown,
 } from "./MdTools";
 
 // Module-level ref for native HTML5 drag-and-drop (shared with App's drop handlers)
-const _dragState = { draggingId: null, dropTarget: null };
+// draggingId: the block a ⋮⋮ handle drags; draggingIds: the selection's
+// roots when it is one of several notes selected (useBlockSelection.js),
+// which go with it; fragment: {blockId, kind, idx}, an image / table /
+// diagram dragged out of a block's rendered view.
+const _dragState = { draggingId: null, draggingIds: null, dropTarget: null, fragment: null };
+// Embed-card writes per source block, counted: only the latest one's answer
+// may replace what the card shows (BlockRow's embedEditRef).
+const _embedWrites = new Map();
 
-// Native audio block: one recording session, its finalized segments in order,
-// plus the way into Note Replay. The player itself lives in App (it drives the
-// PDF layers), so this asks for it with the same event the notes pane uses.
-function NativeAudioPreview({ block, readOnly }) {
-  const segments = audioSegments(block);
-  if (!segments.length) return null;
-  return (
-    <figure className="nativeAudio" aria-label="Audio recording">
-      {segments.map((s) => (
-        <div key={s.id} className="nativeAudioRow">
-          <audio controls preload="metadata" src={assetUrl(s.url)} />
-          <span>{formatAudioDuration(s.duration)}</span>
-        </div>
-      ))}
-      <figcaption>
-        Audio · {formatAudioDuration(block.properties.duration)}
-        {!readOnly ? (
-          <button className="uiBtn sm" style={{ marginLeft: 8 }}
-            onClick={() => window.dispatchEvent(new CustomEvent("gamma-start-replay", { detail: { blockID: block.id } }))}>
-            Open Note Replay
-          </button>
-        ) : null}
-      </figcaption>
-    </figure>
-  );
-}
-
-// Native handwriting block: the high-resolution per-stroke preview when its
-// `.inkjson` derivative is loaded (the SAME images Replay masks and the PDF
-// layer draws, so sharpness does not change when replay ends), else the
-// whole-block PNG the iPad also uploads. The editable PKDrawing stays on iPad.
-function NativeInkPreview({ block, data }) {
-  const preview = inkBlockPreview(block);
-  const [unavailable, setUnavailable] = useState(false);
-  useEffect(() => setUnavailable(false), [preview?.url]);
-  if (!preview) return null;
-  return (
-    <figure className="nativeInkCard">
-      {data ? <StaticInkPreview data={data} /> : unavailable ? (
-        <span className="nativeInkMissing">Handwriting preview unavailable. Sign in to the owning Gamma account.</span>
-      ) : (
-        <img
-          src={assetUrl(preview.url)}
-          alt={`Handwriting${preview.page ? ` on PDF page ${preview.page}` : ""}`}
-          loading="lazy"
-          onError={() => setUnavailable(true)}
-          style={{ display: "block", maxWidth: "100%", maxHeight: 360, objectFit: "contain" }}
-        />
-      )}
-      <figcaption>
-        Handwriting{preview.page ? ` · Page ${preview.page}` : ""} · Edit ink on iPad
-      </figcaption>
-    </figure>
-  );
-}
-
-// Source → markdown the renderer understands: sized images (Obsidian
-// ![alt|300] and legacy Logseq {:width}), ![[embeds]],
-// [[refs]] and ==highlights== rewritten OUTSIDE math and inline-code spans
+// Source → markdown the renderer understands: sized images (mdMarks'
+// sizedImagesHtml), ![[embeds]],
+// [[refs]], ==highlights== and @mentions rewritten OUTSIDE math and inline-code spans
 // (a "==" inside $...$ must stay LaTeX). `nested` is the inside-an-embed
 // render: embeds degrade to ref chips so transclusion can't recurse.
 function applyOutsideSpans(text, spans, fn) {
@@ -121,6 +124,7 @@ function mdPreprocess(content, nested) {
 }
 
 function mdPreprocessProse(content, nested) {
+  content = tableMathPipes(content);
   // The editor centres every $$…$$ on its own row (cmMathDisplay); remark-math
   // only does that when the fences sit alone on their lines (same-line content
   // becomes "meta" and is dropped — raw source in the rendered view). So a
@@ -137,96 +141,68 @@ function mdPreprocessProse(content, nested) {
     const s = displays[i];
     const before = content.slice(0, s.from);
     const after = content.slice(s.to);
-    const tex = content.slice(s.from + 2, s.to - 2).trim();
-    if (/(^|\n)[ \t]*$/.test(before) && /^[ \t]*(\n|$)/.test(after)) {
+    // A control space ("\ ") ending it keeps its space.
+    let tex = mathTex(content, s).trim();
+    if (escapedAt(tex, tex.length)) tex += " ";
+    // Alone on a quote's line, the block form keeps the quote's marks on its
+    // lines, with a bare ">" line around it for the paragraph break.
+    const quote = before.slice(before.lastIndexOf("\n") + 1);
+    if (/^(?:[ \t]*>)+[ \t]*$/.test(quote) && /^[ \t]*(\n|$)/.test(after)) {
+      const bare = quote.trimEnd(), lines = tex.split("\n").map((l) => quote + l).join("\n");
+      content = `${before.slice(0, before.length - quote.length)}${bare}\n${quote}$$\n${lines}\n${quote}$$\n${bare}${after.replace(/^[ \t]+/, "")}`;
+    } else if (/(^|\n)[ \t]*$/.test(before) && /^[ \t]*(\n|$)/.test(after)) {
       content = `${before.replace(/[ \t]+$/, "")}\n\n$$\n${tex}\n$$\n\n${after.replace(/^[ \t]+/, "")}`;
     } else if (content.slice(s.from, s.to).includes("\n")) {
       content = `${before}$$ ${tex.replace(/\s*\n\s*/g, " ")} $$${after}`;
     }
   }
-  const spans = scanMathSpans(content).map((s) => ({ from: s.from, to: s.to }));
-  // ``` fences claim first (sorted by from, earlier span wins in
-  // applyOutsideSpans) — a [[ref]] or == inside code must stay literal.
-  for (const f of scanFences(content)) spans.push({ from: f.from, to: f.to });
-  for (const m of content.matchAll(/`[^`\n]+`/g)) {
-    spans.push({ from: m.index, to: m.index + m[0].length });
-  }
-  return applyOutsideSpans(content, spans, (seg) => seg
-    // Sized images: legacy Logseq {:width N} first, then Obsidian ![alt|300].
-    .replace(/!\[([^\]]*)\]\(([^)]+)\)\{:width\s+(\d+)\}/g, '<img src="$2" alt="$1" width="$3" />')
-    .replace(/!\[([^\]|]*)\|(\d+)(?:x\d+)?\]\(([^)]+)\)/g, '<img src="$3" alt="$1" width="$2" />')
-    .replace(/!\[\[([a-zA-Z0-9_-]+)\]\]/g, nested ? "[$1](blockref:$1)" : "[$1](blockembed:$1)")
-    .replace(/\[\[([a-zA-Z0-9_-]+)\]\]/g, "[$1](blockref:$1)")
-    .replace(/==([^=\n]+?)==/g, "<mark>$1</mark>"));
+  // Outside math, ``` fences and inline code (where two overlap, the earlier
+  // wins in applyOutsideSpans) — a [[ref]] or == inside code stays literal.
+  // A [[ref]]'s link text is its words, or its id, which the chip reads as
+  // "show the target's label" (the a component below).
+  return applyOutsideSpans(content, protectedSpans(content), (seg) => mentionMarkdown(sizedImagesHtml(seg)
+    .replace(EMBED_RE, nested ? "[$1](blockref:$1)" : "[$1](blockembed:$1)")
+    // (A backslash ending the words would escape the link text's "]".)
+    .replace(REF_RE, (_, id, words) => `[${refWords(words).replace(/(?<!\\)(\\\\)*\\$/, "$&\\") || id}](blockref:${id})`)
+    // A hand-typed [[title]] no page answered (the editor links one that
+    // names exactly one page): a dashed "unlinked" chip, showing its words
+    // when it has them ([[title|words]]).
+    .replace(/!?\[\[([^[\]\n]+)\]\]/g, (_, inner) => `[${unlinkedText(inner)}](unlinked:)`)
+    .replace(/==([^=\n]+?)==/g, "<mark>$1</mark>")));
 }
 
-// GitHub URLs get a readable label without any fetch: owner/repo, #issue/PR,
-// or the file a blob/tree link points at.
-function githubLabel(href) {
-  try {
-    const u = new URL(href);
-    if (!/(^|\.)github\.com$/i.test(u.hostname)) return null;
-    const p = u.pathname.split("/").filter(Boolean);
-    if (p.length === 0) return "GitHub";
-    if (p.length === 1) return p[0];
-    const repo = `${p[0]}/${p[1]}`;
-    if (["issues", "pull", "discussions"].includes(p[2]) && p[3]) return `${repo} #${p[3]}`;
-    if (["blob", "tree"].includes(p[2]) && p.length > 3) return `${repo} · ${p[p.length - 1]}`;
-    if (p[2] === "releases") return `${repo} · releases`;
-    if (p[2] === "commit" && p[3]) return `${repo} @ ${p[3].slice(0, 7)}`;
-    return repo;
-  } catch { return null; }
-}
-
-// Notion-style link chip: favicon + label. Bare URLs (autolinked, or link
-// text that is itself a URL) get a fetched page title via /api/link-preview
-// (host shown until it arrives, or forever when the fetch fails/401s in the
-// shared view); user-written link text is kept as the label.
-const _linkPreviewCache = new Map();
-function LinkChip({ href, text }) {
-  const bare = /^(https?:\/\/|www\.)/i.test((text || "").trim());
-  const gh = githubLabel(href);
-  let host = "";
-  try { host = new URL(href).hostname.replace(/^www\./, ""); } catch (_) {}
-  const wantFetch = bare && !gh;
-  const [fetched, setFetched] = useState(() => _linkPreviewCache.get(href) || null);
+// Notion-style link chip: favicon + label (webLinkLabel, which the editor's
+// chip shares). A bare address (autolinked, or link text that is itself
+// one) shows its page's title from /api/link-preview, the host until it
+// arrives or when there is none (a shared view's visitor asks nothing);
+// written link text is the label. Its link card (shared/ui/LinkCard.jsx)
+// says where it goes; `edit` is the card's.
+function LinkChip({ href, text, edit }) {
+  const bare = bareLinkText(text);
+  const { fetches } = webLinkLabel(href, text, "");
+  const site = useSitePreview(href, fetches);
+  const { label } = webLinkLabel(href, text, site.title);
+  const icon = siteIconUrl(href);
   const [iconBroken, setIconBroken] = useState(false);
-  useEffect(() => {
-    if (!wantFetch || _linkPreviewCache.has(href)) return;
-    let dead = false;
-    fetch(`/api/link-preview?url=${encodeURIComponent(href)}`)
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => {
-        _linkPreviewCache.set(href, d?.title || "");
-        if (!dead && d?.title) setFetched(d.title);
-      })
-      .catch(() => {});
-    return () => { dead = true; };
-  }, [href, wantFetch]);
-  const label = bare ? (gh || fetched || host || text) : (text || host);
   return (
+    <LinkHover siteHref={href} edit={edit}
+      describe={(card, ctx) => describeLink({ kind: "url", href, label: bare ? (fetches ? "" : label) : text }, { ctx, site: card })}>
     <a
       className="linkChip"
       href={href}
       target="_blank"
       rel="noreferrer"
-      title={href}
       onMouseDown={(e) => e.stopPropagation()}
       onClick={(e) => e.stopPropagation()}
     >
-      {host && !iconBroken ? (
-        <img
-          className="linkChipIcon"
-          src={`https://icons.duckduckgo.com/ip3/${host}.ico`}
-          alt=""
-          loading="lazy"
-          onError={() => setIconBroken(true)}
-        />
+      {icon && !iconBroken ? (
+        <img className="linkChipIcon" src={icon} alt="" loading="lazy" onError={() => setIconBroken(true)} />
       ) : (
-        <LinkIcon size={12} strokeWidth={2.2} />
+        <LinkIcon size={14} />
       )}
       <span className="linkChipText">{label}</span>
     </a>
+    </LinkHover>
   );
 }
 
@@ -263,79 +239,6 @@ async function uploadImageFile(file) {
   return (await postFile("/api/upload-image", file))?.url || null;
 }
 
-// Live LaTeX aids while the caret sits inside $...$ / $$...$$: the floating
-// preview plus \command autocomplete state — shared by the block editor and
-// the embed card's in-place editor. Recomputed on every edit AND caret move
-// (the preview must track the caret); the autocomplete only OPENS on typing.
-function useMathUi() {
-  const [mathUi, setMathUi] = useState(null);
-  const [mathAcIdx, setMathAcIdx] = useState(0);
-
-  function updateMathUi(ta, typing) {
-    const cursor = ta.selectionStart;
-    if (cursor !== ta.selectionEnd) { setMathUi(null); return; }
-    // A "$" inside a ``` fence is code (shell vars), never math.
-    const seg = fenceInnerAt(ta.value, cursor) ? null : findMathAtCursor(ta.value, cursor);
-    if (!seg) { setMathUi(null); return; }
-    // \command autocomplete: a backslash-word ending at the caret, only
-    // inside math (a bare "\" in prose — file paths — must not trigger it),
-    // and only opened by TYPING — clicking into an existing formula must not
-    // pop the menu. Caret moves (typing=false) keep an already-open popup
-    // only while the caret stays on the same trigger; React fires onSelect
-    // right after onChange for a keystroke, so this must not wipe it.
-    // "\begin{name" (even with the } already typed) completes environment
-    // names instead — accepting replaces the whole \begin{… with the snippet.
-    const before = ta.value.slice(seg.start, cursor);
-    const mEnv = before.match(/\\begin\{([a-zA-Z*]*)\}?$/);
-    const m = mEnv ? null : before.match(/\\([a-zA-Z]+)$/);
-    // The completion popup hangs off the caret; the preview is docked to the
-    // editor column (dock = its content box) above the span's first line
-    // — stable while typing inside a multi-line $$ block — with the caret
-    // line as the fallback when the span's edges are off screen
-    // (useCaretAnchored). `caret` marks the typing spot in the preview.
-    const previewRect = () => {
-      const box = ta.getBoundingClientRect();
-      const first = ta.caretCoords(seg.start), last = ta.caretCoords(seg.end), at = ta.caretCoords(cursor);
-      return {
-        left: first.left, top: first.top, bottom: last.bottom,
-        caretTop: at.top, caretBottom: at.bottom,
-        dock: { left: box.left, right: box.right },
-      };
-    };
-    const next = {
-      tex: ta.value.slice(seg.start, seg.end),
-      display: seg.display,
-      caret: cursor - seg.start,
-      anchor: { ...ta.caretCoords(cursor), getRect: () => ta.caretCoords(cursor) },
-      previewAnchor: { ...previewRect(), getRect: previewRect },
-      ac: null,
-    };
-    setMathUi((prev) => {
-      const trig = mEnv || m;
-      const start = trig ? cursor - trig[0].length : -1;
-      if (trig && (typing || prev?.ac?.start === start)) {
-        const items = mEnv ? envCompletions(mEnv[1]) : latexCompletions(m[1]);
-        if (items.length) next.ac = { start, items };
-      }
-      return next;
-    });
-    if (typing) setMathAcIdx(0);
-  }
-
-  // Accept an autocomplete entry into the editor `ta` and close the popup.
-  function acceptCompletion(ta, c) {
-    if (!ta || !mathUi?.ac) return;
-    const { start } = mathUi.ac;
-    const edit = latexCompletionEdit(ta.value, start, ta.selectionStart, c, mathUi.display);
-    ta.view?.dispatch({ ...edit, userEvent: "input.complete" });
-    setMathUi(null);
-    ta.focus();
-    updateMathUi(ta, false);
-  }
-
-  return { mathUi, setMathUi, mathAcIdx, setMathAcIdx, updateMathUi, acceptCompletion };
-}
-
 // ![[id]] transclusion: the referenced block's content rendered in a card.
 // With onEmbedEdit (not read-only), the synced position is a full editing
 // surface for the SOURCE block, Notion-synced-block style: checkboxes, image
@@ -347,7 +250,11 @@ function useMathUi() {
 // card is the jump link.
 function BlockEmbedCard({ refId, refBlock, refLabels, onBlockRefClick, onEmbedEdit }) {
   const [draft, setDraft] = useState(null); // non-null while editing in place
-  const { mathUi, setMathUi, mathAcIdx, setMathAcIdx, updateMathUi, acceptCompletion } = useMathUi();
+  // The source text the draft started from: every edit goes out with the
+  // text it was made from, so the server merges it into whatever the source
+  // says by now instead of replacing that (the card's copy may be old).
+  const draftBaseRef = useRef("");
+  const { mathUi, setMathUi, mathAcIdx, updateMathUi, acceptCompletion, acKey, tabJumpKey } = useMathUi();
   const editorRef = useRef(null);
   const editable = !!onEmbedEdit && refBlock?.content != null;
 
@@ -357,7 +264,7 @@ function BlockEmbedCard({ refId, refBlock, refLabels, onBlockRefClick, onEmbedEd
       if (d != null) {
         // Same pretty-print-on-close as leaving a normal raw editor.
         const pretty = formatTables(d) ?? d;
-        if (pretty !== refBlock.content) onEmbedEdit(refId, pretty);
+        if (pretty !== draftBaseRef.current) onEmbedEdit(refId, pretty, draftBaseRef.current);
       }
       return null;
     });
@@ -368,7 +275,8 @@ function BlockEmbedCard({ refId, refBlock, refLabels, onBlockRefClick, onEmbedEd
   // Paste while editing: files upload and insert at the caret (images
   // inline, anything else — a PDF copied from the file manager — as a file
   // chip), a clipboard that IS one html table becomes a markdown table;
-  // plain text stays CM's native paste.
+  // plain text goes to BlockCmEditor's paste, which brings its \( \) and
+  // \[ \] math in as $ and $$ (pasteMath.js).
   async function handlePaste(e) {
     const ta = editorRef.current;
     if (!ta) return;
@@ -406,35 +314,36 @@ function BlockEmbedCard({ refId, refBlock, refLabels, onBlockRefClick, onEmbedEd
   // In-place tools on the rendered card write through to the source — same
   // source transforms as a normal block, identity-stable for the memo.
   const toolsRef = useRef({});
+  const base = refBlock?.content || "";
   toolsRef.current = {
     task: (idx, checked) => {
-      const v = toggleTaskMarker(refBlock?.content || "", idx, checked);
-      if (v !== refBlock?.content) onEmbedEdit?.(refId, v);
+      const v = toggleTaskMarker(base, idx, checked);
+      if (v !== base) onEmbedEdit?.(refId, v, base);
     },
     img: (idx, action, payload) => {
-      const v = applyImageEdit(refBlock?.content || "", idx, action, payload);
-      if (v != null && v !== refBlock?.content) onEmbedEdit?.(refId, v);
+      const v = applyImageEdit(base, idx, action, payload);
+      if (v != null && v !== base) onEmbedEdit?.(refId, v, base);
     },
     tbl: (idx, op) => {
-      const v = applyTableEdit(refBlock?.content || "", idx, op);
-      if (v != null && v !== refBlock?.content) onEmbedEdit?.(refId, v);
+      const v = applyTableEdit(base, idx, op);
+      if (v != null && v !== base) onEmbedEdit?.(refId, v, base);
     },
-    mermaid: (idx, width) => {
-      const v = setMermaidWidth(refBlock?.content || "", idx, width);
-      if (v != null && v !== refBlock?.content) onEmbedEdit?.(refId, v);
+    diagram: (idx, width) => {
+      const v = setDiagramWidth(base, idx, width);
+      if (v != null && v !== base) onEmbedEdit?.(refId, v, base);
     },
   };
   const stableTask = useRef((i, c) => toolsRef.current.task(i, c)).current;
   const stableImg = useRef((i, a, p) => toolsRef.current.img(i, a, p)).current;
   const stableTbl = useRef((i, o) => toolsRef.current.tbl(i, o)).current;
-  const stableMermaid = useRef((i, w) => toolsRef.current.mermaid(i, w)).current;
+  const stableDiagram = useRef((i, w) => toolsRef.current.diagram(i, w)).current;
 
   return (
     <span
-      className={`blockEmbedCard${draft != null ? " editing" : ""}`}
-      role={editable ? undefined : "link"}
+      className={`blockEmbedCard${draft != null ? " editing" : ""}${refBlock?.trashed || refBlock?.missing ? " gone" : ""}`}
+      role={editable || refBlock?.missing ? undefined : "link"}
       title={draft != null ? undefined
-        : refBlock?.page_title ? `From: ${refBlock.page_title}` : "Embedded note"}
+        : refBlock?.page_title ? t("From: {page_title}", { page_title: refBlock.page_title }) : t("Embedded note")}
       onMouseDown={(e) => e.stopPropagation()}
       onClick={(e) => {
         e.preventDefault();
@@ -443,8 +352,10 @@ function BlockEmbedCard({ refId, refBlock, refLabels, onBlockRefClick, onEmbedEd
         // A click an inner tool already handled (checkbox, table cell or
         // handle, image toolbar, a link) must not ALSO open the raw editor.
         if (editable && e.target.closest?.(".mdTableWrap, .mdImgWrap, .mdTaskCheckbox, a, button, input")) return;
-        if (editable) setDraft(refBlock.content);
-        else onBlockRefClick?.(refId);
+        if (editable) {
+          draftBaseRef.current = refBlock.content;
+          setDraft(refBlock.content);
+        } else if (!refBlock?.missing) onBlockRefClick?.(refId);
       }}
     >
       <span className="blockEmbedBody">
@@ -455,46 +366,36 @@ function BlockEmbedCard({ refId, refBlock, refLabels, onBlockRefClick, onEmbedEd
             className="blockEditor blockEditorCm"
             value={draft}
             refLabels={refLabels}
+            renderTable={renderNoteTable}
             onChange={(e) => { setDraft(e.target.value); updateMathUi(e.target, true); }}
             onSelect={(e) => updateMathUi(e.target, false)}
             onBlur={save}
             onPaste={handlePaste}
             onKeyDown={(e) => {
-              if (mathUi?.ac) {
-                const n = mathUi.ac.items.length;
-                if (e.key === "ArrowDown") { e.preventDefault(); setMathAcIdx((i) => Math.min(i + 1, n - 1)); return; }
-                if (e.key === "ArrowUp") { e.preventDefault(); setMathAcIdx((i) => Math.max(i - 1, 0)); return; }
-                if (e.key === "Tab" || e.key === "Enter") { e.preventDefault(); acceptLatexAc(mathUi.ac.items[mathAcIdx]); return; }
-                if (e.key === "Escape") { e.preventDefault(); setMathUi((u) => (u ? { ...u, ac: null } : null)); return; }
-              }
+              if (acKey(e, editorRef.current)) return;
               // Same math Tab-hop as the block editor (no indent to fall
               // through to here — an unhandled Tab just moves focus).
-              if (e.key === "Tab" && editorRef.current) {
-                const ta = editorRef.current;
-                const origin = e.shiftKey ? ta.selectionStart : ta.selectionEnd;
-                const jump = !fenceInnerAt(ta.value, origin)
-                  && mathTabJump(ta.value, origin, e.shiftKey ? -1 : 1);
-                if (jump) {
-                  e.preventDefault();
-                  ta.setSelectionRange(jump.anchor, jump.head);
-                  updateMathUi(ta, false);
-                  return;
-                }
-              }
+              if (tabJumpKey(e, editorRef.current)) return;
               // Escape saves and exits, same as blurring a normal block.
               if (e.key === "Escape") { e.preventDefault(); save(); }
             }}
-            placeholder="Edit the source note…"
+            placeholder={t("Edit the source note…")}
           />
         ) : refBlock?.content ? (
-          <BlockMarkdown content={refBlock.content} blockId={`embed:${refId}`} refLabels={refLabels}
-            onBlockRefClick={onBlockRefClick} nested
-            onTaskToggle={editable ? stableTask : undefined}
-            onImageEdit={editable ? stableImg : undefined}
-            onTableEdit={editable ? stableTbl : undefined}
-            onMermaidEdit={editable ? stableMermaid : undefined} />
+          <PathLinkScope pageId={refBlock.page_root_id}>
+            <BlockMarkdown content={refBlock.content} blockId={`embed:${refId}`} refLabels={refLabels}
+              onBlockRefClick={onBlockRefClick} nested
+              onTaskToggle={editable ? stableTask : undefined}
+              onImageEdit={editable ? stableImg : undefined}
+              onTableEdit={editable ? stableTbl : undefined}
+              onDiagramEdit={editable ? stableDiagram : undefined} />
+          </PathLinkScope>
         ) : (
-          <span className="blockPlaceholder">embedded note…</span>
+          // A source in Recently deleted names its page (the click opens the
+          // notice that offers Restore); one that no page holds says so.
+          <span className="blockPlaceholder">{refBlock?.trashed
+            ? t("“{title}” is in Recently deleted.", { title: refBlock.trashed.title })
+            : refBlock?.missing ? t("Embedded note not found.") : t("embedded note…")}</span>
         )}
       </span>
       {draft != null && mathUi ? (
@@ -509,7 +410,7 @@ function BlockEmbedCard({ refId, refBlock, refLabels, onBlockRefClick, onEmbedEd
         <span
           className="blockEmbedSrc"
           role="link"
-          title="Open the source block"
+          title={t("Open the source block")}
           onClick={(e) => { e.stopPropagation(); onBlockRefClick?.(refId); }}
         >{refBlock.page_title}</span>
       ) : null}
@@ -519,8 +420,9 @@ function BlockEmbedCard({ refId, refBlock, refLabels, onBlockRefClick, onEmbedEd
 
 // Fenced code in the rendered view: react-markdown hands us
 // <pre><code class="language-x">text</code></pre>; re-render it through
-// highlight.js with a small language badge (a ```mermaid fence becomes a
-// diagram instead — BlockMarkdown's `pre`). Inline `code` is untouched.
+// highlight.js with a small language badge (a ```mermaid or ```svg fence
+// becomes a diagram instead — BlockMarkdown's `pre`). Inline `code` is
+// untouched.
 // The copy button is the shared DOM one (makeCopyButton — same behavior as
 // the editor's code card), mounted once outside React's reconciliation.
 function HighlightedCodePre({ children }) {
@@ -550,48 +452,110 @@ function HighlightedCodePre({ children }) {
 // when the content or a resolved [[ref]] chip label actually changes; ref
 // labels are resolved by the caller so the comparison here stays a string
 // check. onBlockRefClick/onTaskToggle are deliberately excluded from the
-// comparison — the caller passes identity-stable wrappers.
-const BlockMarkdown = React.memo(function BlockMarkdown({ content, blockId, refLabels, onBlockRefClick, onTaskToggle, onEmbedEdit, onImageEdit, onTableEdit, onMermaidEdit, nested }) {
+// comparison — the caller passes identity-stable wrappers. `diff`: the
+// content is an AI change merged with its marks (editor/mdDiff.js), drawn
+// as tracked changes.
+const NOTE_REHYPE = [rehypeRaw, rehypeNoteSanitize, rehypeKatex];
+const DIFF_REHYPE = [rehypeRaw, rehypeNoteSanitize, rehypeDiffMarks, rehypeKatex];
+// A note's link target as its <a> gets it. Upload URLs get the workspace /
+// share token here (assetUrl): the browser fetches <img> src and link
+// hrefs without the API header. The link card's edits find a rendered
+// link's source by it (linkEdit.js linkKey).
+export const noteUrl = (url) => (/^(blockref|blockembed|unlinked|mention):/.test(url) ? url : assetUrl(defaultUrlTransform(url)));
+
+// A table as the rendered view draws it, read-only: what the block editor's
+// table widget shows (BlockCmEditor's `renderTable`), so a table keeps its
+// look, width and height when the editor opens. A click on a cell is the
+// editor's, which hands it to the rendered table's field.
+export const renderNoteTable = (source, refLabels) => (
+  <div className="blockRendered"><BlockMarkdown content={source} blockId="" refLabels={refLabels} /></div>
+);
+
+// `onLinkEdit(key, n, change)`: the nth link of `key` (linkEdit.js linkKey)
+// changed through its link card (linkEdit.js applyLinkChange's `change`);
+// absent where the note may not be edited.
+export const BlockMarkdown = React.memo(function BlockMarkdown({ content, blockId, refLabels, onBlockRefClick, onTaskToggle, onEmbedEdit, onImageEdit, onTableEdit, onDiagramEdit, onObjectAction, onLinkEdit, nested, diff = false }) {
   // GFM task-list checkboxes render in document order; this counter maps the
   // nth rendered checkbox back to the nth `[ ]`/`[x]` marker in the source so
   // clicking one toggles the right marker. Reset per render — the whole
   // element tree is rebuilt whenever this component re-renders.
-  // imgIdx/tableIdx/mermaidIdx do the same for images, tables and diagrams
-  // (mdTools / mermaidMarkdown scan the source with matching rules, so the
+  // imgIdx/tableIdx/diagramIdx do the same for images, tables and diagrams
+  // (mdTools / diagramMarkdown scan the source with matching rules, so the
   // nth rendered one is the nth scanned).
-  let taskIdx = -1, imgIdx = -1, tableIdx = -1, mermaidIdx = -1;
+  let taskIdx = -1, imgIdx = -1, tableIdx = -1, diagramIdx = -1;
   // Source-order table list; entries inside blockquotes are editable:false
   // (they still consume an index so the mapping stays aligned).
   const tableInfo = useMemo(() => scanTables(content || ""), [content]);
+  const diagramInfo = useMemo(() => scanDiagramFences(content || ""), [content]);
+  const citesSeveral = useMemo(() => citesSeveralSources(content), [content]);
+  // The source's links by what they point to, so the nth rendered link of a
+  // target is the nth of its list (both in document order).
+  const linksByKey = useMemo(() => {
+    const byKey = new Map();
+    for (const span of linkSpans(content || "")) {
+      const key = linkKey(span, noteUrl);
+      byKey.set(key, [...(byKey.get(key) || []), span]);
+    }
+    return byKey;
+  }, [content]);
+  const linkSeen = new Map();
+  // A rendered link's card's `edit` (shared/ui/LinkCard.jsx), or null: its
+  // words from the source, a page link's shown text kept when it is unlinked.
+  const linkEdit = (key, shown = "") => {
+    const n = linkSeen.get(key) || 0;
+    linkSeen.set(key, n + 1);
+    const span = linksByKey.get(key)?.[n];
+    if (!onLinkEdit || nested || !span) return null;
+    return {
+      words: spanWords(span), canRemove: span.kind !== "bare", excludeId: blockId,
+      onSave: (change) => onLinkEdit(key, n, change),
+      onRemove: () => onLinkEdit(key, n, { remove: true, shown }),
+    };
+  };
   return (
     <ReactMarkdown
       // remark-breaks: a single Enter inside a note renders as a real line
       // break (the editor lets you type them), not markdown's soft-break space.
       // remarkCallouts must run before it (it eats the marker line's "\n").
-      remarkPlugins={[remarkGfm, remarkMath, remarkCallouts, remarkBreaks, remarkMermaid]}
-      rehypePlugins={[rehypeRaw, rehypeKatex]}
+      remarkPlugins={[remarkGfm, remarkMath, remarkCallouts, remarkBreaks, remarkDiagrams]}
+      rehypePlugins={diff ? DIFF_REHYPE : NOTE_REHYPE}
       // Upload URLs get the workspace / share token here (assetUrl): the
       // browser fetches <img> src and link hrefs without the API header.
-      urlTransform={(url) => url.startsWith("blockref:") || url.startsWith("blockembed:") ? url : assetUrl(defaultUrlTransform(url))}
+      urlTransform={noteUrl}
       components={{
         a: ({ href, children }) => {
+          // An @ mention (mdPreprocess): its chip, which reads the people
+          // and the clock from App's contexts.
+          if (href?.startsWith("mention:")) return <MentionChip raw={decodeURIComponent(href.slice(8))} />;
           if (href?.startsWith("blockref:")) {
             const refId = href.slice(9);
             const ref = refLabels?.[refId];
+            // Link text other than the id is a [[id|words]]'s words
+            // (mdPreprocess): the chip shows them, its card what it names.
+            const words = textOf(children) !== refId ? children : null;
+            const shown = ref?.trashed ? ref.trashed.title : ref?.content || String(children);
+            const edit = linkEdit(`ref:${refId}`, plainSnippet(String(shown).split("\n")[0]));
+            // An id nothing answers to reads as a hand-typed title no page
+            // has: the unlinked chip below.
+            if (!ref?.missing) return (
+              <LinkHover edit={edit}
+                describe={(_, ctx) => describeLink({ kind: "ref", id: refId, words: words ? textOf(words) : "" },
+                  { labels: refLabels, ctx, onOpenRef: onBlockRefClick })}>
+                <InternalLinkChip
+                  href={`?block=${refId}`}
+                  className={ref?.trashed ? "trashedRef" : ""}
+                  onOpen={() => onBlockRefClick?.(refId)}
+                >
+                  {words || shown}
+                </InternalLinkChip>
+              </LinkHover>
+            );
+          }
+          if (href?.startsWith("unlinked:") || href?.startsWith("blockref:")) {
             return (
-              <a
-                href={`?block=${refId}`}
-                className="blockRefChip"
-                title={ref?.page_title ? `From: ${ref.page_title}` : undefined}
-                onClick={(e) => {
-                  if (e.metaKey || e.ctrlKey) return;
-                  e.preventDefault();
-                  e.stopPropagation();
-                  onBlockRefClick?.(refId);
-                }}
-              >
-                {ref?.content || String(children)}
-              </a>
+              <span className="unlinkedRef" title={t("Not linked: no page has this title. Type [[ and pick a page from the list to link it.")}>
+                {children}
+              </span>
             );
           }
           if (href?.startsWith("blockembed:")) {
@@ -606,27 +570,32 @@ const BlockMarkdown = React.memo(function BlockMarkdown({ content, blockId, refL
               />
             );
           }
-          // A link into this library (a chat citation pasted into a note,
-          // a copied page/block link) is a card, not an external chip — its
-          // id has to resolve here, which also supplies the page title.
+          // A link into this library is not an external chip: a citation of
+          // a PDF passage or a file's lines (pasted from a chat answer) is
+          // the chat's pill, a copied page/block link a card. Its id has to
+          // resolve here, which also supplies the card's page title.
           // refLabels holds ids this block's content mentions, so an id that
           // isn't in the library falls through to the external chip below,
           // whatever host the URL names.
           const gl = parseGammaLink(href, window.location.origin);
           const glRef = gl ? refLabels?.[gammaLinkId(gl)] : null;
           if (gl && (!gl.foreign || glRef)) {
+            const edit = linkEdit(`url:${href}`);
+            if (isSourceLink(gl)) return <CitationPill link={{ ...gl, href }} multi={citesSeveral} edit={edit}>{children}</CitationPill>;
             return (
-              <GammaLinkCard link={{ ...gl, href }} label={glRef?.page_title || glRef?.content}>
+              <GammaLinkCard link={{ ...gl, href }} label={glRef?.page_title || glRef?.content} edit={edit}>
                 {children}
               </GammaLinkCard>
             );
           }
           if (/^https?:\/\//i.test(href || "")) {
-            return <LinkChip href={href} text={textOf(children)} />;
+            return <LinkChip href={href} text={textOf(children)} edit={linkEdit(`url:${href}`)} />;
           }
           if (parseUploadUrl(href) && !/\.(png|jpe?g|gif|webp|svg)(\?|$)/i.test(href)) {
             return <FileChip href={href} text={textOf(children)} />;
           }
+          // A path relative to the note: in a work folder, the file it names.
+          if (isRelativeHref(href)) return <PathLink href={href}>{children}</PathLink>;
           return <a href={href} target="_blank" rel="noreferrer">{children}</a>;
         },
         // A foldable callout's title (callouts.js → <details><summary>):
@@ -636,28 +605,39 @@ const BlockMarkdown = React.memo(function BlockMarkdown({ content, blockId, refL
           <summary {...rest} onMouseDown={(e) => e.stopPropagation()} onClick={(e) => e.stopPropagation()}>{children}</summary>
         ),
         pre: ({ children }) => {
-          const diagram = mermaidCodeProps(children);
+          const diagram = diagramCodeProps(children);
           if (!diagram) return <HighlightedCodePre>{children}</HighlightedCodePre>;
-          mermaidIdx += 1;
-          return <MermaidDiagram {...diagram} idx={mermaidIdx} onResize={onMermaidEdit} />;
+          diagramIdx += 1;
+          const f = diagramInfo[diagramIdx];
+          return (
+            <MdObject kind="diagram" idx={diagramIdx} editable={!!(f?.closed && !f.prefix.trim())} onAction={onObjectAction}>
+              <DiagramFigure {...diagram} idx={diagramIdx} onResize={onDiagramEdit} tools={<ObjectMenuButton />} />
+            </MdObject>
+          );
         },
         img: ({ node, src, alt, width }) => {
           imgIdx += 1;
-          return <MdImage src={src} alt={alt} width={width} idx={imgIdx} onEdit={onImageEdit} />;
+          return (
+            <MdObject as="span" kind="image" idx={imgIdx} onAction={onObjectAction}>
+              <MdImage src={src} alt={alt} width={width} idx={imgIdx} onEdit={onImageEdit} />
+            </MdObject>
+          );
         },
         table: ({ node, children }) => {
           tableIdx += 1;
           const info = tableInfo[tableIdx];
           const editable = !!(info?.editable && onTableEdit);
           return (
-            <MdTableWrap
-              idx={tableIdx}
-              onEdit={editable ? onTableEdit : undefined}
-              model={editable ? parseTable(content.slice(info.from, info.to)) : null}
-              editKey={editable ? `${blockId}:${tableIdx}` : null}
-            >
-              {children}
-            </MdTableWrap>
+            <MdObject kind="table" idx={tableIdx} editable={!!info?.editable} onAction={onObjectAction}>
+              <MdTableWrap
+                idx={tableIdx}
+                onEdit={editable ? onTableEdit : undefined}
+                model={editable ? parseTable(content.slice(info.from, info.to)) : null}
+                editKey={editable ? `${blockId}:${tableIdx}` : null}
+              >
+                {children}
+              </MdTableWrap>
+            </MdObject>
           );
         },
         input: ({ node, type, checked, disabled, ...props }) => {
@@ -684,62 +664,82 @@ const BlockMarkdown = React.memo(function BlockMarkdown({ content, blockId, refL
 }, (prev, next) =>
   prev.content === next.content
   && prev.nested === next.nested
+  && prev.diff === next.diff
   && Object.keys(prev.refLabels).length === Object.keys(next.refLabels).length
   && Object.entries(next.refLabels).every(([id, r]) =>
-    prev.refLabels[id]?.content === r.content && prev.refLabels[id]?.page_title === r.page_title)
+    prev.refLabels[id]?.content === r.content && prev.refLabels[id]?.page_title === r.page_title
+    && prev.refLabels[id]?.trashed === r.trashed && prev.refLabels[id]?.missing === r.missing)
 );
 
 // Area-highlight crops shown on note cards. Nothing is stored with the block —
 // the region is re-cropped from the loaded document (App's pdfCaptureRef) and
-// cached here per session, keyed by the rect, so scrolling the notes doesn't
-// re-render the same crop and an edited rect gets a fresh one.
+// cached here per session, keyed by the document and the rect, so scrolling
+// the notes doesn't re-render the same crop, an edited rect gets a fresh one,
+// and a crop never serves another paper's highlight at the same rect. A
+// picture's region (image_position) is cropped the same way, by the image
+// viewer.
 const _areaSnapCache = new Map();
-function AreaSnapshot({ block, captureArea, docNonce }) {
-  const r = block.position?.boundingRect;
-  const key = `${block.highlightId}:${r?.pageNumber}:${r?.x1},${r?.y1},${r?.x2},${r?.y2}`;
+// A crop that came back empty is asked for again after these waits (ms): the
+// viewer may not hold its document yet (a picture still loading).
+const SNAP_RETRIES = [250, 500, 1000, 2000, 4000];
+function AreaSnapshot({ block, captureArea, docNonce, docKey }) {
+  const r = blockPosition(block, placeKeyOf(block))?.boundingRect;
+  const key = `${docKey || ""}|${block.id}:${blockPage(block)}:${r?.x1},${r?.y1},${r?.x2},${r?.y2}`;
   const [src, setSrc] = useState(() => _areaSnapCache.get(key) || null);
   useEffect(() => {
     const cached = _areaSnapCache.get(key);
     if (cached) { setSrc(cached); return; }
     setSrc(null);
     let cancelled = false;
+    let timer = 0;
+    let tries = 0;
     // docNonce re-runs this once the PDF finishes loading — the first attempt
-    // can land before the viewer has a document and resolve to null.
-    Promise.resolve(captureArea?.(block)).then((img) => {
-      if (cancelled || !img) return;
+    // can land before the viewer has a document and resolve to null; a
+    // picture gives no such signal, so an empty answer is asked again.
+    const attempt = () => Promise.resolve(captureArea?.(block)).then((img) => {
+      if (cancelled) return;
+      if (!img) {
+        if (tries < SNAP_RETRIES.length) timer = setTimeout(attempt, SNAP_RETRIES[tries++]);
+        return;
+      }
       _areaSnapCache.set(key, img);
       while (_areaSnapCache.size > 60) _areaSnapCache.delete(_areaSnapCache.keys().next().value);
       setSrc(img);
     }).catch(() => {});
-    return () => { cancelled = true; };
+    attempt();
+    return () => { cancelled = true; clearTimeout(timer); };
   }, [key, captureArea, docNonce]);
   // Reserve the crop's aspect ratio while it renders so the card doesn't jump.
   const ratio = r && r.y2 > r.y1 ? (r.x2 - r.x1) / (r.y2 - r.y1) : null;
   return src ? (
-    <img className="blockAreaSnap" src={src} alt="Area selection" draggable={false}
-      style={{ borderLeftColor: block.color || undefined }} />
+    <img className="blockAreaSnap" src={src} alt={t("Area selection")} draggable={false}
+      style={{ borderLeftColor: blockColor(block) }} />
   ) : (
     <div className="blockAreaSnap blockAreaSnapPending"
-      style={{ aspectRatio: ratio || undefined, borderLeftColor: block.color || undefined }} />
+      style={{ aspectRatio: ratio || undefined, borderLeftColor: blockColor(block) }} />
   );
 }
 
-function BlockRow({
+const BlockRow = React.memo(function BlockRow({
   block,
   depth,
+  sheetNumber = 0,
+  onSheet = false,
   focusedId,
   setFocusedId,
+  flashingId,
   onJump,
-  onInkJump,
-  onNativeInkJump,
-  nativeInkPreviews,
+  onShowOnPage,
   onEnterAttachMode,
   onUnlinkHighlight,
+  onMoveHighlight,
   onOpenLinkTarget,
   onChangeText,
   onCaret,
   onEnterSibling,
-  enterNewNote,
+  onNewBlock,
+  onMergeAbove,
+  enterNewBlock,
   onAddChild,
   onPasteBlocks,
   onIndent,
@@ -747,9 +747,16 @@ function BlockRow({
   onToggle,
   onDelete,
   onStartEdit,
+  // A preview tree's (BlockTree `preview`, below): it looks as the editable
+  // one does and edits nothing; a press is handed to onStartEdit.
+  preview = false,
+  // The press another view of this row took, for the editor that opens on
+  // it: {x, y, offset, insertLine} as a press here would have taken.
+  takeClickPos,
   registerRef,
   readOnly,
-  allBlocks,
+  lookupBlock, // a block of the page by id (App's tree), at event time
+  refLabels = NO_LABELS, // this row's [[ref]] and Gamma-link labels (refLabels.js)
   onBlockRefClick,
   refCache,
   onFetchRefs,
@@ -760,6 +767,7 @@ function BlockRow({
   onBlockDrop,
   captureArea,
   docNonce,
+  docKey,
   aiMarks,
   aiLive,
   aiScan,
@@ -770,17 +778,86 @@ function BlockRow({
   mergeOpen,
   onMergeOpen,
   mergeNav,
+  // The root of the Zotero region this row is in whose edits Gamma will not
+  // write back (a block with `zotero_readonly` and its subtree, or a note
+  // page's root with it and the whole page, docs/dev/zotero_sync.md), ""
+  // outside one: the editor warns once.
+  zoteroLock = "",
+  keybindings,
+  getTree, // the page's tree, at event time (the block commands' context)
+  onHop,
+  onMoveBlock,
+  onDuplicate,
+  onMoveToPage,
+  onMoveObject,
+  onStatus,
+  pages,
+  rootId,
+  view,
+  inlineSheets,
+  onInsertSheet,
+  onNewPage,
+  onInvite, // the @ menu's "Invite…": the page's Share popover (absent where one may not share)
+  onReminderSet, // a reminder was just written by the @ menu (App's useReminders)
+  onUndo,
+  // Comments (comments/useComments.js): open the block's thread popover
+  // from the control (its element is where the popover hangs), fetch the
+  // popover's module ahead (pointer over or focus on the control), and the
+  // block's open threads, and whether its popover is open (`commentOpen`).
+  // Absent where the page's comments cannot be read.
+  onComment,
+  onCommentPreload,
+  commentCount = 0,
+  commentOpen = false,
+  // The Properties popover (editor/BlockProperties.jsx): open it on a
+  // block, hung under `anchor` when given (the handle menu's row and the
+  // palette's "Block properties").
+  onProperties,
+  // A selection of whole notes (editor/useBlockSelection.js): this row is
+  // in it, or under a note that is. Esc in its editor selects it, and
+  // Ctrl+A on its text all selected already selects every note.
+  selected = false,
+  onSelectBlock,
+  onSelectAll,
 }) {
   const ref = useRef(null);
   const clickPosRef = useRef(null);
+  // Who a note can mention (App's MentionContext): the @ menu's people and
+  // the editor's person chips.
+  const mentions = useContext(MentionContext);
+  // The viewer's state for this row (blockModel's `view`): its editor open,
+  // its children folded.
+  const editing = view?.editingId === block.id;
+  // An editor opening without a press of this row's own (a press on the
+  // same row in a view of the page, which made it live) takes that press,
+  // so the caret lands where it was. Kept in the ref the row's own press
+  // fills, which the editor reads as it mounts and the row then clears.
+  if (editing && !readOnly && !clickPosRef.current && takeClickPos) clickPosRef.current = takeClickPos(block.id) || null;
+  const collapsed = isFolded(block, view);
+  // The hover line in the gap between two of the rendered view's blocks
+  // (paragraphs, formulas, lists…): clicking it opens the editor on a line
+  // between them. {top (its middle, px in the rendered view), half (its
+  // reach up and down), below (the lower block)}.
+  const [gapLine, setGapLine] = useState(null);
   // Other people on this block (collab presence): avatar chips on the row,
   // a coloured edge while one of them has its editor open, and their
-  // carets inside our editor when we have it open too.
+  // carets — inside our editor when we have it open too, else over the
+  // rendered view.
+  const renderedRef = useRef(null);
   const rowPeers = peers?.length ? peers.filter((p) => p.block === block.id) : null;
+  // A Zotero note Gamma cannot rebuild, another member's annotation: its
+  // badge, and the warning as its region's editor first opens.
+  const readonlyHere = Boolean(block.properties?.zotero_readonly);
+  const lockRoot = readonlyHere ? block.id : zoteroLock;
+  useEffect(() => {
+    if (!editing || !lockRoot || !warnOnce(lockRoot)) return;
+    const root = lockRoot === block.id ? block : lookupBlock?.(lockRoot);
+    onStatus?.(zoteroReadonlyWords(root?.properties).warning);
+  }, [editing, lockRoot]); // eslint-disable-line react-hooks/exhaustive-deps -- once, as the editor opens
   const peerEditing = rowPeers?.find((p) => p.anchor >= 0) || null;
-  const remoteCursors = rowPeers?.length
+  const remoteCursors = peerEditing
     ? rowPeers.filter((p) => p.anchor >= 0).map((p) => ({
-      client: p.client, rev: p.rev || 0, anchor: p.anchor, head: p.head, color: p.color, name: p.name,
+      client: p.client, rev: p.rev || 0, anchor: p.anchor, head: p.head, name: p.name,
     }))
     : null;
   // The AI agent's live footprint on this row (App.handleAgentEvent): a
@@ -788,12 +865,27 @@ function BlockRow({
   // writing an edit_block call for THIS block — the streamed text so far.
   // A block the user is editing keeps its editor; the mark still shows.
   const aiMark = aiMarks?.get(block.id) || null;
-  const aiText = aiLive?.tool === "edit_block" && aiLive.blockId === block.id && !block.editMode
-    ? joinBlockText(block.content || "", aiLive.content, aiLive.mode, aiLive.find) : null;
+  const aiText = aiLive?.tool === "edit_block" && aiLive.blockId === block.id && !editing
+    ? joinBlockText(block.content || "", aiLive.content, aiLive.mode, aiLive.find, aiLive.at) : null;
   // Whole-page read: every row rings once, staggered by its position, so
   // the read visibly sweeps down the outline. A row with its own mark keeps
   // that instead.
   const scanIdx = !aiMark && aiScan ? aiScan.order.get(block.id) : undefined;
+  // The AI's change to this block, drawn in it as tracked changes
+  // (chat/noteReview.js, editor/mdDiff.js): an edit waiting on its approval
+  // card, against what the block says now, or one that landed, while the
+  // block still says what the AI wrote. An open editor or the text being
+  // written shows instead, and a row that cannot be edited shows its text.
+  // A new block's text is all new: shown as it renders, marked whole. A
+  // preview tree draws it too, without the bar, as it edits nothing.
+  const aiChange = useNoteChange(block.id);
+  const aiAsk = useNoteAsk(block.id);
+  const review = readOnly || editing || aiText != null ? null
+    : aiAsk ? { ask: aiAsk, before: block.content || "", after: aiAsk.text }
+      : aiChange && aiChange.after === (block.content || "") ? { change: aiChange, before: aiChange.before, after: aiChange.after }
+        : null;
+  const reviewSource = useMemo(() => (review?.before ? diffMarkdown(review.before, review.after) : null),
+    [review?.before, review?.after]);
   // Identity-stable wrapper so the memoized BlockMarkdown never sees a fresh
   // callback (rowProps closures are rebuilt every App render) yet always
   // calls the latest one — same idiom as pdfViewer's stableCbs.
@@ -809,24 +901,40 @@ function BlockRow({
     if (newVal !== block.content) onChangeText(block.id, newVal);
   };
   const stableTaskToggle = useRef((idx, checked) => taskToggleRef.current?.(idx, checked)).current;
+  const previewPressRef = useRef(null);
+  previewPressRef.current = () => onStartEdit(block.id, true, null);
+  const stablePreviewPress = useRef(() => previewPressRef.current()).current;
   // In-place edits on ![[embed]] cards write to the SOURCE block. A source on
   // the current page goes through onChangeText (state + debounced autosave —
   // a direct PUT would be reverted by the page's own autosave); a cross-page
-  // source is PUT directly and the ref cache updated so every copy re-renders.
+  // source is PUT directly with `base`, the text the card's edit was made
+  // from, so the server merges it into what the source says now (someone may
+  // have edited it on its own page since the card read it). The ref cache
+  // shows the edit at once and then takes the stored text from the answer; a
+  // refused write says so and reloads the source's real text.
   const embedEditRef = useRef(null);
-  embedEditRef.current = (refId, newContent) => {
-    if (allBlocks?.find((b) => b.id === refId)) {
+  embedEditRef.current = (refId, newContent, base) => {
+    if (lookupBlock?.(refId)) {
       onChangeText(refId, newContent);
-    } else {
-      apiJson(`${API}/blocks/${refId}`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ content: newContent }),
-      }).catch(() => {});
-      onCacheRef?.(refId, { content: newContent }); // merge-write keeps page_title etc.
+      return;
     }
+    const seq = (_embedWrites.get(refId) || 0) + 1;
+    _embedWrites.set(refId, seq);
+    onCacheRef?.(refId, { content: newContent }); // merge-write keeps page_title etc.
+    apiJson(`${API}/blocks/${refId}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ content: newContent, base }),
+    }).then((res) => {
+      if (_embedWrites.get(refId) === seq && res?.content != null && res.content !== newContent) {
+        onCacheRef?.(refId, { content: res.content });
+      }
+    }).catch((err) => {
+      onStatus?.(t("Couldn't save the change to the embedded note: {message}", { message: err.message }));
+      onFetchRefs?.([refId]);
+    });
   };
-  const stableEmbedEdit = useRef((id, c) => embedEditRef.current?.(id, c)).current;
+  const stableEmbedEdit = useRef((id, c, b) => embedEditRef.current?.(id, c, b)).current;
   // Hover tools on rendered images/tables (mdTools): edits are text
   // transforms on the nth construct in this block's source. A null result
   // means the scan couldn't locate it — no-op rather than corrupt.
@@ -838,12 +946,12 @@ function BlockRow({
     }
   };
   const stableImageEdit = useRef((i, a, p) => imageEditRef.current?.(i, a, p)).current;
-  const mermaidEditRef = useRef(null);
-  mermaidEditRef.current = (idx, width) => {
-    const newVal = setMermaidWidth(block.content || "", idx, width);
+  const diagramEditRef = useRef(null);
+  diagramEditRef.current = (idx, width) => {
+    const newVal = setDiagramWidth(block.content || "", idx, width);
     if (newVal != null && newVal !== block.content) onChangeText(block.id, newVal);
   };
-  const stableMermaidEdit = useRef((i, w) => mermaidEditRef.current?.(i, w)).current;
+  const stableDiagramEdit = useRef((i, w) => diagramEditRef.current?.(i, w)).current;
   const tableEditRef = useRef(null);
   tableEditRef.current = (idx, op) => {
     const newVal = applyTableEdit(block.content || "", idx, op);
@@ -852,179 +960,262 @@ function BlockRow({
     }
   };
   const stableTableEdit = useRef((i, o) => tableEditRef.current?.(i, o)).current;
-  // Resolve [[ref]] chip labels here (cheap per render) so BlockMarkdown's
-  // memo can compare them as strings instead of depending on allBlocks,
-  // whose identity changes on every edit.
-  const refLabels = useMemo(() => {
-    const out = {};
-    const add = (id) => {
-      const rb = allBlocks?.find((b) => b.id === id) || refCache?.[id];
-      if (rb) out[id] = { content: rb.content, page_title: rb.page_title };
-    };
-    for (const [, id] of (block.content || "").matchAll(/\[\[([a-zA-Z0-9_-]+)\]\]/g)) add(id);
-    // Gamma links (citations, page links) resolve through the same cache: the
-    // title labels the card, and a link that doesn't resolve stays an
-    // ordinary URL.
-    for (const id of gammaLinkIds(block.content || "")) add(id);
-    return out;
-  }, [block.content, allBlocks, refCache]);
-  const [refPopup, setRefPopup] = useState(null); // { query, rect }
-  const [refSelectedIdx, setRefSelectedIdx] = useState(0);
+  // A link changed through its card in the rendered view (BlockMarkdown's
+  // onLinkEdit): the nth link of `key` in this block's source, rewritten
+  // (linkEdit.js). One the scan can't find is left alone.
+  const linkEditRef = useRef(null);
+  linkEditRef.current = (key, n, change) => {
+    const content = block.content || "";
+    const span = nthLinkSpan(content, key, n, noteUrl);
+    const newVal = span ? applyLinkChange(content, span, change) : null;
+    if (newVal != null && newVal !== content) onChangeText(block.id, newVal);
+  };
+  const stableLinkEdit = useRef((k, n, c) => linkEditRef.current?.(k, n, c)).current;
+  // The object frame's menu and drag (MdObject.jsx): the nth image / table /
+  // diagram of this block as a source range. "Edit source" opens the raw
+  // editor with the caret on it (the click-to-source path with a known
+  // offset); a move is App's one-transition tree edit (onMoveObject); the
+  // drag publishes the object for App's block drop handlers. "Copy image"
+  // copies the picture the frame shows, not its source.
+  const objectActionRef = useRef(null);
+  objectActionRef.current = (kind, idx, action, e, picture) => {
+    const content = block.content || "";
+    const obj = findObject(content, kind, idx);
+    if (!obj) return;
+    if (action === "editRaw") {
+      // One character in: the editor keeps an object whose boundary the
+      // caret merely touches, so the source shows only from inside it.
+      clickPosRef.current = { x: e?.clientX || 0, y: e?.clientY || 0, offset: obj.from + 1 };
+      setFocusedId(block.id);
+      onStartEdit(block.id, true, clickPosRef.current);
+    } else if (action === "copy") {
+      sourceCopied(content.slice(obj.from, obj.to));
+      copyText(content.slice(obj.from, obj.to));
+      onStatus?.(t("Copied as markdown"));
+    } else if (action === "copyImage") {
+      copyImage(picture).then((ok) => onStatus?.(ok ? t("Copied image") : t("Could not copy the image")));
+    } else if (action === "delete") {
+      onChangeText(block.id, cutObject(content, obj).content);
+    } else if (action === "moveNewAbove" || action === "moveNewBelow") {
+      onMoveObject?.({ sourceId: block.id, kind, idx, target: { type: "sibling", id: block.id, above: action === "moveNewAbove" } });
+    } else if (action === "moveToPage") {
+      onMoveObject?.({ sourceId: block.id, kind, idx, target: { type: "page" } });
+    } else if (action === "dragStart") {
+      const md = cutObject(content, obj).md;
+      e.dataTransfer.setData("text/plain", md);
+      e.dataTransfer.setData(OBJECT_DRAG_TYPE, kind);
+      e.dataTransfer.effectAllowed = "move";
+      _dragState.fragment = { blockId: block.id, kind, idx };
+    } else if (action === "dragEnd") {
+      _dragState.fragment = null;
+      _dragState.dropTarget = null;
+      window._gammaSetDropTarget?.(null);
+    }
+  };
+  const stableObjectAction = useRef((k, i, a, e, p) => objectActionRef.current?.(k, i, a, e, p)).current;
+  // The editor's picture / table widgets drag through the same action.
+  const stableObjectDrag = useRef((k, i, phase, e) =>
+    objectActionRef.current?.(k, i, phase === "start" ? "dragStart" : "dragEnd", e)).current;
+  // An object dragged over / dropped into THIS block's open editor (the
+  // editor's capture handlers): the drop line at the line boundary it would
+  // land on, then App's one-transition move into this block there. A
+  // boundary inside a fence or display math goes to the construct's start.
+  const objectDropRef = useRef(null);
+  objectDropRef.current = {
+    over: ({ offset, rect }) => {
+      const dt = { targetId: block.id, inside: true, offset, rect };
+      _dragState.dropTarget = dt;
+      window._gammaSetDropTarget?.(dt);
+    },
+    drop: ({ offset }) => {
+      const frag = _dragState.fragment;
+      _dragState.fragment = null;
+      _dragState.dropTarget = null;
+      window._gammaSetDropTarget?.(null);
+      if (!frag) return;
+      const content = block.content || "";
+      const at = offset == null ? null : gapInSource(content, offset, blockSpans(content)).offset;
+      onMoveObject?.({ sourceId: frag.blockId, kind: frag.kind, idx: frag.idx, target: { type: "inside", id: block.id, offset: at } });
+    },
+  };
+  const stableObjectDragOver = useRef((p) => objectDropRef.current?.over(p)).current;
+  const stableObjectDrop = useRef((p) => objectDropRef.current?.drop(p)).current;
+  // The [[ref]] chip and Gamma-link card labels come resolved from App
+  // (refLabels.js, once per tree change): `refLabels`.
+  // The [[ link picker (useRefPicker.js): a picked row's [[id]] goes in
+  // through the row's own text path, the caret after it a frame later.
+  const refPicker = useRefPicker({
+    editorRef: ref, excludeId: block.id, pages, rootId, lookupBlock, refCache, onCacheRef,
+    write: (edit) => {
+      const ta = ref.current;
+      onChangeText(block.id, edit.value);
+      requestAnimationFrame(() => {
+        ta.setSelectionRange(edit.caret, edit.caret);
+        ta.focus();
+      });
+    },
+  });
   // Live LaTeX aids (preview + \command autocomplete) — the shared hook.
-  const { mathUi, setMathUi, mathAcIdx, setMathAcIdx, updateMathUi, acceptCompletion } = useMathUi();
-  // "/" command menu: { start, query, items, anchor }. Opened only by TYPING
-  // the slash (caret moves just keep or close it), suppressed inside math.
-  const [slashMenu, setSlashMenu] = useState(null);
-  const [slashIdx, setSlashIdx] = useState(0);
-  // Notion-style "Paste as" chooser after pasting a URL: the URL text is
-  // already inserted; { start, end, url, items, anchor }. Any further edit,
-  // caret move or blur keeps the URL and dismisses the menu.
-  const [pasteMenu, setPasteMenu] = useState(null);
-  const [pasteIdx, setPasteIdx] = useState(0);
-  const [searchResults, setSearchResults] = useState([]);
-  const [fileDragOver, setFileDragOver] = useState(false);
-  const uploadingRef = useRef(false);
-
-  useEffect(() => {
-    if (!refPopup) { setSearchResults([]); return; }
-    const q = refPopup.query;
-    const timer = setTimeout(async () => {
-      try {
-        const res = await fetch(`/api/block-search?q=${encodeURIComponent(q)}&limit=8`);
-        const data = await res.json();
-        setSearchResults((data.blocks || []).filter((b) => b.id !== block.id));
-      } catch (_) { setSearchResults([]); }
-    }, 120);
-    return () => clearTimeout(timer);
-  }, [refPopup?.query, block.id]);
-
-  // Resolve cross-note refs and Gamma link targets found in content
-  useEffect(() => {
-    if (!block.content || !onFetchRefs) return;
-    const ids = [...block.content.matchAll(/\[\[([a-zA-Z0-9_-]+)\]\]/g)].map((m) => m[1])
-      .concat(gammaLinkIds(block.content));
-    const unknown = ids.filter((id) => !allBlocks?.find((b) => b.id === id) && !refCache?.[id]);
-    if (unknown.length > 0) onFetchRefs(unknown);
-  }, [block.content]);
-
-  function insertRef(b) {
-    const ta = ref.current;
-    if (!ta) return;
-    const val = ta.value;
-    const cursor = ta.selectionStart;
-    const before = val.slice(0, cursor);
-    const match = before.match(/\[\[([^\]\n]*)$/);
-    if (!match) return;
-    const triggerStart = cursor - match[0].length;
-    const newVal = val.slice(0, triggerStart) + `[[${b.id}]]` + val.slice(cursor);
-    onChangeText(block.id, newVal);
-    if (b.content && onCacheRef) onCacheRef(b.id, b);
-    setRefPopup(null);
-    requestAnimationFrame(() => {
-      const newCursor = triggerStart + `[[${b.id}]]`.length;
-      ta.setSelectionRange(newCursor, newCursor);
-      ta.focus();
-    });
-  }
-
-  function acceptLatexAc(c) { acceptCompletion(ref.current, c); }
-
-  // "/" trigger: a slash starting a word, with the query typed so far after
-  // it. Recomputed on edits (typing=true, may open) and caret moves
-  // (typing=false, only keeps an already-open menu on the same trigger).
-  function updateSlashMenu(ta, typing) {
-    const cursor = ta.selectionStart;
-    if (cursor !== ta.selectionEnd) { setSlashMenu(null); return; }
-    const m = ta.value.slice(0, cursor).match(/(?:^|\s)\/([a-zA-Z0-9-]*)$/);
-    if (!m || findMathAtCursor(ta.value, cursor) || fenceInnerAt(ta.value, cursor)) { setSlashMenu(null); return; }
-    const start = cursor - m[1].length - 1;
-    const items = filterSlashCommands(m[1]);
-    if (!items.length) { setSlashMenu(null); return; }
-    const anchor = ta.caretCoords(start);
-    setSlashMenu((prev) => {
-      if (!typing && prev?.start !== start) return null;
-      return { start, query: m[1], items, anchor };
-    });
-    if (typing) setSlashIdx(0);
-  }
-
-  function runSlashCommand(c) {
-    const ta = ref.current;
-    if (!ta || !slashMenu) return;
-    const start = slashMenu.start;
-    const value = ta.value;
-    const cursor = ta.selectionStart;
-    setSlashMenu(null);
-    c.run({
-      value,
-      start,
-      cursor,
-      setText: (newVal, selStart, selEnd) => {
-        onChangeText(block.id, newVal);
-        requestAnimationFrame(() => {
-          try { ta.setSelectionRange(selStart, selEnd ?? selStart); } catch (_) {}
-          ta.focus();
-          updateMathUi(ta, false);
-        });
-      },
-      openRefPopup: () => {
-        requestAnimationFrame(() => {
-          setRefPopup({ query: "", rect: ta.getBoundingClientRect() });
-          setRefSelectedIdx(0);
-        });
+  const { mathUi, setMathUi, mathAcIdx, updateMathUi, acceptCompletion, acKey, tabJumpKey } = useMathUi();
+  // "/" command menu (useSlashMenu.js): every command a note can run; the
+  // text goes in through the row's own text path, the caret a frame later.
+  const slash = useSlashMenu({
+    editorRef: ref, refPicker,
+    can: { newPage: !!onNewPage, sheet: !!onInsertSheet, image: true, embed: true },
+    setText: (newVal, selStart, selEnd) => {
+      const ta = ref.current;
+      onChangeText(block.id, newVal);
+      requestAnimationFrame(() => {
+        try { ta.setSelectionRange(selStart, selEnd ?? selStart); } catch (_) {}
+        ta.focus();
+        updateMathUi(ta, false);
+      });
+    },
+    onRun: (c, value, start) => { if (c.name === "table") noteTableMade(block.id, value, start); },
+    actions: (value, start, cursor) => ({
+      // "/note": the block becomes a sheet of paper when nothing else is in
+      // it, else a sheet goes in after it (App's onInsertSheet).
+      insertSheet: () => onInsertSheet(block.id, value.slice(0, start) + value.slice(cursor)),
+      // "/page": its [[link]] is in the text already. The chip knows its
+      // label before the page exists (an unknown id would be asked about,
+      // and called missing); App's onNewPage makes the page and opens it.
+      newPage: (id) => {
+        onCacheRef?.(id, { content: t("Untitled"), page_title: t("Untitled") });
+        onNewPage(id, block.id);
       },
       // The file dialog blurs the editor (which exits edit mode), so the
       // upload appends to the value captured here, with "/image" removed.
       pickImage: () => {
         const base = value.slice(0, start) + value.slice(cursor);
-        const inp = document.createElement("input");
-        inp.type = "file";
-        inp.accept = "image/*";
-        inp.onchange = async () => {
-          const url = await uploadImage(inp.files?.[0]);
+        pickFiles({ accept: "image/*" }, async ([file]) => {
+          const url = await uploadImage(file);
           if (url) onChangeText(block.id, (base ? base + "\n" : "") + `![](${url})`);
-        };
-        inp.click();
+        });
       },
-    });
-  }
+    }),
+  });
+  // "@" mention menu (useMentionMenu.js): a picked reminder wakes the
+  // reminders, "Invite…" opens the Share popover — inside the key press or
+  // click, the gesture a notification prompt needs.
+  const atPicker = useMentionMenu({
+    editorRef: ref, people: mentions.people, me: mentions.me, pages, rootId, canInvite: !!onInvite, onCacheRef,
+    onPicked: (row) => {
+      if (row.kind === "remind") onReminderSet?.();
+      if (row.kind === "invite") onInvite?.();
+    },
+  });
+  // The formatting bar over selected text (useSelectionToolbar.js decides
+  // when it shows, SelectionToolbar.jsx draws it).
+  const selTools = useSelectionToolbar(!readOnly && editing);
+  // Notion-style "Paste as" chooser after pasting a URL: the URL text is
+  // already inserted; { start, end, url, items, anchor }. Pasted text also
+  // has `text`, as copied (`url` is what went in, placed at the line's
+  // level), and `restore`, what [start, end) held before the paste. Any
+  // further edit, caret move or blur keeps the URL and dismisses the menu.
+  const [pasteMenu, setPasteMenu] = useState(null);
+  const [pasteIdx, setPasteIdx] = useState(0);
+  const [fileDragOver, setFileDragOver] = useState(false);
+  const uploadingRef = useRef(false);
+
+  // Resolve cross-note refs and Gamma link targets found in content
+  useEffect(() => {
+    if (!block.content || !onFetchRefs) return;
+    const unknown = refIdsOf(block).filter(([id]) => !lookupBlock?.(id) && !refCache?.[id]);
+    // Only a [[ref]]'s id is asked about when the search misses it (a Gamma
+    // link may name another server's page).
+    if (unknown.length > 0) onFetchRefs(unknown.map(([id]) => id), unknown.filter(([, ref]) => ref).map(([id]) => id));
+  }, [block.content]);
+
+  function acceptLatexAc(c) { acceptCompletion(ref.current, c); }
+
+  // The new-block key closes this row's editor when the caret leaves it, and
+  // the close would pretty-print its tables as a second undo step: they go
+  // into the key's own step instead.
+  const newBlockFormatted = (id, plan) => onNewBlock?.(id,
+    plan.stay || plan.above ? plan : { ...plan, keep: formatTables(plan.keep) ?? plan.keep });
+
+  // What a block command runs with (blockCommands.js): the row's keydown
+  // dispatches with it, and the editing bar builds one per press.
+  const commandContext = () => ({
+    block, tree: getTree?.(), view, folded: collapsed, readOnly, editor: ref.current,
+    row: { onHop, onMoveBlock, onDuplicate, onDelete, onEnterSibling, onNewBlock: newBlockFormatted, onIndent, onOutdent, onToggle, onAddToChat, onMoveToPage, onComment, onProperties },
+  });
+  // While this row's editor is open, the tree's editing bar is this row's.
+  useEditBarRow(!readOnly && editing, commandContext);
 
   useEffect(() => {
     registerRef(block.id, ref);
   }, [block.id, registerRef]);
 
-  // Caret-at-click placement now happens inside BlockCmEditor (posAtCoords on
-  // mount); just drop the captured coords once edit mode is entered so later
-  // re-renders don't reuse them.
+  // Caret-at-click placement happens inside BlockCmEditor on mount (at the
+  // source offset the click mapped to, else posAtCoords); drop the captured
+  // click once edit mode is entered so later re-renders don't reuse it.
   useEffect(() => {
-    if (block.editMode) clickPosRef.current = null;
-  }, [block.editMode]);
+    if (editing) clickPosRef.current = null;
+  }, [editing]);
   // Leaving raw editing pretty-prints any tables in the block. Watched on the
   // editMode transition (not the editor's onBlur — switching blocks
   // preventDefaults the mousedown, so the editor unmounts without a blur).
   const wasEditingRef = useRef(false);
   useEffect(() => {
-    if (wasEditingRef.current && !block.editMode && !readOnly) {
+    if (wasEditingRef.current && !editing && !readOnly) {
       const formatted = formatTables(block.content || "");
       if (formatted != null) onChangeText(block.id, formatted);
     }
-    wasEditingRef.current = !!block.editMode;
+    wasEditingRef.current = !!editing;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [block.editMode]);
+  }, [editing]);
 
-  const isHighlight = !!block.highlightId;
+  // A highlight on the PDF, a region of the picture or a range of a text
+  // file: each row has the dot that jumps to the place, in its colour; a
+  // region names no page, a range its lines.
+  const isRegion = isRegionBlock(block);
+  const isHighlight = isPlaceBlock(block);
+  // Its place on the document (null for one placed by its page alone), its
+  // colour and the passage it marks.
+  const placeKey = placeKeyOf(block);
+  const pos = blockPosition(block, placeKey), color = blockColor(block), quote = blockQuote(block);
+  const lines = placeKey === POSITION_KEY.text ? textSpan(pos) : null;
+  // The agent that made a highlight, said under its passage (blockAgent).
+  const madeBy = isHighlight ? blockAgent(block) : null;
+  // How alike its text and the replaced file's were, for one matched roughly.
+  const roughPercent = isHighlight ? roughMatchPercent(pos) : null;
+  // The highlight made last: its card is the one the guide's highlight tour
+  // points at (guide/recent.js).
+  const recentHighlight = useIsRecent("highlight", block.id);
   // A handwriting group (docs/dev/handwriting.md): pen marker + the strokes
+  // as a card; its content is the caption. A text box
+  // (docs/dev/text_boxes.md): a T marker; its content is the box's text. A
+  // picture (docs/dev/pictures.md): a picture marker + the picture as placed
   // as a card; its content is the caption.
-  const isInk = block.properties?.ink_url !== undefined;
-  // Native (iPad) handwriting: a `pdf_ink` block whose strokes were drawn and
-  // are editable on the iPad only. Same pen marker idea, its own glyph (a
-  // rounded square) so the two kinds stay distinguishable, and its own jump —
-  // native blocks carry canonical crop-space bounds rather than a
-  // pdf_position.
-  const isNativeInk = block.properties?.type === "pdf_ink";
+  const isInk = isInkGroup(block);
+  const isBox = !isInk && isTextBox(block);
+  const isPic = isPicture(block);
+  // A recording (docs/dev/recording.md): a mic marker, its content the
+  // title, the card under it the player. Any block written during a
+  // recording carries `t0`: while that recording plays the row is shaded
+  // until its moment is reached, and a glyph in the margin plays from it.
+  const isRec = !isInk && !isBox && !isPic && isRecordingBlock(block);
+  const recordings = useRecordings();
+  const replayState = useBlockFrame(block.properties?.t0);
+  const recorded = recordings?.covers(block.properties?.t0);
+  // A box or a picture under a sheet is on that sheet, whatever pdf_page it
+  // still carries (markup/textBox.js textBoxesBySurface, picture.js
+  // picturesBySurface): it names no PDF page.
+  const shownPage = (isBox || isPic) && onSheet ? null : blockPage(block);
   const hasChildren = (block.children?.length || 0) > 0;
 
+  function trackGapLine(e) {
+    const el = e.currentTarget;
+    const gap = renderedGaps(el)
+      .find((g) => Math.abs(e.clientY - g.y) <= g.half);
+    const top = gap ? gap.y - el.getBoundingClientRect().top : null;
+    setGapLine((cur) => (cur?.top === top ? cur : gap ? { top, half: gap.half, below: gap.below } : null));
+  }
+
   function handleFileDragOver(e) {
+    // a preview takes no files: the drop goes on to whatever holds the tree
+    if (preview) return;
     if (!e.dataTransfer?.types || !Array.from(e.dataTransfer.types).includes("Files")) return;
     if (!e.dataTransfer?.items) return;
     // Any file lands in the block: images inline, everything else — PDFs too;
@@ -1034,7 +1225,9 @@ function BlockRow({
     if (!hasFile) return;
     e.preventDefault();
     e.dataTransfer.dropEffect = "copy";
-    setFileDragOver(true);
+    // Images over the sheet this row draws are its pictures: the sheet takes
+    // that drop (markup/PictureLayer.jsx), so the row shows no outline.
+    setFileDragOver(readOnly || !picturesDrag(e));
   }
 
   function handleFileDragLeave(e) {
@@ -1052,6 +1245,7 @@ function BlockRow({
   // Every dropped file lands in this block, one line each: images inline,
   // the rest as file chips (uploaded in order; a refused one is skipped).
   async function handleFileDrop(e) {
+    if (preview) return;
     e.preventDefault();
     e.stopPropagation();
     setFileDragOver(false);
@@ -1065,33 +1259,60 @@ function BlockRow({
   }
 
   // A gamma block link pastes as mention chip / synced embed / plain URL; a
-  // page or citation link pastes as the link card; any other URL pastes
-  // as-is (the link chip) or as a titled markdown link.
+  // page link pastes as the link card, a citation or a file's line link as
+  // the citation pill; any other URL pastes as-is (the link chip) or as a
+  // titled markdown link.
   function pasteAsItems(link) {
     if (link?.kind === "block") {
       const blockId = link.blockId;
       return [
-        { name: "mention", glyph: "@", label: "Mention", hint: "inline chip", make: () => `[[${blockId}]]` },
-        { name: "synced", glyph: "⧉", label: "Synced block", hint: "live embed", make: () => `![[${blockId}]]` },
-        { name: "url", glyph: "🔗", label: "URL", hint: "keep the link" },
+        { name: "mention", icon: "link", label: T("Mention"), hint: T("inline chip"), make: () => `[[${blockId}]]` },
+        { name: "synced", icon: "embed", label: T("Synced block"), hint: T("live embed"), make: () => `![[${blockId}]]` },
+        { name: "url", icon: "url", label: "URL", hint: T("keep the link") },
       ];
     }
     if (link?.kind === "citation") {
       return [
-        { name: "gamma", glyph: "❝", label: "Citation", hint: `passage on p. ${link.page}` },
-        { name: "url", glyph: "🔗", label: "URL", hint: "keep the link" },
+        { name: "gamma", icon: "citation", label: T("Citation"), hint: t("passage on p. {page}", { page: link.page }) },
+        { name: "url", icon: "url", label: "URL", hint: T("keep the link") },
+      ];
+    }
+    if (link?.kind === "line") {
+      const hint = link.to > link.line
+        ? t("lines {from}–{to} of the file", { from: link.line, to: link.to })
+        : t("line {n} of the file", { n: link.line });
+      return [
+        { name: "gamma", icon: "citation", label: T("Line link"), hint },
+        { name: "url", icon: "url", label: "URL", hint: T("keep the link") },
       ];
     }
     if (link?.kind === "page") {
       return [
-        { name: "gamma", glyph: "📄", label: "Page link", hint: "card with the title" },
-        { name: "url", glyph: "🔗", label: "URL", hint: "keep the link" },
+        { name: "gamma", icon: "pageCard", label: T("Page link"), hint: T("card with the title") },
+        { name: "url", icon: "url", label: "URL", hint: T("keep the link") },
       ];
     }
     return [
-      { name: "url", glyph: "🔗", label: "URL", hint: "link chip" },
-      { name: "titled", glyph: "🔖", label: "Titled link", hint: "fetch the page title" },
+      { name: "url", icon: "url", label: "URL", hint: T("link chip") },
+      { name: "titled", icon: "title", label: T("Titled link"), hint: T("fetch the page title") },
     ];
+  }
+
+  // The chooser's rows for a pasted text's placements
+  // (mdLines.pastePlacements), the one already in first, named by the
+  // container the paste landed in; each puts its text over the paste.
+  function placementItems(placed) {
+    const hints = {
+      here: { quote: T("in this quote"), list: T("next to this item") },
+      nested: { quote: T("in a quote inside it"), list: T("under this item") },
+    };
+    return placed.options.map((o) => {
+      const make = () => o.insert;
+      if (o.name === "copied") return { name: o.name, icon: "copy", label: T("As copied"), hint: T("exactly as on the clipboard"), make };
+      if (placed.kind === "none") return { name: o.name, icon: "text", label: T("Text"), hint: T("keep in this block"), make };
+      const icon = o.name === "nested" ? "indent" : placed.kind === "quote" ? "quote" : "bullet";
+      return { name: o.name, icon, label: o.name === "nested" ? T("Nested") : T("At this level"), hint: hints[o.name][placed.kind], make };
+    });
   }
 
   function applyPasteAs(item) {
@@ -1099,59 +1320,72 @@ function BlockRow({
     setPasteMenu(null);
     const ta = ref.current;
     if (!pm || !ta) return;
+    // True once the text is in; false when the paste was abandoned.
     const doReplace = (text) => {
       // The pasted URL must still be where we left it (typing dismisses the
       // menu, but an async titled-link fetch can land late).
-      if (ta.value.slice(pm.start, pm.end) !== pm.url) return;
-      ta.view?.dispatch({
+      if (!ta.view || ta.value.slice(pm.start, pm.end) !== pm.url) return false;
+      ta.view.dispatch({
         changes: { from: pm.start, to: pm.end, insert: text },
         selection: { anchor: pm.start + text.length },
         userEvent: "input",
       });
       ta.focus();
+      return true;
     };
     if (item.make) {
       let text = item.make();
+      const val = ta.value || "";
       if (item.block) {
         // A block-level construct (a table) must start and end on its own
         // line — pad like the direct html-table paste does.
-        const val = ta.value || "";
         if (pm.start > 0 && val[pm.start - 1] !== "\n") text = "\n" + text;
         if (pm.end < val.length && val[pm.end] !== "\n") text += "\n";
       }
-      doReplace(text);
+      // Only a table that landed counts toward the tables tour's offer.
+      if (doReplace(text) && item.name === "table") noteTableMade(block.id, val, pm.start);
     } else if (item.name === "blocks") {
       // Parse server-side (same parser as the .md file import), remove the
       // pasted text from this block, then hand the tree to App to insert.
+      // A paste that can't be split (the server takes at most 5 MB and
+      // markdown_import.MAX_BLOCKS blocks) stays text, and says so.
       apiJson(`${API}/markdown-blocks`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text: pm.url }),
+        body: JSON.stringify({ text: pm.text ?? pm.url, outline: !!pm.outline }),
       }).then((d) => {
         const nodes = d?.blocks || [];
         if (!nodes.length) return;
         if (ta.value.slice(pm.start, pm.end) !== pm.url) return; // edited since
+        const restore = pm.restore || "";
         ta.view?.dispatch({
-          changes: { from: pm.start, to: pm.end, insert: "" },
-          selection: { anchor: pm.start },
+          changes: { from: pm.start, to: pm.end, insert: restore },
+          selection: { anchor: pm.start + restore.length },
           userEvent: "input",
         });
-        onPasteBlocks?.(block.id, nodes);
-      }).catch(() => {});
+        // Pasted into an empty line: the blocks take this block's place.
+        onPasteBlocks?.(block.id, nodes, { replace: !(ta.value || "").trim() && !block.children?.length });
+      }).catch((err) => onStatus?.(err.status === 413
+        ? t("The paste is too large to split into blocks; it stays as text.")
+        : t("Couldn't split the paste into blocks ({message}); it stays as text.", { message: err.message })));
     } else if (item.name === "gamma") {
       // Stored host-free: the note keeps working when this library moves to
       // another server (a desktop sidecar, the NAS, a mirror).
       const url = relativeGammaLink(pm.url, window.location.origin);
-      const pageId = gammaLinkId(pm.link);
-      const fallback = pm.link.kind === "citation" ? `p. ${pm.link.page}` : "page";
-      fetch(`/api/block-search?ids=${encodeURIComponent(pageId)}`)
+      const link = pm.link;
+      const pageId = gammaLinkId(link);
+      // A line link reads as the file's name and line ("method.tex:7",
+      // "method.tex:3–5"), what the AI's citation rule writes.
+      const lines = link.to > link.line ? `${link.line}–${link.to}` : `${link.line}`;
+      const fallback = link.kind === "citation" ? `p. ${link.page}` : link.kind === "line" ? linePlace(link) : "page";
+      fetch(withShare(`${API}/block-search?ids=${encodeURIComponent(pageId)}`))
         .then((r) => (r.ok ? r.json() : null))
         .then((d) => {
           const b = d?.blocks?.[0];
           const title = (b?.page_title || b?.content || "").replace(/[[\]\n]/g, " ").trim();
-          const label = pm.link.kind === "citation"
-            ? (title ? `${title}, p. ${pm.link.page}` : fallback)
-            : (title || fallback);
+          const label = !title ? fallback
+            : link.kind === "citation" ? `${title}, p. ${link.page}`
+              : link.kind === "line" ? `${title}:${lines}` : title;
           doReplace(`[${label}](${url})`);
         })
         .catch(() => doReplace(`[${fallback}](${url})`));
@@ -1196,49 +1430,106 @@ function BlockRow({
             selection: { anchor: start + lead.length + md.length },
             userEvent: "input",
           });
+          noteTableMade(block.id, val, start);
           return;
         }
       }
       // CRLF must not reach a CodeMirror dispatch — the state rejects "\r",
       // which would swallow the paste after preventDefault already fired.
-      const text = (e.clipboardData?.getData("text/plain") || "").replace(/\r\n?/g, "\n").trim();
-      if (ta && /^https?:\/\/\S+$/i.test(text)) {
+      const clip = (e.clipboardData?.getData("text/plain") || "").replace(/\r\n?/g, "\n");
+      if (ta && /^https?:\/\/\S+$/i.test(clip.trim())) {
+        const url = clip.trim();
         e.preventDefault();
         const start = ta.selectionStart;
         ta.view?.dispatch({
-          changes: { from: start, to: ta.selectionEnd, insert: text },
-          selection: { anchor: start + text.length },
+          changes: { from: start, to: ta.selectionEnd, insert: url },
+          selection: { anchor: start + url.length },
           userEvent: "input",
         });
-        const gammaLink = parseGammaLink(text, window.location.origin);
+        const gammaLink = parseGammaLink(url, window.location.origin);
         const anchor = ta.caretCoords(start);
         // After the onChange the dispatch just fired (it clears pasteMenu).
         requestAnimationFrame(() => {
-          setPasteMenu({ start, end: start + text.length, url: text, link: gammaLink, items: pasteAsItems(gammaLink), anchor });
+          setPasteMenu({ start, end: start + url.length, url, link: gammaLink, items: pasteAsItems(gammaLink), anchor });
           setPasteIdx(0);
         });
         return;
       }
       // Structured text — spreadsheet cells (strict TSV) or a multi-line
-      // outline — pastes as-is and offers the chooser, same pattern as URLs.
+      // outline — pastes and offers the chooser, same pattern as URLs.
+      // Outside code and $$ math its lines move to the level of the line
+      // they land on (mdLines.pastePlacements: in its quote, beside or
+      // under its list item), and the chooser offers the other placements
+      // and the text as copied. One line pasted onto an empty item takes
+      // the item's place, with no chooser unless its math converted.
+      const val = ta?.value || "";
+      const from = ta?.selectionStart, to = ta?.selectionEnd;
+      // Its \( \) and \[ \] math comes in as the $ and $$ a note renders
+      // (pasteMath.js), and the chooser then always offers the text as copied;
+      // a note's own source copied in Gamma stays as it is (sourceCopy.js).
+      const mathed = ta && !isSourceCopy(clip) ? pasteMath(val, from, clip) : clip;
+      const converted = mathed !== clip;
+      const text = mathed.trim();
       const tsvMd = ta ? tsvToMarkdown(text) : null;
       const multiline = text.split("\n").filter((l) => l.trim()).length >= 2;
-      if (ta && ta.view && onPasteBlocks && (tsvMd || multiline)) {
+      // Placed, the lines keep their indentation: only the blank lines
+      // around them go.
+      const shape = (s) => s.replace(/^\s*\n/, "").trimEnd();
+      // Code and $$ take a paste as it is, each line behind their own marks
+      // (a quote's, a list item's indent), so it stays in them.
+      const coded = ta?.view ? codePaste(val, from, clip) : null;
+      if (coded !== null) {
         e.preventDefault();
-        const start = ta.selectionStart;
-        ta.view?.dispatch({
-          changes: { from: start, to: ta.selectionEnd, insert: text },
-          selection: { anchor: start + text.length },
+        const insert = coded;
+        ta.view.dispatch({
+          changes: { from, to, insert },
+          selection: { anchor: from + insert.length },
+          userEvent: "input",
+        });
+        return;
+      }
+      const placed = ta?.view && !tsvMd && codeMarksAt(val, from) === null
+        ? pastePlacements(val, from, to, shape(mathed), shape(clip)) : null;
+      if (placed && !multiline && !converted) {
+        e.preventDefault();
+        const insert = placed.options[0].insert;
+        ta.view.dispatch({
+          changes: { from: placed.from, to: placed.to, insert },
+          selection: { anchor: placed.from + insert.length },
+          userEvent: "input",
+        });
+        return;
+      }
+      const structured = tsvMd || multiline;
+      if (ta && ta.view && (converted || ((onPasteBlocks || placed) && structured))) {
+        e.preventDefault();
+        // One line goes in whole at the caret, untrimmed.
+        const [put, copied] = structured ? [text, clip.trim()] : [mathed, clip];
+        const start = placed ? placed.from : from;
+        const end = placed ? placed.to : to;
+        const insert = placed ? placed.options[0].insert : put;
+        ta.view.dispatch({
+          changes: { from: start, to: end, insert },
+          selection: { anchor: start + insert.length },
           userEvent: "input",
         });
         const items = [
-          ...(tsvMd ? [{ name: "table", glyph: "▦", label: "Table", hint: "markdown table", block: true, make: () => tsvMd }] : []),
-          { name: "text", glyph: "¶", label: "Text", hint: "keep in this block" },
-          { name: "blocks", glyph: "≡", label: "Blocks", hint: "split into nested blocks" },
+          ...(tsvMd ? [{ name: "table", icon: "table", label: T("Table"), hint: T("markdown table"), block: true, make: () => tsvMd }] : []),
+          ...(placed ? placementItems(placed)
+            : structured ? [{ name: "text", icon: "text", label: T("Text"), hint: T("keep in this block") }]
+            : [{ name: "math", icon: "math", label: T("Math"), hint: T("formulas as $ and $$") }]),
+          // A placement keeps the clipboard's math in its own "As copied" row.
+          ...(converted && !placed
+            ? [{ name: "copied", icon: "copy", label: T("As copied"), hint: T("exactly as on the clipboard"), make: () => copied }] : []),
+          ...(onPasteBlocks && structured ? [{ name: "blocks", icon: "blocks", label: T("Blocks"), hint: T("split into nested blocks") }] : []),
         ];
-        const anchor = ta.caretCoords(start);
+        const anchor = ta.caretCoords(from);
+        // `restore`: the range as it was, without the paste (Blocks puts it back).
+        const restore = val.slice(start, from) + val.slice(to, end);
+        // `outline`: Gamma's own copy of a subtree (the raw clip: `text` is trimmed).
+        const outline = isOutlineCopy(clip);
         requestAnimationFrame(() => {
-          setPasteMenu({ start, end: start + text.length, url: text, items, anchor });
+          setPasteMenu({ start, end: start + insert.length, url: insert, text, restore, items, anchor, outline });
           setPasteIdx(0);
         });
       }
@@ -1288,45 +1579,95 @@ function BlockRow({
       }}
     >
       {rowPeers?.length ? <PeerChips peers={rowPeers} /> : null}
+      {readonlyHere ? <ZoteroReadonlyBadge props={block.properties} besideChip={Boolean(merges?.get(block.id))} /> : null}
       {merges?.get(block.id) ? (
         <MergeChip conflict={merges.get(block.id)} onResolve={onResolveMerge} nav={mergeNav?.(block.id)}
           open={mergeOpen === block.id} onOpenChange={(v) => onMergeOpen?.(v ? block.id : null)} />
       ) : null}
       <div
-        className={`blockRow ${focusedId === block.id ? "focused" : ""}${aiMark ? ` ai-${aiMark.kind} aiMark${aiMark.n % 2}` : ""}${scanIdx != null ? ` ai-scan aiMark${aiScan.n % 2}` : ""}${peerEditing ? ` peerOn peer-${peerEditing.color}` : ""}`}
+        className={`blockRow ${focusedId === block.id ? "focused" : ""}${selected ? " selected" : ""}${flashingId === block.id ? " landed" : ""}${replayState ? (replayState === "pending" ? " replayPending" : " replayReached") : ""}${aiMark ? ` ai-${aiMark.kind} aiMark${aiMark.n % 2}` : ""}${scanIdx != null ? ` ai-scan aiMark${aiScan.n % 2}` : ""}${peerEditing ? ` peerOn peer-${personColor(peerEditing.name)}` : ""}`}
         style={scanIdx != null ? { animationDelay: `${Math.min(scanIdx * 45, 1600)}ms` } : undefined}
         onMouseDown={(e) => {
           if (e.button !== 0) return; // right-click is the context menu's
-          if (e.target.closest("button, textarea, input, a")) return;
+          // (a page drawn in the notes is written on, not a place for the caret)
+          if (e.target.closest("button, textarea, input, a, .noteSheet")) return;
           setFocusedId(block.id);
           // Clicking anywhere on a highlight's card jumps the PDF to it —
           // not just the little colored dot. Ctrl+click appends the quote to
           // the chat selection, same as clicking the highlight on the PDF.
-          if (block.highlightId) onJump?.(block.highlightId, e.ctrlKey || e.metaKey);
-          // A native handwriting block: clicking its row or picture asks the
-          // viewer for the strokes themselves. The caption still opens for
-          // editing, but a click ON the picture only jumps — the picture is
-          // not text to place a caret in.
-          else if (isNativeInk) {
-            onNativeInkJump?.(block.id);
-            if (e.target.closest("figure")) return;
-          }
+          if (isHighlight) onJump?.(block.id, e.ctrlKey || e.metaKey);
           // Ctrl on any other block: decided on click (below) — a Ctrl+drag
           // selects note text for a chip instead, so the editor must not open
           // and the selection must be allowed to start.
-          else if ((e.ctrlKey || e.metaKey) && onAddToChat && !block.editMode) return;
-          if (!readOnly && !block.editMode) {
-            clickPosRef.current = { x: e.clientX, y: e.clientY };
+          else if ((e.ctrlKey || e.metaKey) && onAddToChat && !editing) return;
+          if (!readOnly && !editing) {
+            // The raw source lays out differently from the rendered view it
+            // replaces: find the clicked character in the source by its text
+            // (or, on a gap line, where the block below the gap starts).
+            const content = block.content || "";
+            const rendered = e.currentTarget.querySelector(".blockRendered");
+            // The AI's change drawn in place holds text the source does not:
+            // the editor puts the caret at the press's point instead.
+            if (rendered?.hasAttribute("data-diff")) {
+              clickPosRef.current = { x: e.clientX, y: e.clientY, offset: null };
+              e.preventDefault();
+              onStartEdit(block.id, true, clickPosRef.current);
+              return;
+            }
+            // A press on an object frame's margin (beside a picture or
+            // table): the caret goes to the object's near end — the editor
+            // keeps it rendered there, and the caret is right where the
+            // press was. (Its body never gets here: the frame selects.)
+            // (Frames inside an embed card belong to another block.)
+            const ownFrame = (f) => f && rendered?.contains(f) && !f.closest(".blockEmbedCard") ? f : null;
+            const objectOffset = (f) => {
+              const o = findObject(content, f.dataset.kind, Number(f.dataset.idx));
+              if (!o) return null;
+              const fr = f.getBoundingClientRect();
+              // Beside it (same line): left / right decide; else above / below.
+              const beside = e.clientY >= fr.top && e.clientY <= fr.bottom;
+              const after = beside ? e.clientX > fr.left + fr.width / 2 : e.clientY >= fr.top + fr.height / 2;
+              return after ? o.to : o.from;
+            };
+            const frame = ownFrame(e.target.closest(".mdObject"));
+            const frameOffset = frame ? objectOffset(frame) : null;
+            if (frameOffset != null) {
+              clickPosRef.current = { x: e.clientX, y: e.clientY, offset: frameOffset };
+              setGapLine(null);
+              e.preventDefault();
+              onStartEdit(block.id, true, clickPosRef.current);
+              return;
+            }
+            const below = e.target.closest(".mdGapLine") && gapLine?.below;
+            const start = below ? blockStartInSource(rendered, content, below) : null;
+            if (start != null) {
+              const gap = gapInSource(content, start, blockSpans(content));
+              clickPosRef.current = { x: e.clientX, y: e.clientY, offset: gap.offset, insertLine: gap.insert };
+            } else {
+              let offset = sourceOffsetAtPoint(rendered, content, e.clientX, e.clientY);
+              if (offset == null && rendered) {
+                // No text under the press — the blank beside a centred
+                // picture, say: the object on that line, before or after it.
+                const near = [...rendered.querySelectorAll(".mdObject")].map(ownFrame).find((f) => {
+                  if (!f) return false;
+                  const r = f.getBoundingClientRect();
+                  return e.clientY >= r.top && e.clientY <= r.bottom;
+                });
+                if (near) offset = objectOffset(near);
+              }
+              clickPosRef.current = { x: e.clientX, y: e.clientY, offset };
+            }
+            setGapLine(null);
             e.preventDefault();
-            onStartEdit(block.id, true);
+            onStartEdit(block.id, true, clickPosRef.current);
           }
         }}
         onClick={(e) => {
           // Ctrl+click attaches the block to the next chat message (a chip
           // with its id, so the agent can edit it) — unless the gesture
           // selected text, which App's mouseup turned into a note chip.
-          if (!(e.ctrlKey || e.metaKey) || !onAddToChat || block.highlightId || block.editMode) return;
-          if (e.target.closest("button, textarea, input, a")) return;
+          if (!(e.ctrlKey || e.metaKey) || !onAddToChat || isHighlight || editing) return;
+          if (e.target.closest("button, textarea, input, a, .noteSheet")) return;
           if (window.getSelection()?.toString().trim()) return;
           e.preventDefault();
           onAddToChat(block);
@@ -1335,79 +1676,133 @@ function BlockRow({
         {hasChildren ? (
           <button
             className="collapseBtn"
+            aria-expanded={!collapsed}
+            aria-label={collapsed ? t("Expand children") : t("Collapse children")}
             onClick={(e) => {
               e.stopPropagation();
               onToggle(block.id);
             }}
           >
-            {block.collapsed ? "▸" : "▾"}
+            {/* one caret that turns (motion.css .turnCaret); turning the
+                glyph rather than the button keeps the button's hit box */}
+            <span className={`turnCaret${collapsed ? "" : " open"}`} aria-hidden="true">▸</span>
           </button>
         ) : (
           <span className="collapseSpacer" />
         )}
-        {isHighlight && !block.editMode ? (
+        {isHighlight && !editing ? (
           <>
             <button
               className="collapseBtn highlightDotBtn dotSlot"
-              onClick={(e) => { e.stopPropagation(); onJump(block.highlightId, e.ctrlKey || e.metaKey); }}
+              onClick={(e) => { e.stopPropagation(); onJump(block.id, e.ctrlKey || e.metaKey); }}
               title={
-                block.position
-                  ? "Jump to highlight"
-                  : block.properties?.linked_highlight_id
-                    ? "Jump to linked highlight"
-                    : "Jump to page (no exact position)"
+                lines
+                  ? pos.lost
+                    ? t("Not found in the current file — jump to where it was")
+                    : roughPercent != null
+                      ? t("Matched roughly ({n}%) after the file changed — jump to it", { n: roughPercent })
+                      : lines.end > lines.line
+                        ? t("Jump to lines {from}–{to}", { from: lines.line, to: lines.end })
+                        : t("Jump to line {n}", { n: lines.line })
+                : pos?.lost
+                  ? t("Not found in the current PDF — jump to where it was")
+                  : roughPercent != null
+                    ? t("Matched roughly ({n}%) after the PDF was replaced — jump to it", { n: roughPercent })
+                    : pos?.approx
+                      ? t("Placed by estimate after the PDF was replaced — jump to it")
+                      : isRegion
+                        ? t("Jump to the region")
+                      : pos
+                        ? t("Jump to highlight") : block.properties?.linked_highlight_id
+                          ? t("Jump to linked highlight") : t("Jump to page (no exact position)")
               }
             >
-              <span className="highlightDot" style={{
-                background: block.position
-                  ? (block.color || COLORS[0])
-                  : block.properties?.linked_highlight_id
-                    ? (highlightColors?.[block.properties.linked_highlight_id] || COLORS[0])
-                    : 'rgba(140,140,140,0.5)'
-              }} />
+              {/* after the PDF was replaced (docs/dev/highlight_relocation.md): a
+                  highlight whose text it no longer has is a hollow dot, app.css
+                  .highlightDot.lost, in its colour; one to check (approx) keeps its
+                  fill under a dashed ring, .highlightDot.approx, in its colour's
+                  line tone, as the viewer draws it */}
+              {pos?.lost ? (
+                <span className="highlightDot lost" style={{ borderColor: color }} />
+              ) : pos?.approx ? (
+                <span className="highlightDot approx" style={{
+                  backgroundColor: color,
+                  borderColor: darkPageLine(color),
+                }} />
+              ) : pos && isLineStyle(blockStyle(block)) ? (
+                // a passage marked by a line: its style in its colour, as the PDF draws it
+                <MarkGlyph style={blockStyle(block)} color={color} size={14} />
+              ) : (
+                // backgroundColor in every branch: the one span takes each
+                // look in turn, and a background shorthand would undo
+                // .approx's clip
+                <span className="highlightDot" style={{
+                  // a linked highlight's colour: App's highlightColors, each a blockColor
+                  backgroundColor: pos
+                    ? color
+                    : block.properties?.linked_highlight_id
+                      ? (highlightColors?.[block.properties.linked_highlight_id] || DEFAULT_HIGHLIGHT)
+                      : 'rgba(140,140,140,0.5)'
+                }} />
+              )}
             </button>
-            {!block.position && block.properties?.linked_highlight_id && onUnlinkHighlight ? (
+            {pos?.lost && onMoveHighlight ? (
               <button
                 className="collapseBtn attachModeBtn"
-                title="Unlink highlight"
+                title={lines ? t("Move to a selection in the file") : t("Move to a selection on the PDF")}
+                aria-label={lines ? t("Move to a selection in the file") : t("Move to a selection on the PDF")}
+                onClick={(e) => { e.stopPropagation(); onMoveHighlight(block.id); }}
+              ><LocateIcon size={12} /></button>
+            ) : null}
+            {!pos && block.properties?.linked_highlight_id && onUnlinkHighlight ? (
+              <button
+                className="collapseBtn attachModeBtn"
+                title={t("Unlink highlight")}
                 onClick={(e) => { e.stopPropagation(); onUnlinkHighlight(block.id); }}
               >⊘</button>
             ) : null}
-            {!block.position && !block.properties?.linked_highlight_id && onEnterAttachMode ? (
+            {!pos && !block.properties?.linked_highlight_id && onEnterAttachMode ? (
               <button
                 className="collapseBtn attachModeBtn"
-                title="Attach to a PDF highlight"
+                title={t("Attach to a PDF highlight")}
                 onClick={(e) => { e.stopPropagation(); onEnterAttachMode(block.id); }}
               >⊕</button>
             ) : null}
           </>
-        ) : isNativeInk && !block.editMode ? (
-          <button
-            className="collapseBtn dotSlot inkDotBtn"
-            title="Jump to handwriting"
-            aria-label="Jump to handwriting"
-            onClick={(e) => { e.stopPropagation(); onNativeInkJump?.(block.id); }}
-          >
-            <span className="inkDot" aria-hidden="true">✎</span>
-          </button>
-        ) : isInk && !block.editMode ? (
+        ) : isRec && !editing ? (
+          <span className="dotSlot" title={t("Recording")}><span className="recordingMarker"><MicIcon size={9} /></span></span>
+        ) : (isInk || isBox || isPic) && !editing ? (
           <button
             className="collapseBtn highlightDotBtn dotSlot"
-            onClick={(e) => { e.stopPropagation(); onInkJump?.(block.id); }}
-            title={block.page ? `Handwriting on page ${block.page} — click to show it` : "Handwriting"}
+            onClick={(e) => { e.stopPropagation(); onShowOnPage?.(block.id); }}
+            title={isInk
+              ? (shownPage ? t("Handwriting on page {page} — click to show it", { page: shownPage }) : t("Handwriting"))
+              : isPic ? (shownPage ? t("Picture on page {page} — click to show it", { page: shownPage }) : t("Picture — click to show it"))
+              : shownPage ? t("Text box on page {page} — click to show it", { page: shownPage }) : t("Text box — click to show it")}
           >
-            <span className="inkMarker"><PenIcon size={9} strokeWidth={2.4} /></span>
+            {isInk ? <span className="inkMarker"><PenIcon size={9} /></span>
+              : isPic ? <span className="pictureMarker"><ImageIcon size={9} /></span>
+              : <span className="textBoxMarker"><TypeIcon size={9} /></span>}
           </button>
         ) : (
-          <span className="dotSlot dotSlotEmpty"><span className="noteBulletDot" /></span>
+          // A plain note draws nothing, its text is the row; the slot keeps
+          // its left edge. The others come here with their editor open.
+          <span className="dotSlot dotSlotEmpty">
+            {isHighlight || isInk || isBox || isPic || isRec ? <span className="noteBulletDot" /> : null}
+          </span>
         )}
 
-        <div className="blockBody">
-          <div className="blockMeta">
-            {block.page ? `p.${block.page}` : "note"}
-          </div>
+        <div className="blockBody" data-guide={isInk ? "notes.ink" : isHighlight ? "notes.highlight" : undefined}
+          data-guide-recent={isHighlight && recentHighlight ? "" : undefined}>
+          {shownPage ? <div className="blockMeta">{`p.${shownPage}`}</div> : isRegion ? <div className="blockMeta">{t("Region of the picture")}</div> : null}
+          {recorded && !isRec ? (
+            <button type="button" className="replayGlyph" onClick={(e) => { e.stopPropagation(); recordings.playAt(block.properties.t0); }}
+              title={t("Play the recording from when this was written")} aria-label={t("Play the recording from when this was written")}>
+              <PlayIcon size={9} />
+            </button>
+          ) : null}
 
-          {!readOnly && block.editMode ? (
+          {!readOnly && editing ? (
             <BlockCmEditor
               ref={ref}
               autoFocus
@@ -1415,37 +1810,48 @@ function BlockRow({
               dataBlockId={block.id}
               clickPos={clickPosRef.current}
               refLabels={refLabels}
+              mentions={mentions}
               remoteCursors={remoteCursors}
+              onObjectDrag={stableObjectDrag}
+              onObjectDragOver={stableObjectDragOver}
+              onObjectDrop={stableObjectDrop}
+              // A click on a cell of the editor's table: the editor blurs
+              // and the rendered table opens on that cell (BlockMarkdown's
+              // editKey).
+              onTableCell={(idx, cell) => openTableCell(`${block.id}:${idx}`, cell)}
+              renderTable={renderNoteTable}
               value={block.content || ""}
               onChange={(e) => {
                 onChangeText(block.id, e.target.value, e.selectionBefore);
                 onCaret?.(block.id, e.target.selectionStart, e.target.selectionEnd);
-                const cursor = e.target.selectionStart;
-                const before = e.target.value.slice(0, cursor);
-                const match = before.match(/\[\[([^\]\n]*)$/);
-                if (match) {
-                  setRefPopup({ query: match[1], rect: e.target.getBoundingClientRect() });
-                  setRefSelectedIdx(0);
-                } else {
-                  setRefPopup(null);
-                }
+                refPicker.onEdit(e);
                 updateMathUi(e.target, true);
-                updateSlashMenu(e.target, true);
+                slash.update(e.target, true);
+                atPicker.update(e.target, true);
+                selTools.update(e.target);
                 setPasteMenu(null);
               }}
               onSelect={(e) => {
                 onCaret?.(block.id, e.target.selectionStart, e.target.selectionEnd);
-                updateMathUi(e.target, false); updateSlashMenu(e.target, false); setPasteMenu(null);
+                updateMathUi(e.target, false); slash.update(e.target, false); atPicker.update(e.target, false);
+                selTools.update(e.target);
+                setPasteMenu(null);
               }}
               onBlur={() => {
                 onStartEdit(block.id, false);
                 setMathUi(null);
-                setSlashMenu(null);
+                slash.close();
+                atPicker.close();
+                selTools.close();
                 setPasteMenu(null);
-                setTimeout(() => setRefPopup(null), 120);
+                setTimeout(refPicker.close, 120);
               }}
               onPaste={handleEditorPaste}
+              onUndo={onUndo}
               onKeyDown={(e) => {
+                // A key that confirms a word an input method is composing
+                // is the input method's: it makes no block.
+                if (composing(e)) return;
                 if (pasteMenu) {
                   const n = pasteMenu.items.length;
                   if (e.key === "ArrowDown") { e.preventDefault(); setPasteIdx((i) => Math.min(i + 1, n - 1)); return; }
@@ -1453,48 +1859,42 @@ function BlockRow({
                   if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); applyPasteAs(pasteMenu.items[pasteIdx]); return; }
                   if (e.key === "Escape") { e.preventDefault(); setPasteMenu(null); return; }
                 }
-                if (refPopup && searchResults.length > 0) {
-                  if (e.key === "ArrowDown") { e.preventDefault(); setRefSelectedIdx((i) => Math.min(i + 1, searchResults.length - 1)); return; }
-                  if (e.key === "ArrowUp") { e.preventDefault(); setRefSelectedIdx((i) => Math.max(i - 1, 0)); return; }
-                  if (e.key === "Enter") { e.preventDefault(); insertRef(searchResults[refSelectedIdx]); return; }
-                  if (e.key === "Escape") { e.preventDefault(); setRefPopup(null); return; }
+                if (refPicker.keyDown(e)) return;
+                if (slash.keyDown(e)) return;
+                if (atPicker.keyDown(e)) return;
+                if (selTools.keyDown(e)) return;
+                // The \command completion's keys (useMathUi.js acKey).
+                if (acKey(e, ref.current)) return;
+                // Notion's way into a selection of whole notes
+                // (useBlockSelection.js): Esc selects this note, its editor
+                // closing; Ctrl+A on its text all selected selects every note.
+                if (e.key === "Escape" && onSelectBlock) {
+                  e.preventDefault();
+                  onSelectBlock(block.id);
+                  return;
                 }
-                if (slashMenu) {
-                  const n = slashMenu.items.length;
-                  if (e.key === "ArrowDown") { e.preventDefault(); setSlashIdx((i) => Math.min(i + 1, n - 1)); return; }
-                  if (e.key === "ArrowUp") { e.preventDefault(); setSlashIdx((i) => Math.max(i - 1, 0)); return; }
-                  if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); runSlashCommand(slashMenu.items[slashIdx]); return; }
-                  if (e.key === "Escape") { e.preventDefault(); setSlashMenu(null); return; }
+                if (onSelectAll && ref.current && chordFromEvent(e) === "Mod-a"
+                  && ref.current.selectionStart === 0 && ref.current.selectionEnd === ref.current.value.length) {
+                  e.preventDefault();
+                  onSelectAll();
+                  return;
                 }
-                if (mathUi?.ac) {
-                  const n = mathUi.ac.items.length;
-                  if (e.key === "ArrowDown") { e.preventDefault(); setMathAcIdx((i) => Math.min(i + 1, n - 1)); return; }
-                  if (e.key === "ArrowUp") { e.preventDefault(); setMathAcIdx((i) => Math.max(i - 1, 0)); return; }
-                  if (e.key === "Tab" || e.key === "Enter") { e.preventDefault(); acceptLatexAc(mathUi.ac.items[mathAcIdx]); return; }
-                  if (e.key === "Escape") { e.preventDefault(); setMathUi((u) => u ? { ...u, ac: null } : null); return; }
-                }
+                // The block commands (blockCommands.js, docs/dev/hotkeys.md):
+                // move / duplicate / delete the block, formatting, the hop to
+                // the neighbouring block at the caret's top or bottom line…
+                // A handled key stops here; the outliner's own keys follow.
+                if (dispatchHotkey(BLOCK_COMMANDS, e, commandContext(), keybindings)) return;
                 // Tab inside raw math (popup closed) hops between argument
-                // groups snippet-style — \frac{1|}{} lands in the second {} —
-                // Shift+Tab hops back. Only when there's somewhere to go;
-                // otherwise Tab falls through to the outliner's indent.
-                if (e.key === "Tab" && ref.current) {
-                  const ta = ref.current;
-                  const origin = e.shiftKey ? ta.selectionStart : ta.selectionEnd;
-                  const jump = !fenceInnerAt(ta.value, origin)
-                    && mathTabJump(ta.value, origin, e.shiftKey ? -1 : 1);
-                  if (jump) {
-                    e.preventDefault();
-                    ta.setSelectionRange(jump.anchor, jump.head);
-                    updateMathUi(ta, false);
-                    return;
-                  }
-                }
-                // Inside a ``` fence the outliner keys turn code-editor:
+                // groups (useMathUi.js tabJumpKey); with nowhere to go it
+                // falls through to the outliner's indent.
+                if (tabJumpKey(e, ref.current)) return;
+                // Inside a code fence the outliner keys turn code-editor:
                 // any Enter is a line break (never a new note) and Tab
                 // indents with spaces instead of nesting the block. Enter
                 // inside $$ display math (closed, or still open while being
                 // typed) is a line break too — a multi-line \begin{array}
-                // would otherwise split into a new note on every row.
+                // would otherwise split into a new note on every row. In a
+                // quote or callout the new line keeps its quote marks.
                 const inFence = (e.key === "Enter" || (e.key === "Tab" && !e.shiftKey))
                   && ref.current && fenceInnerAt(ref.current.value, ref.current.selectionStart);
                 const inDisplayMath = !inFence && e.key === "Enter" && ref.current
@@ -1503,7 +1903,7 @@ function BlockRow({
                   const ta = ref.current;
                   const selStart = ta.selectionStart, selEnd = ta.selectionEnd;
                   e.preventDefault();
-                  const ins = e.key === "Enter" ? "\n" : "  ";
+                  const ins = e.key !== "Enter" ? "  " : codeBreak(ta.value, selStart, selEnd);
                   ta.view?.dispatch({
                     changes: { from: selStart, to: selEnd, insert: ins },
                     selection: { anchor: selStart + ins.length },
@@ -1512,45 +1912,33 @@ function BlockRow({
                   return;
                 }
                 // Which Enter starts a new note is a preference (Settings →
-                // Notes); the other one falls through to a plain line break.
-                const newNoteKey = enterNewNote ? !e.shiftKey : e.shiftKey;
+                // Keyboard); the other one falls through to a plain line break.
+                const newNoteKey = enterNewBlock ? !e.shiftKey : e.shiftKey;
                 if (e.key === "Enter" && newNoteKey) {
                   e.preventDefault();
-                  onEnterSibling(block.id);
+                  if (newBlockKey(commandContext())) guideEvents.emit("block.created");
                 } else if (e.key === "Enter") {
-                  // The line-break Enter continues markdown lists/quotes
-                  // (Obsidian-style): "- [ ] foo⏎" starts the next line with
-                  // "- [ ] "; Enter on an empty marker line removes the
-                  // marker (ends the list). No marker → plain newline.
+                  // The line-break Enter continues markdown lists and quotes
+                  // (Obsidian-style, mdLines.enterPlan): "> - [ ] foo⏎"
+                  // starts the next line with "> - [ ] "; on an empty item
+                  // the innermost marker goes (the list, then the quote).
+                  // No marker → plain newline.
                   const ta = ref.current;
                   const cursor = ta?.selectionStart;
-                  if (ta && cursor === ta.selectionEnd) {
-                    const val = ta.value;
-                    const lineStart = val.lastIndexOf("\n", cursor - 1) + 1;
-                    const lineText = val.slice(lineStart, cursor);
-                    const m = lineText.match(/^(\s*)([-*+] \[[ xX]\] |[-*+] |\d+\. |> )/);
-                    if (m) {
-                      e.preventDefault();
-                      // Atomic CM dispatch (change + caret together) — the
-                      // onChangeText round-trip with a deferred caret would
-                      // race with the next keystrokes.
-                      if (lineText.length === m[0].length) {
-                        ta.view?.dispatch({
-                          changes: { from: lineStart, to: cursor, insert: "" },
-                          selection: { anchor: lineStart },
-                          userEvent: "delete",
-                        });
-                      } else {
-                        let marker = m[0].replace(/\[[xX]\]/, "[ ]");
-                        const num = marker.match(/^(\s*)(\d+)\. $/);
-                        if (num) marker = `${num[1]}${Number(num[2]) + 1}. `;
-                        ta.view?.dispatch({
-                          changes: { from: cursor, to: cursor, insert: "\n" + marker },
-                          selection: { anchor: cursor + 1 + marker.length },
-                          userEvent: "input",
-                        });
-                      }
-                    }
+                  // A line break in a note with text in it, where Enter is
+                  // not the new-note key: the guide says which key is.
+                  if (!enterNewBlock && ta?.value.trim()) guideEvents.emit("note.lineBreak");
+                  const plan = ta && cursor === ta.selectionEnd ? enterPlan(ta.value, cursor) : null;
+                  if (plan) {
+                    e.preventDefault();
+                    // Atomic CM dispatch (change + caret together) — the
+                    // onChangeText round-trip with a deferred caret would
+                    // race with the next keystrokes.
+                    ta.view?.dispatch({
+                      changes: { from: plan.from, to: plan.to, insert: plan.insert },
+                      selection: { anchor: plan.pos },
+                      userEvent: plan.insert.startsWith("\n") ? "input" : "delete",
+                    });
                   }
                 } else if (e.key === "Tab" && !e.shiftKey) {
                   e.preventDefault();
@@ -1558,22 +1946,46 @@ function BlockRow({
                 } else if (e.key === "Tab" && e.shiftKey) {
                   e.preventDefault();
                   onOutdent(block.id);
-                } else if (e.key === "ArrowRight" && (block.children?.length || 0) > 0 && block.collapsed) {
+                } else if (e.key === "ArrowRight" && (block.children?.length || 0) > 0 && collapsed
+                  && ref.current && ref.current.selectionEnd === ref.current.value.length) {
+                  // At the text's end / start the arrows fold the children;
+                  // anywhere else they move the caret (the Collapse / Expand
+                  // children commands fold from anywhere).
                   e.preventDefault();
                   onToggle(block.id);
-                } else if (e.key === "ArrowLeft" && (block.children?.length || 0) > 0 && !block.collapsed) {
+                } else if (e.key === "ArrowLeft" && (block.children?.length || 0) > 0 && !collapsed
+                  && ref.current && ref.current.selectionStart === 0) {
                   e.preventDefault();
                   onToggle(block.id);
-                } else if (e.key === "Backspace" && (block._isEmpty || !(block.content || "").trim()) && !(block.quote || "").trim()
-                  // A native handwriting block is not just its caption: an
-                  // empty caption must not turn one Backspace into "delete the
-                  // strokes' block" (the iPad owns that source).
-                  && block.properties?.type !== "pdf_ink") {
+                } else if (e.key === "Backspace" && !(block.content || "").trim() && !quote.trim()) {
+                  // The caret goes on to the end of the block shown above, as
+                  // in any outliner (and the on-screen keyboard stays up). A
+                  // plain note's children stay, where the indented lines under
+                  // a deleted line would; a sheet's or a group's go with it.
                   e.preventDefault();
-                  onDelete(block.id);
+                  onDelete(block.id, { keepChildren: isPlainNote(block), focusAbove: true });
+                } else if (e.key === "Backspace" && isPlainNote(block) && ref.current?.selectionStart === ref.current?.selectionEnd) {
+                  // Right after a list marker the marker goes, in one press;
+                  // at the very start the block joins the one above. Code and
+                  // math are text here, whatever they look like.
+                  const ta = ref.current, pos = ta.selectionStart;
+                  if (!pos) {
+                    e.preventDefault();
+                    onMergeAbove(block.id);
+                  } else if (!fenceInnerAt(ta.value, pos) && !findMathAtCursor(ta.value, pos)?.display) {
+                    const plan = backspacePlan(ta.value, pos);
+                    if (plan) {
+                      e.preventDefault();
+                      ta.view?.dispatch({
+                        changes: { from: plan.from, to: plan.to },
+                        selection: { anchor: plan.pos },
+                        userEvent: "delete.backward",
+                      });
+                    }
+                  }
                 }
               }}
-              placeholder="Type — '/' for commands"
+              placeholder={t("Type — '/' for commands")}
             />
           ) : aiText != null ? (
             // The AI agent is writing this block's new text right now: show
@@ -1582,55 +1994,103 @@ function BlockRow({
             <div className="blockRendered aiStreaming">
               {aiText.trim() ? <BlockMarkdown content={aiText} blockId={block.id} refLabels={refLabels} /> : null}
             </div>
+          ) : review ? (
+            // The AI's change as tracked changes; a press opens the editor
+            // on the text as it is (no source offset: the view holds what went).
+            <div className={`blockRendered mdDiffView${reviewSource == null ? " mdDiffNew" : ""}`} data-diff="">
+              <BlockMarkdown content={reviewSource ?? review.after} diff={reviewSource != null} blockId={block.id}
+                refLabels={refLabels} onBlockRefClick={stableRefClick} />
+            </div>
           ) : (
-            <div className="blockRendered" onCopy={handleMarkdownCopy}>
+            <div className="blockRendered" ref={renderedRef} onCopy={handleMarkdownCopy}
+              onMouseMove={readOnly ? undefined : trackGapLine}
+              onMouseLeave={readOnly ? undefined : () => setGapLine(null)}>
               {(block.content || "").trim() ? (
                 <BlockMarkdown content={block.content || ""} blockId={block.id} refLabels={refLabels} onBlockRefClick={stableRefClick}
-                  onTaskToggle={readOnly ? undefined : stableTaskToggle}
-                  onEmbedEdit={readOnly ? undefined : stableEmbedEdit}
-                  onImageEdit={readOnly ? undefined : stableImageEdit}
-                  onTableEdit={readOnly ? undefined : stableTableEdit}
-                  onMermaidEdit={readOnly ? undefined : stableMermaidEdit} />
+                  onTaskToggle={readOnly ? undefined : preview ? stablePreviewPress : stableTaskToggle}
+                  onEmbedEdit={readOnly || preview ? undefined : stableEmbedEdit}
+                  onImageEdit={readOnly || preview ? undefined : stableImageEdit}
+                  onTableEdit={readOnly || preview ? undefined : stableTableEdit}
+                  onDiagramEdit={readOnly || preview ? undefined : stableDiagramEdit}
+                  onObjectAction={readOnly || preview ? undefined : stableObjectAction}
+                  onLinkEdit={readOnly || preview ? undefined : stableLinkEdit} />
+              ) : sheetNumber ? (
+                // an untitled notebook sheet reads as the page it stands for
+                <div className="blockPlaceholder blockSheetLabel">{t("Page {n}", { n: sheetNumber })}</div>
               ) : (
-                <div className="blockPlaceholder">(empty)</div>
+                // An empty plain note is a gap in the text: blank until the
+                // row is hovered or focused, and blank for good on a page
+                // that cannot be edited. It keeps the row's height either way,
+                // and a copy across it leaves the word out.
+                isPlainNote(block)
+                  ? <div className={`blockPlaceholder blockPlaceholderQuiet${readOnly ? " readOnly" : ""}`} data-markdown-copy-ignore="">{t("(empty)")}</div>
+                  : <div className="blockPlaceholder">{t("(empty)")}</div>
               )}
+              {gapLine ? <div className="mdGapLine" data-markdown-copy-ignore="" style={{ top: gapLine.top - gapLine.half, height: 2 * gapLine.half }} /> : null}
+              {remoteCursors ? <RenderedCarets peers={remoteCursors} source={block.content || ""} containerRef={renderedRef} /> : null}
             </div>
           )}
+          {review && !preview ? <NoteReviewBar change={review.change} ask={review.ask} onStatus={onStatus} /> : null}
 
-          {block.quote?.trim() ? (
+          {quote.trim() ? (
             <div className="blockQuote">
-              {block.quote}
+              {quote}
             </div>
           ) : null}
-          {block.position?.area && captureArea ? (
-            <AreaSnapshot block={block} captureArea={captureArea} docNonce={docNonce} />
+          {madeBy ? (
+            <div className="blockMadeBy">
+              <AgentAvatar kind={agentKind(madeBy.id)} size={10} />
+              <span>{t("Highlighted by {agent}", { agent: stampLabel(madeBy) })}</span>
+            </div>
           ) : null}
-          {isInk ? <InkCard block={block} onJump={onInkJump} /> : null}
-          {isNativeInk ? <NativeInkPreview block={block} data={nativeInkPreviews?.[block.id]?.data} /> : null}
-          <NativeAudioPreview block={block} readOnly={readOnly} />
-          {(block.properties?.link_url || block.properties?.link_page_id) ? (
+          {(pos?.area || isRegion) && captureArea ? (
+            <AreaSnapshot block={block} captureArea={captureArea} docNonce={docNonce} docKey={docKey} />
+          ) : null}
+          {inlineSheets && isSheet(block) ? <NoteSheet block={block} number={sheetNumber} /> : null}
+          {isInk ? <InkCard block={block} onJump={onShowOnPage} /> : null}
+          {isPic ? <PictureCard block={block} onJump={onShowOnPage} /> : null}
+          {isRec ? <RecordingCard block={block} editable={!readOnly} /> : null}
+          {isLinkBlock(block) ? (
             <button
               type="button"
               className="blockLinkChip"
-              title={block.properties.link_url || "Open linked page"}
+              title={block.properties.link_url || t("Open linked page")}
               onClick={(e) => { e.stopPropagation(); onOpenLinkTarget?.(block); }}
             >
-              <LinkIcon size={11} strokeWidth={2.4} />
+              <LinkIcon size={14} />
               {block.properties.link_page_id
-                ? "linked page"
+                ? t("linked page")
                 : (block.properties.link_url || "").replace(/^https?:\/\//i, "").slice(0, 48)}
             </button>
           ) : null}
         </div>
+        {/* A viewer comments too: the control asks for onComment, not for
+            editing rights. A button, so the row's mousedown leaves it be. */}
+        {onComment && block.id !== "root" ? (
+          <button
+            type="button"
+            className={`ctlBtn commentCtl${commentCount ? " has" : ""}${commentOpen ? " on" : ""}`}
+            data-comment-for={block.id}
+            aria-expanded={commentOpen}
+            title={commentCount ? tn("{n} open comment", "{n} open comments", commentCount) : t("Comment on this note")}
+            aria-label={commentCount ? tn("{n} open comment", "{n} open comments", commentCount) : t("Comment on this note")}
+            onPointerEnter={onCommentPreload}
+            onFocus={onCommentPreload}
+            onClick={(e) => { e.stopPropagation(); onComment(block.id, e.currentTarget); }}
+          >
+            <MessageSquareIcon size={14} />
+            {commentCount ? <span className="commentCtlCount">{shortCount(commentCount)}</span> : null}
+          </button>
+        ) : null}
         {!readOnly && block.id !== "root" ? (
           <button
             className="uiClose uiCloseSm uiCloseDanger blockDeleteBtn"
-            title="Delete block"
+            title={t("Delete block")}
             onClick={(e) => { e.stopPropagation(); onDelete(block.id); }}
-          >×</button>
+          ><XIcon size={14} /></button>
         ) : null}
       </div>
-      {!readOnly && block.editMode && mathUi ? (
+      {!readOnly && editing && mathUi ? (
         <>
           <MathLivePreview tex={mathUi.tex} display={mathUi.display} anchor={mathUi.previewAnchor} caret={mathUi.caret} />
           {mathUi.ac ? (
@@ -1638,83 +2098,52 @@ function BlockRow({
           ) : null}
         </>
       ) : null}
-      {!readOnly && block.editMode && slashMenu ? (
-        <SlashMenuPopup items={slashMenu.items} selected={slashIdx} anchor={slashMenu.anchor} onPick={runSlashCommand} />
+      {selTools.selection ? (
+        <SelectionToolbar context={commandContext} selection={selTools.selection} keybindings={keybindings} />
       ) : null}
-      {!readOnly && block.editMode && pasteMenu ? (
-        <SlashMenuPopup title="Paste as" items={pasteMenu.items} selected={pasteIdx} anchor={pasteMenu.anchor} onPick={applyPasteAs} />
+      {!readOnly && editing && slash.popup ? (
+        <SlashMenuPopup {...slash.popup} guide="editor.slashMenu" event="slash.opened" />
       ) : null}
-      {refPopup && searchResults.length > 0 && (
-        <div
-          className="refPopup"
-          style={{ top: refPopup.rect.bottom + 4, left: refPopup.rect.left }}
-        >
-          {searchResults.map((b, i) => (
-            <div key={b.id} className="refPopupEntry">
-              {b.ancestors && b.ancestors.length > 0 && (
-                <div className="refPopupPath">
-                  {b.ancestors.map((a, j) => (
-                    <span key={a.id}>
-                      {j > 0 && <span className="refPopupSep">&rsaquo;</span>}
-                      <span>{a.content || "(untitled)"}</span>
-                    </span>
-                  ))}
-                </div>
-              )}
-              <button
-                className={`refPopupItem${i === refSelectedIdx ? " selected" : ""}`}
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => insertRef(b)}
-              >
-                <div className="refPopupText">{b.content || "(empty)"}</div>
-              </button>
-            </div>
-          ))}
-        </div>
-      )}
+      {!readOnly && editing && atPicker.shown ? (
+        <MentionMenuPopup rows={atPicker.atMenu.rows} selected={atPicker.selected} anchor={atPicker.atMenu.anchor}
+          query={atPicker.atMenu.query} onPick={atPicker.pick} />
+      ) : null}
+      {!readOnly && editing && pasteMenu ? (
+        <SlashMenuPopup title={t("Paste as")} items={pasteMenu.items} selected={pasteIdx} anchor={pasteMenu.anchor} onPick={applyPasteAs}
+          guide="editor.pasteAs" event="paste.offered" />
+      ) : null}
+      {refPicker.shown ? (
+        <RefPickerPopup rows={refPicker.rows} selected={refPicker.selected} anchor={refPicker.refPopup.anchor}
+          query={refPicker.refPopup.query} partial={refPicker.partial} onPick={refPicker.insert} />
+      ) : null}
     </div>
   );
-}
+});
 
-// Block subtree → a markdown outline: each block one "- " bullet (extra
-// content lines hang under it), children indented two spaces deeper.
-function subtreeMarkdown(b, depth) {
-  const indent = "  ".repeat(depth);
-  const own = (b.content || "").split("\n")
-    .map((l, i) => (i === 0 ? `${indent}- ` : `${indent}  `) + l)
-    .join("\n");
-  return [own, ...(b.children || []).map((c) => subtreeMarkdown(c, depth + 1))].join("\n");
-}
-
-// Copying or moving an ordinary ancestor also carries every native manifest
-// beneath it. Same-page nesting is separate: it changes no payload or page scope.
-function subtreeClaimsNative(block) {
-  return isNativeClaim(block.properties) || (block.children || []).some(subtreeClaimsNative);
-}
-
-function SortableBlockRow({ block, ...rowProps }) {
+const SortableBlockRow = React.memo(function SortableBlockRow({ block, ...rowProps }) {
   const depth = rowProps.depth || 0;
   // Notion-style handle: drag moves the block, a plain click opens the block
-  // menu (copy link / reference / embed, delete).
-  const [handleMenu, setHandleMenu] = useState(null); // {x, y}
+  // menu (copy link / reference / embed, delete). Both select the block
+  // (useBlockSelection.js), and on one of several notes selected they act
+  // on all of them: the drag moves them, the menu is theirs.
+  const [handleMenu, setHandleMenu] = useState(null); // {x, y, ids}
   const draggedRef = useRef(false);
-  // A block carrying a native payload (a `pdf_ink`/`audio` annotation, or a note
-  // beneath one) is owned by the iPad endpoints: the server refuses a generic
-  // copy (`guard_generic_insert`), and moving an annotation to another page would
-  // detach it from the document its writer validates. Those two rows are
-  // disabled HERE, with the reason, rather than offered and then dropped by the
-  // resync that follows a rejected batch.
-  const nativeClaim = subtreeClaimsNative(block);
+  // The handle: what the Properties popover hangs under.
+  const handleRef = useRef(null);
 
   function onDragStart(e) {
+    if (rowProps.preview) { e.preventDefault(); return; }
     e.dataTransfer.setData("text/plain", block.id);
     e.dataTransfer.effectAllowed = "move";
     _dragState.draggingId = block.id;
+    const ids = rowProps.dragSelection?.(block.id);
+    _dragState.draggingIds = ids?.length > 1 ? ids : null;
     draggedRef.current = true;
   }
 
   function onDragEnd() {
     _dragState.draggingId = null;
+    _dragState.draggingIds = null;
     _dragState.dropTarget = null;
     window._gammaSetDropTarget?.(null);
     // Clear AFTER any click the drop gesture might synthesize.
@@ -1725,11 +2154,19 @@ function SortableBlockRow({ block, ...rowProps }) {
     if (draggedRef.current) return;
     e.preventDefault();
     e.stopPropagation();
-    setHandleMenu({ x: e.clientX, y: e.clientY });
+    if (rowProps.preview) { rowProps.onStartEdit?.(block.id, true, null); return; }
+    setHandleMenu({ x: e.clientX, y: e.clientY, ids: rowProps.onHandleSelect?.(block.id) || [block.id] });
   }
-
-  const copy = (text, msg) => {
+  // The menu's entries for several notes: the selection's actions.
+  const selectionAction = (action) => {
     setHandleMenu(null);
+    rowProps.onSelectionAction?.(action);
+  };
+  const many = handleMenu ? handleMenu.ids.length : 0;
+
+  const copy = (text, msg, source) => {
+    setHandleMenu(null);
+    sourceCopied(text, source);
     copyText(text);
     rowProps.onStatus?.(msg);
   };
@@ -1739,100 +2176,178 @@ function SortableBlockRow({ block, ...rowProps }) {
   function onAddClick(e) {
     e.preventDefault();
     e.stopPropagation();
+    if (rowProps.preview) { rowProps.onStartEdit?.(block.id, true, null); return; }
     rowProps.onEnterSibling?.(block.id, { above: e.altKey });
+    guideEvents.emit("block.created");
   }
 
   return (
-    <div className="sortableBlockWrap" data-block-id={block.id} data-depth={depth}>
-      {/* One narrow gutter column: ⋮⋮ (drag / menu) with the "+" (add a
-          block) sitting right under it, shown only while the row is hovered. */}
+    <div className="sortableBlockWrap" data-block-id={block.id} data-motion-key={block.id} data-depth={depth}>
+      {/* Side by side on the row's first line, as in Notion: the "+" (add a
+          block), then ⋮⋮ (drag / menu), shown only while the row is hovered. */}
       <span className="rowHandles">
-        <span
-          className="dragHandle"
-          draggable="true"
-          onDragStart={onDragStart}
-          onDragEnd={onDragEnd}
-          onClick={onHandleClick}
-          aria-label="Drag to move, click for menu"
-          title="Drag to move · click for menu"
-        >⋮⋮</span>
         {block.id !== "root" && rowProps.onEnterSibling && !rowProps.readOnly ? (
           <button
             type="button"
             className="addHandle"
+            data-guide="notes.addBelow"
             onClick={onAddClick}
             onMouseDown={(e) => e.preventDefault()}
-            aria-label="Add a block below (Alt+click: above)"
-            title={"Click to add a block below\nAlt+click to add above"}
-          ><PlusIcon size={15} strokeWidth={2} /></button>
+            aria-label={t("Add a block below (Alt+click: above)")}
+            title={t("Click to add a block below\nAlt+click to add above")}
+          ><PlusIcon size={16} /></button>
         ) : null}
+        <span
+          ref={handleRef}
+          className="dragHandle"
+          data-guide="notes.handle"
+          draggable={rowProps.preview ? "false" : "true"}
+          onPointerEnter={rowProps.onPropertiesPreload}
+          onDragStart={onDragStart}
+          onDragEnd={onDragEnd}
+          onClick={onHandleClick}
+          aria-label={t("Drag to move, click for menu")}
+          title={t("Drag to move · click for menu")}
+        ><GripIcon size={16} /></span>
       </span>
-      {handleMenu ? (
+      {many > 1 ? (
+        <ContextMenu x={handleMenu.x} y={handleMenu.y} onClose={() => setHandleMenu(null)}>
+          <MenuItem
+            icon={CopyIcon}
+            title={t("Copy the {n} selected blocks as a markdown outline (sub-blocks indented under them)", { n: many })}
+            onClick={() => selectionAction("copy")}
+          >{t("Copy as markdown")}</MenuItem>
+          {rowProps.onAddToChat ? (
+            <MenuItem
+              icon={SparklesIcon}
+              title={t("Attach the {n} selected blocks (with their sub-blocks) to your next chat message", { n: many })}
+              onClick={() => selectionAction("chat")}
+            >{t("Add to chat")}</MenuItem>
+          ) : null}
+          {rowProps.onDuplicate ? (
+            <MenuItem
+              icon={CopyIcon}
+              title={t("Insert a copy of the {n} selected blocks below them (highlight anchors are not copied)", { n: many })}
+              onClick={() => selectionAction("duplicate")}
+            >{t("Duplicate")}</MenuItem>
+          ) : null}
+          <MenuItem
+            icon={ExportIcon}
+            title={t("Move the {n} selected blocks and their sub-blocks to the end of another page", { n: many })}
+            onClick={() => selectionAction("move")}
+          >{t("Move to page…")}</MenuItem>
+          <MenuItem
+            icon={Trash2Icon}
+            danger
+            onClick={() => selectionAction("delete")}
+          >{t("Delete {n} blocks", { n: many })}</MenuItem>
+        </ContextMenu>
+      ) : handleMenu ? (
         <ContextMenu x={handleMenu.x} y={handleMenu.y} onClose={() => setHandleMenu(null)}>
           <MenuItem
             icon={LinkIcon}
-            title="Paste it in a note to choose mention / synced block, or open it anywhere"
+            title={t("Paste it in a note to choose mention / synced block, or open it anywhere")}
             onClick={() => copy(
-              withWorkspace(`${window.location.origin}/?block=${encodeURIComponent(block.id)}`),
-              "Block link copied — paste into a note for mention / synced block",
+              blockLinkUrl(block.id),
+              t("Block link copied — paste into a note for mention / synced block"),
             )}
-          >Copy link to block</MenuItem>
+          >{t("Copy link to block")}</MenuItem>
           <MenuItem
             icon={CopyIcon}
-            title="Copy this block's markdown source (sub-blocks become an indented list)"
+            title={t("Copy this block's markdown source (sub-blocks become an indented list)")}
             onClick={() => copy(
-              block.children?.length ? subtreeMarkdown(block, 0) : block.content || "",
-              "Copied block as markdown",
+              block.children?.length ? subtreeMarkdown(block, 0) : blockMarkdown(block),
+              t("Copied block as markdown"),
+              { outline: !!block.children?.length },
             )}
-          >Copy as markdown</MenuItem>
-          {block.id !== "root" && rowProps.onAddToChat ? (
+          >{t("Copy as markdown")}</MenuItem>
+          {block.id !== "root" && rowProps.onProperties ? (
+            <MenuItem
+              icon={BracesIcon}
+              title={t("See what this block is and every key it stores (read-only)")}
+              onClick={() => { setHandleMenu(null); rowProps.onProperties(block.id, handleRef.current); }}
+            >{t("Properties")}</MenuItem>
+          ) : null}
+          {block.id !== "root" && rowProps.onComment ? (
             <MenuItem
               icon={MessageSquareIcon}
-              title="Attach this block (with its sub-blocks) to your next chat message — Ctrl+click a block does the same"
-              onClick={() => { setHandleMenu(null); rowProps.onAddToChat(block); }}
-            >Add to chat</MenuItem>
+              title={t("Start or read this note's comment threads")}
+              onClick={() => { setHandleMenu(null); rowProps.onComment(block.id); }}
+            >{t("Comment")}</MenuItem>
           ) : null}
-          {block.id !== "root" ? (
+          {block.id !== "root" && rowProps.onAddToChat ? (
+            <MenuItem
+              icon={SparklesIcon}
+              title={t("Attach this block (with its sub-blocks) to your next chat message — Ctrl+click a block does the same")}
+              onClick={() => { setHandleMenu(null); rowProps.onAddToChat(block); }}
+            >{t("Add to chat")}</MenuItem>
+          ) : null}
+          {isInkGroup(block) && rowProps.onTranscribe ? (
+            <MenuItem
+              icon={SparklesIcon}
+              title={t("Ask the chat to read this handwriting and write it out as text in the caption")}
+              onClick={() => { setHandleMenu(null); rowProps.onTranscribe(block); }}
+            >{t("Transcribe with AI")}</MenuItem>
+          ) : null}
+          {block.id !== "root" && rowProps.onAddSheetAfter && !rowProps.readOnly ? (
+            <MenuItem
+              icon={SheetIcon}
+              title={t("A page of paper to write on, right after this block")}
+              onClick={() => { setHandleMenu(null); rowProps.onAddSheetAfter(block.id); }}
+            >{t("Add page below")}</MenuItem>
+          ) : null}
+          {block.id !== "root" && rowProps.onDuplicate ? (
             <MenuItem
               icon={CopyIcon}
-              disabled={nativeClaim}
-              title={nativeClaim ? NATIVE_CONTROL_REASON : "Insert a copy below (sub-blocks included; highlight anchors are not copied)"}
+              title={t("Insert a copy below (sub-blocks included; highlight anchors are not copied)")}
               onClick={() => { setHandleMenu(null); rowProps.onDuplicate?.(block.id); }}
-            >Duplicate</MenuItem>
+            >{t("Duplicate")}</MenuItem>
           ) : null}
           {block.id !== "root" ? (
             <MenuItem
               icon={ExportIcon}
-              disabled={nativeClaim}
-              title={nativeClaim
-                ? "An iPad annotation belongs to its page and its document — moving it elsewhere is not supported"
-                : "Move this block and its sub-blocks to the end of another page"}
+              title={t("Move this block and its sub-blocks to the end of another page")}
               onClick={() => { setHandleMenu(null); rowProps.onMoveToPage?.(block.id); }}
-            >Move to page…</MenuItem>
+            >{t("Move to page…")}</MenuItem>
           ) : null}
           {block.id !== "root" ? (
             <MenuItem
               icon={Trash2Icon}
               danger
               onClick={() => { setHandleMenu(null); rowProps.onDelete?.(block.id); }}
-            >Delete</MenuItem>
+            >{t("Delete")}</MenuItem>
           ) : null}
         </ContextMenu>
       ) : null}
       <BlockRow block={block} {...rowProps} />
     </div>
   );
-}
+});
 
 // The stored text plus an addition the agent is appending/prepending (an
 // edit_block call with mode "append"/"prepend", previewed while it streams):
 // mirrors backend ai_tools.join_block_text — own line, blank line when either
-// side is a paragraph-level construct. Mode "replace" is just the new text;
+// side is a paragraph-level construct, but a list item, quote line or table
+// row meeting its own kind continues the run. Mode "replace" is just the new text;
 // "patch" swaps the one passage `find` names in place (ai_tools
 // .patch_block_text — exact, else whitespace-relaxed), showing the stored
-// text unchanged until the passage is found once.
+// text unchanged until the passage is found once; "selection" swaps the
+// user's selected range — `find` at offset `at`, else its one occurrence
+// (ai_tools.notes.replace_selection_text). The addition's \( \) math shows in
+// dollars as the edit stores it (ai_tools.notes._plan_edit_block): a rewrite keeps
+// the pairs the stored text holds, a passage converts unless it lands in
+// code or math (pasteMath.js).
 const BLOCKY_LINE = /^\s*(#{1,6}\s|[-*+]\s|\d+[.)]\s|>|\||```|\$\$|---)/;
-function joinBlockText(existing, addition, mode, find) {
+const RUN_LINES = [["list", /^\s*([-*+]|\d+[.)])\s/], ["quote", /^\s*>/], ["table", /^\s*\|/]];
+const runKind = (line) => RUN_LINES.find(([, re]) => re.test(line))?.[0] || "";
+function joinBlockText(existing, addition, mode, find, at) {
+  if (mode === "selection") {
+    const cur = existing || "";
+    if (!find) return cur;
+    const start = cur.slice(at, at + find.length) === find ? at : cur.indexOf(find);
+    if (start !== at && (start < 0 || cur.indexOf(find, start + 1) >= 0)) return cur;
+    return cur.slice(0, start) + pasteMath(cur, start, addition || "") + cur.slice(start + find.length);
+  }
   if (mode === "patch") {
     const cur = existing || "";
     if (!find) return cur;
@@ -1845,13 +2360,17 @@ function joinBlockText(existing, addition, mode, find) {
       at = hits[0].index;
       len = hits[0][0].length;
     }
-    return cur.slice(0, at) + (addition || "") + cur.slice(at + len);
+    return cur.slice(0, at) + pasteMath(cur, at, addition || "") + cur.slice(at + len);
   }
-  if (mode !== "append" && mode !== "prepend") return addition;
+  if (mode !== "append" && mode !== "prepend") return addition && dollarMath(addition, existing || "");
   const cur = (existing || "").replace(/\n+$/, "");
-  const add = (addition || "").replace(/^\n+|\n+$/g, "");
+  // The addition lands on a line of its own, after the text or before it.
+  const before = mode === "append" && cur ? cur + "\n" : "";
+  const add = pasteMath(before, before.length, addition || "").replace(/^\n+|\n+$/g, "");
   if (!cur) return add;
   const [head, tail] = mode === "prepend" ? [add, cur] : [cur, add];
+  const run = runKind(head.slice(head.lastIndexOf("\n") + 1));
+  if (run && run === runKind(tail.split("\n", 1)[0])) return head + "\n" + tail;
   const sep = head.includes("\n") || tail.includes("\n") || BLOCKY_LINE.test(tail) || BLOCKY_LINE.test(head) ? "\n\n" : "\n";
   return head + sep + tail;
 }
@@ -1859,20 +2378,22 @@ function joinBlockText(existing, addition, mode, find) {
 // A block the AI agent is creating right now (a create_block call still
 // streaming): a read-only row at the position the block will take, typing
 // in the markdown as it arrives. Replaced by the real block when the call
-// lands and the tree reloads.
+// lands and the tree reloads. An item of the outline's ListMotion (one
+// call streams at a time, so its key is unique): a change the person makes
+// above it glides it with the rows around it. It comes and goes with the
+// call, which is no change of the tree's shape, so at once.
 function AiGhostRow({ content, depth }) {
   return (
-    <div className="sortableBlockWrap aiGhostWrap" data-depth={depth}>
+    <div className="sortableBlockWrap aiGhostWrap" data-depth={depth} data-motion-key="ai-ghost">
       {/* Inert stand-in for the handle column (hidden in CSS). */}
       <span className="rowHandles" aria-hidden="true"><span className="dragHandle" /></span>
       <div className="blockRowWrap">
         <div className="blockRow ai-create aiMark0">
           <span className="collapseSpacer" />
-          <span className="dotSlot dotSlotEmpty"><span className="noteBulletDot" /></span>
+          <span className="dotSlot dotSlotEmpty" />
           <div className="blockBody">
-            <div className="blockMeta">note</div>
             <div className="blockRendered aiStreaming">
-              {content.trim() ? <BlockMarkdown content={content} blockId="ai-ghost" refLabels={{}} /> : null}
+              {content.trim() ? <BlockMarkdown content={content} blockId="ai-ghost" refLabels={NO_LABELS} /> : null}
             </div>
           </div>
         </div>
@@ -1885,37 +2406,96 @@ function AiGhostRow({ content, depth }) {
 // omitted: rowProps.rootId) — it places the agent's ghost row (rowProps.aiLive
 // for a create_block still streaming) under the right parent, after the
 // sibling the call names (at the end when it names none or an unknown one).
-function BlockTree({ blocks, readOnly, rowProps, depth = 0, parentId }) {
+// `onSheet`: a sheet holds these rows (notebook/notebook.js), which puts
+// a text box among them on it.
+// `notesLocked`: the page's notes are written elsewhere (a synced vault that
+// pushes everything and does not pull, vault/vaultState.js): a note's row is
+// drawn as read-only, with no editor, no handles and no drag, while a
+// highlight's or a region's row keeps its own (vault/notesLock.js lockedRow),
+// so a highlight is still made and its note written. Unlike `readOnly`,
+// which is the whole workspace's, nothing else of the page is locked.
+// A fold of more blocks than this opens and shuts at once.
+const FOLD_MOVES_MOST = 60;
+
+function BlockTree({ blocks, readOnly, rowProps, depth = 0, parentId, onSheet = false, zoteroLock = "", notesLocked = false, underSelected = false }) {
+  // Every row takes its own entry of the labels map, never the map itself
+  // (a new one on every tree change would re-render each memoized row).
+  // So too the comment counts: each row its own number, and whether its
+  // thread popover is open; and the selection of notes, whether the row is
+  // in it (`underSelected`: a note above it is, which takes it along).
+  const { refLabelsById, commentCounts, commentOpenFor, foldMoving, view: openView, selection, ...rest } = rowProps;
+  // In a folded dock window (useDockFolded) no row's editor is open: one
+  // there could take neither the focus nor a finger, and its editing bar
+  // would show over the rest of the screen. The view keeps the block that
+  // is open, whose editor mounts and takes the focus as the window opens.
+  const folded = useDockFolded();
+  const view = useMemo(() => (folded && openView?.editingId ? { ...openView, editingId: null } : openView), [folded, openView]);
+  const rowRest = { ...rest, view };
   const live = rowProps.aiLive;
   const ghost = live?.tool === "create_block" && live.parentId === (parentId ?? rowProps.rootId) ? live : null;
   if ((!blocks || blocks.length === 0) && !ghost) return null;
   const list = blocks || [];
   let ghostAt = ghost ? list.length : -1;
-  if (ghost && ghost.afterId) {
+  if (ghost && ghost.afterId === ghost.parentId) ghostAt = 0; // after its own parent: first
+  else if (ghost && ghost.afterId) {
     const i = list.findIndex((b) => b.id === ghost.afterId);
     if (i >= 0) ghostAt = i + 1;
   }
-  const ghostRow = ghost ? <AiGhostRow key="ai-ghost" content={ghost.content || ""} depth={depth} /> : null;
-  return (
+  // Its \( \) math in dollars, as create_block stores it.
+  const ghostRow = ghost ? <AiGhostRow key="ai-ghost" content={dollarMath(ghost.content || "")} depth={depth} /> : null;
+  // Sheets (notebook/notebook.js) are numbered like the pages they are: in
+  // document order across the page (rowProps.sheetNumbers), else among
+  // these rows.
+  let sheets = 0;
+  const rows = (
     <>
       {ghostAt === 0 ? ghostRow : null}
-      {list.map((rawBlock, idx) => { const block = withLegacyAccessors(rawBlock); return (
+      {list.map((block, idx) => {
+        const refLabels = refLabelsById?.get(block.id); // undefined: the row's default, NO_LABELS
+        const commentCount = commentCounts?.get(block.id) || 0;
+        const commentOpen = !!commentOpenFor && commentOpenFor === block.id;
+        const sheetNumber = rowProps.sheetNumbers ? rowProps.sheetNumbers.get(block.id) || 0
+          : depth === 0 && isSheet(block) ? ++sheets : 0;
+        const locked = notesLocked && lockedRow(block);
+        const selected = underSelected || !!selection?.has(block.id); return (
         <React.Fragment key={block.id}>
-          {!readOnly ? (
-            <SortableBlockRow block={block} depth={depth} {...rowProps} />
+          {/* place: the row's index among its siblings and their count. A
+              memoized row renders again only for a changed prop, and what
+              the editing bar may do (move down, indent) reads the tree's
+              order: a block moved among its siblings, or one added or
+              removed beside it, is the same block at another place. */}
+          {!readOnly && !locked ? (
+            <SortableBlockRow block={block} depth={depth} sheetNumber={sheetNumber} onSheet={onSheet} refLabels={refLabels}
+              commentCount={commentCount} commentOpen={commentOpen} place={idx} siblings={list.length} zoteroLock={zoteroLock}
+              selected={selected} {...rowRest} />
           ) : (
-            <BlockRow block={block} depth={depth} {...rowProps} />
+            <BlockRow block={block} depth={depth} sheetNumber={sheetNumber} onSheet={onSheet} refLabels={refLabels}
+              commentCount={commentCount} commentOpen={commentOpen} place={idx} siblings={list.length} zoteroLock={zoteroLock}
+              selected={selected} {...rowRest} readOnly={rowRest.readOnly || locked} />
           )}
-          {!block.collapsed && (block.children?.length > 0 || live?.parentId === block.id) ? (
-            <div className="blockChildren">
-              <BlockTree blocks={block.children} readOnly={readOnly} rowProps={rowProps} depth={depth + 1} parentId={block.id} />
-            </div>
+          {/* The children fold under their row: the person's own toggle
+              moves (foldMoving), anything else that folds or opens them (a
+              jump revealing a block, another viewer's default) does so at
+              once, as does a subtree too large to move smoothly. */}
+          {block.children?.length > 0 || live?.parentId === block.id ? (
+            <Collapse className="blockFold" open={!isFolded(block, rowProps.view)}
+              still={foldMoving !== block.id || countBlocks(block.children, FOLD_MOVES_MOST) > FOLD_MOVES_MOST}>
+              <div className="blockChildren" data-motion-key={`under:${block.id}`}>
+                <BlockTree blocks={block.children} readOnly={readOnly} rowProps={rowProps} depth={depth + 1} parentId={block.id}
+                  onSheet={onSheet || isSheet(block)} zoteroLock={block.properties?.zotero_readonly ? block.id : zoteroLock}
+                  notesLocked={notesLocked} underSelected={selected} />
+              </div>
+            </Collapse>
           ) : null}
           {ghostAt === idx + 1 ? ghostRow : null}
         </React.Fragment>
       );})}
     </>
   );
+  // The top of the tree holds the editing bar of whichever row's editor is
+  // open (EditBar.jsx).
+  if (parentId !== undefined) return rows;
+  return <EditBarHost open={readOnly ? null : rowRest.view?.editingId} onUndo={rowRest.onUndo}>{rows}</EditBarHost>;
 }
 
 export { BlockTree, _dragState };

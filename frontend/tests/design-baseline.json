@@ -1,0 +1,11 @@
+{
+  "guide/guide.css": {
+    "color": 5,
+    "shadow": 4
+  },
+  "shared/styles/app.css": {
+    "color": 80,
+    "shadow": 3,
+    "family": 2
+  }
+}

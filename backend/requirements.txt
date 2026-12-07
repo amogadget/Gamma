@@ -1,13 +1,35 @@
 fastapi==0.136.0
-uvicorn==0.44.0
+starlette==1.9.0
+orjson==3.12.0
+uvicorn[standard]==0.44.0
 websockets==17.1
 diff-match-patch==20241021
+markdown-it-py==4.2.0
 bcrypt==5.0.0
 pydantic==2.13.2
-PyPDF2==3.0.1
-pypdfium2==5.11.0
+pypdf==6.21.4
+PyMuPDF==1.28.2
 python-multipart==0.0.26
 fractional-indexing==0.1.3
 ziamath==0.13
 cryptography==50.0.1
 mcp==1.30.0
+Pillow==12.3.0
+certifi==2026.07.22
+truststore==0.10.5
+# Text recognition of scanned PDFs (gamma/ocr_engine.py): Tesseract 5.5 and
+# Leptonica inside the wheel, no system package; the models are in
+# backend/tessdata. Where recognition is on, the check at startup imports it
+# (ocr_engine.start_check), so a server whose engine does not start says so
+# before anyone asks. No iOS or Android wheel (requirements-mobile.txt
+# leaves it out), and the macOS wheels need macOS 15 (Darwin 24): on an
+# older macOS the marker skips it, since pip would try to build it and
+# fail. The release goes on the right of the comparison: pip works out the
+# whole marker on every system, and pip 24.1 to 25.3 read the left side of
+# `platform_release >= "24"` as a version, so they crash on Linux, whose
+# kernel release is no version ("7.0.0-1020-azure" on GitHub's runners:
+# the Docker build). With the release on the right, one that is no version
+# is compared as text, which every pip does. A server without it reads no
+# text itself: the window that asks reads the pages with tesseract.js
+# from the models here (ocr_engine capability "window").
+tesserocr==2.13.0; sys_platform != "darwin" or "24" <= platform_release

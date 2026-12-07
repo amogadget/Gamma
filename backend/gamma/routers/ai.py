@@ -1,121 +1,184 @@
-"""AI chat, provider settings, model discovery, and ChatGPT OAuth routes."""
+"""AI chat, provider settings, model discovery, and the subscription sign-in routes."""
 
 import hashlib
+import ipaddress
 import json
 import queue
 import re
-import secrets
 import sqlite3
 import threading
 import time
 import urllib.error
-from collections import OrderedDict
-from concurrent.futures import ThreadPoolExecutor
-from urllib.request import Request as URLRequest, urlopen
+from typing import Any, Literal
+from urllib.request import urlopen
 
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import StreamingResponse
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field, field_validator
 
-from .. import ai_usage, chatgpt_oauth
+from .. import (agents, ai_catalog, ai_permissions, ai_pictures, ai_protocols, ai_revert, ai_steer, ai_usage,
+                chatgpt_oauth, fetch_handoff, net_proxy, pdf_ocr, search_services, skills, translate_engines)
 from ..ai_client import (
+    Alarm,
+    CallRefused,
     UpstreamError,
     add_usage as _add_usage,
     call_ai as _call_ai,
-    chatgpt_request as _chatgpt_request,
+    check_allowance as _check_allowance,
+    failure_kind,
     open_ai as _open_ai,
-    partial_json_object as _partial_json_object,
-    partial_json_strings as _partial_json_strings,
     protocol as _protocol,
     read_reply as _read_reply,
-    sse_deltas as _sse_deltas,
     sse_events as _sse_events,
     upstream_detail as _upstream_detail,
     wire_protocol as _wire_protocol,
 )
-from ..ai_tools import (
-    AGENT_PROMPT,
-    MAX_TOOL_ACTIONS,
-    MAX_TOOL_ROUNDS,
-    MUTATING_TOOLS,
-    READ_CHARS_MAX,
-    agent_system,
+from ..ai_agent import AgentLoop, ApprovalGate, Conversation, Helper, PaperWait
+from ..ai_tools.base import READ_CHARS_MAX
+from ..ai_tools.prompt import AGENT_PROMPT, CITATION_PROMPT, agent_system
+from ..ai_tools.registry import (
+    DATED_TOOLS,
+    PICTURE_TOOLS,
     agent_tools,
-    run_agent_tool,
-    tool_action,
+    available,
+    replayed,
+    tool_states,
 )
 from ..ai_context import (
+    MAX_INK_SELECTION_BYTES,
+    MAX_INK_SELECTIONS,
+    MAX_NOTE_SELECTIONS,
+    MAX_SELECTIONS,
+    MIN_PASSAGE_BUDGET,
     build_messages as _build_messages,
-    canonical_tool as _canonical_tool,
-    extract_pdf_context as _extract_pdf_context,
-    MAX_CONTEXT_BLOCKS,
+    context_markdown,
     gather_inputs as _gather_inputs,
-    parse_files as _parse_files,
-    parse_images as _parse_images,
+    ink_selection_bytes,
+    passage_budget,
     pdf_path as _pdf_path,
+    prompt_tokens,
+    render_selection_crop,
+    request_note_selections,
 )
+from ..ai_permissions import permission_state
+from ..ai_protocols import DEFAULT_MAX_TOKENS
+from ..ai_protocols.base import reasoning_text, truncated_stop
+from ..ai_protocols.claude_private import MODEL_IDS as CLAUDE_MODEL_IDS
+from ..ai_protocols.claude_private import PROVIDER_ID as CLAUDE_PROVIDER_ID, PrivateClaude
 from ..ai_settings import (
-    MAX_KEY_LEN,
     MAX_MODELS_LEN,
     MAX_NAME_LEN,
     MAX_PROVIDERS,
-    MAX_URL_LEN,
+    MAX_TOOL_REASON,
+    ModelUnavailable,
     ai_runtime,
+    billing_of,
     clear_refresh_backoff,
     entry_models,
+    forget_tool_check,
+    import_roles,
+    is_oauth_protocol as _is_oauth_protocol,
+    is_server_id,
+    key_optional,
     load_provider_entries,
+    load_server_ai,
+    mask_entry,
+    missing_picks,
+    new_key_entry,
     new_provider_id,
+    own_entries,
+    private_claude_linked,
+    protocol_choices,
+    provider_label,
+    renew_rejected,
     require_ai_runtime,
-    save_provider_entries,
+    resolve_model as _resolve_model,
+    save_tool_check,
+    server_entries_for,
+    set_roles,
+    shared_allowance,
+    stored_tool_check,
+    transcriber_for,
+    transcriber_of,
+    update_entry,
+    update_provider_entries,
 )
-from ..auth import require_user, require_ws, ws_role
-from ..config import AI_PROTOCOLS
-from ..db import page_now, ws_db_path
+from ..auth import (actor_of, can_comment, can_write, is_token, link_ratelimit, require_personal_user_id,
+                    require_user_id, require_ws, require_ws_writer)
+from ..blocks_store import PATH_SEP, folder_path, page_root_id
+from ..db import CLAUDE_ACCOUNT_PREF_KEY, connect_data_db, connect_pages_db, get_pref, page_now, set_pref
+from ..local_agents import claude_private_client as claude_worker
 from ..logbuf import log
 from ..pdf_text import extract_text
+from ..search.index import doc_info
 from ..textnorm import INDEX_VERSION
-
-# Note editors whose in-flight arguments the chat streams as "progress"
-# events: the notes panel types the markdown into the block as the model
-# writes it (see agent_events).
-_PREVIEW_TOOLS = {"edit_block", "create_block"}
+from .uploads import LINK_UPLOADS_PER_5_MIN
 
 router = APIRouter(prefix="/api", tags=["ai"])
 
-# Reasoning-depth values accepted by both wire protocols (Anthropic
-# output_config.effort / OpenAI reasoning_effort). Only sent when the user
-# picks one — many models reject the parameter outright.
-EFFORT_LEVELS = {"minimal", "low", "medium", "high", "xhigh", "max"}
+# Reasoning-depth values the wire protocols take (Anthropic
+# output_config.effort / OpenAI reasoning_effort), lowest first — the order
+# chat/modelPrefs.js mirrors. Only sent when the user picks one, and the chat
+# offers each model just the levels it takes (GET /ai/model-info).
+EFFORT_ORDER = ("none", "minimal", "low", "medium", "high", "xhigh", "max")
+EFFORT_LEVELS = set(EFFORT_ORDER)
+# Offered for a model whose levels no source knows.
+FALLBACK_EFFORTS = ["low", "medium", "high"]
+# The service tier a call may ask for (Anthropic's fast mode, OpenAI's and
+# Codex's service tiers), as the canonical names the wires map to their own
+# values. The chat offers each model just the tiers it has (GET
+# /ai/model-info) and sends nothing unless the user picked one.
+SPEED_LEVELS = set(ai_protocols.SPEED_ORDER)
 
 
 class AIChatRequest(BaseModel):
     prompt: str
     # Context is PAGES from the user's knowledge base: `pages` (several — a
     # report across pages) or, when empty, the one page of `page_id` (the
-    # open page; its PDF attachment, if any, is derived server-side via
-    # blocks_store.page_attachment). `doc_id` is the compatibility input:
+    # open page; its PDF, if any, is derived server-side from its document,
+    # documents.model.page_document). `doc_id` is the compatibility input:
     # it resolves to the page carrying that PDF (blocks_store.page_for_doc)
     # and does nothing when no page does — send `page_id`; nothing new may
     # depend on `doc_id`.
     doc_id: str = ""
     history: list = Field(default_factory=list)  # [{role: "user"|"ai", text: str}, ...]
-    model: str = ""       # model registry id ("provider:model"), must be in AI_MODELS
+    model: str = ""       # model registry id ("provider:model") from /ai/models
+    # The conversation's key (the chat bucket: a page id, a folder id or
+    # "home"), hashed with the account and workspace into the
+    # provider's prompt-cache routing hint — never sent as it is.
+    chat_key: str = ""
     # PDF passages the user selected — focus the answer on them:
     # `selections` = [{text, page (1-based, where the viewer saw it start),
-    # box ([x0, y0, x1, y1] fractions of that page, top-left origin)}]; the
-    # older `selection` string ("---"-joined text, no positions) is read
-    # when it is empty (ai_context.request_selections).
-    selection: str = ""
-    selections: list = Field(default_factory=list, max_length=12)
+    # box ([x0, y0, x1, y1] fractions of that page, top-left origin)}]
+    # (ai_context.request_selections). What the question quotes of them
+    # shares `context_char_limit` (ai_context.passage_budget).
+    selections: list = Field(default_factory=list, max_length=MAX_SELECTIONS)
     # What the user pointed the message at inside the NOTES: the block their
     # cursor is on (the agent's "this block"), blocks they attached as chips
     # (ids — resolved server-side to id-labelled text so the agent can edit
-    # them), and note text they selected with Ctrl held (verbatim passages).
+    # them), and note text they selected — exact source ranges
+    # [{block_id, from, to, text}], which edit_block mode "selection" rewrites
+    # without touching the rest of the block (ai_context.request_note_selections).
     focus_block_id: str = ""
     context_blocks: list = Field(default_factory=list)
-    note_passages: list = Field(default_factory=list)
+    note_selections: list = Field(default_factory=list, max_length=MAX_NOTE_SELECTIONS)
+    # Handwriting the user selected on a page (the selection menu's
+    # Transcribe on part of a group): [{page_id, block_id, space, strokes}],
+    # one group's selected strokes as the client holds them, saved or not,
+    # drawn where they lie for the model (ai_context.request_ink_selections).
+    # At most MAX_INK_SELECTIONS groups and MAX_INK_SELECTION_BYTES of
+    # compact JSON together: past either the request is refused (422).
+    ink_selections: list = Field(default_factory=list, max_length=MAX_INK_SELECTIONS)
+
+    @field_validator("ink_selections")
+    @classmethod
+    def _ink_selections_size(cls, value):
+        if ink_selection_bytes(value) > MAX_INK_SELECTION_BYTES:
+            raise ValueError(f"the selected handwriting is over {MAX_INK_SELECTION_BYTES // 1024} KB")
+        return value
     attach_pdf: bool = False  # send the PDF itself instead of extracted text
     effort: str = ""      # reasoning effort; empty = provider default (param omitted)
+    speed: str = ""       # service tier (ai_protocols.SPEED_ORDER); empty = the provider's usual
     system: str = ""      # custom system prompt; empty = built-in default
     pages: list[str] = Field(default_factory=list, max_length=7)  # open page + up to six references
 
@@ -126,71 +189,199 @@ class AIChatRequest(BaseModel):
     # Also include the user's highlights + notes for pages that carry a PDF
     # (a page without one is its notes — they always go).
     include_notes: bool = False
-    images: list = Field(default_factory=list)  # pasted figures as data URLs
+    # The pictures that go with this message (gamma/ai_pictures.py): stored
+    # ones ({kind, url, width, height}) and regions of PDF pages ({kind:
+    # "area"|"view", page_id, page, box, ink?}); an older client's data URLs
+    # are still read. `max_pictures` is the budget they and the context's
+    # own pictures share (Settings → AI → Chat → "Pictures per message").
+    images: list = Field(default_factory=list)
+    max_pictures: int = Field(default=ai_pictures.DEFAULT_BUDGET, ge=1, le=ai_pictures.MAX_BUDGET)
     files: list = Field(default_factory=list)  # uploaded PDFs as {name, data} data URLs
     stream: bool = False  # NDJSON stream of {"delta": …} lines instead of one JSON body
-    # Agent chat (gamma/ai_tools.py): agent_scope declares what this chat's
-    # tools reach — "folder" (the home/folder view; `folder` is the path,
-    # "" = library root) or "page" (the per-page chat; `page_id` is the
+    # Agent chat (gamma/ai_tools/): agent_scope declares what this chat's
+    # tools reach — "folder" (the home/folder view; `folder` is the folder's
+    # id, "" = library root) or "page" (the per-page chat; `page_id` is the
     # focused page — read tools + note editors). "" = plain chat (page_id
     # still names the context page). Every tool call comes back as an
     # {"action": …} NDJSON line alongside the text deltas.
-    # `permissions` is the Settings → Assistant per-tool map ({list, read,
-    # search, rename, move}; missing key = allowed) — everything off degrades
-    # to a plain chat. agent_system overrides the base agent prompt (the
+    # `permissions` is the Settings → AI → Tool usage → Tools map, one state per
+    # permission ({list, read, …, rename, move, block_edit} → "allow" /
+    # "ask" / "off", gamma/ai_permissions.py; a key left out allows reading
+    # and asks before a change) — everything off degrades to a plain chat.
+    # `granted` names the permissions this conversation allowed on an
+    # approval card ("Allow in this chat"): they run without asking.
+    # agent_system overrides the base agent prompt (the
     # scope/permission lines are always appended); tool_rounds overrides the
     # agent round budget and read_char_limit the per-read_page-call document
-    # text cap (both 0 = server default).
+    # text cap (both 0 = server default). tool_rounds_unlimited (Settings →
+    # AI → Tool usage → Tool limits → Unlimited rounds) lifts the round limit
+    # and the per-message change limit (ai_agent.AgentLoop ``unbounded``), for
+    # a streamed reply only — Stop is what ends it — and on a shared AI
+    # connection only under a daily allowance or for an administrator.
     agent_scope: str = ""
     folder: str = ""
     page_id: str = ""
     permissions: dict = Field(default_factory=dict)
+    granted: list[str] = Field(default_factory=list, max_length=32)
     agent_system: str = ""
     tool_rounds: int = Field(default=0, ge=0, le=100)
+    tool_rounds_unlimited: bool = False
     read_char_limit: int = Field(default=0, ge=0, le=READ_CHARS_MAX)
+    # How save_paper stores a paper — the Reading choices the reply's Save to
+    # library also uses: {allow_oa, save_copy, fetch_metadata}, missing = on.
+    paper_save: dict = Field(default_factory=dict)
+    # Whether a fetch a publisher blocked waits in this reply for the PDF the
+    # user's browser can get (gamma/ai_agent.PaperWait). False is the "don't
+    # wait in this chat" the card's Skip offers: the reply ends and the card
+    # stays under it.
+    paper_wait: bool = True
+    # Whether the client acts on the tools that work in the app: it shows a
+    # page show_page names and downloads a file export starts (App.jsx
+    # handleAgentEvent). An older client, a script or a token sends none.
+    shows_pages: bool = False
+    # Whether read_paper is offered: a long document is read by a helper on
+    # the same connection, and the chat carries its answer instead of the
+    # document (Settings → AI → Tool usage → "Read long papers with a helper").
+    delegate_reads: bool = True
     context_char_limit: int = Field(default=60000, ge=100, le=1_000_000)
     multi_context_char_limit: int = Field(default=120000, ge=100, le=1_000_000)
+    # The skill this message runs ("/name" at its start, docs/dev/skills.md):
+    # {id, name, args}, `args` the text after the name, which is also the
+    # message's `prompt`. Its instructions are rendered from the account's
+    # catalog by id (gamma/skills.py turn_text), as they are for a history
+    # item carrying `skill`; an id the catalog no longer holds is a 400
+    # with kind "skill" (_chat_prompt).
+    skill: dict | None = None
+
+    @field_validator("skill")
+    @classmethod
+    def _skill_invocation(cls, value):
+        return skills.invocation(value)
 
 
-def _resolve_model(rt: dict, requested: str) -> dict:
-    """Registry entry for a requested model id (or bare model name) in the
-    user's effective config (`rt` from ai_runtime()); default otherwise."""
-    for entry in rt["models"]:
-        if requested == entry["id"] or requested == entry["model"]:
-            return entry
-    return rt["default"]
-
-
-def _resolve_effort(requested: str) -> str:
+def resolve_effort(requested: str) -> str:
     requested = (requested or "").strip().lower()
     return requested if requested in EFFORT_LEVELS else ""
+
+
+def resolve_speed(requested: str) -> str:
+    requested = (requested or "").strip().lower()
+    return requested if requested in SPEED_LEVELS else ""
+
+
+def _sent_speed(speed: str, rt: dict, entry: dict, tools) -> str:
+    """The speed the call's wire actually asks the provider for: the
+    requested tier when the wire has it on this endpoint (``Protocol.
+    speed_tiers`` — an OpenAI-compatible server or a service speaking
+    Anthropic's API elsewhere is never sent one), else "" — the usual
+    routing, which is what the reply then reports rather than a tier
+    nobody was asked for."""
+    conf = rt["providers"].get(entry["provider"]) or {}
+    if not speed or not conf:
+        return ""
+    return speed if speed in ai_protocols.get(_wire_protocol(rt, entry, tools)).speed_tiers(conf) else ""
+
+
+def _served_speed(answered: dict, usage) -> bool:
+    """Take the tier a provider turn was served at off its token report
+    (the ``speed`` ``Protocol.events`` / ``read_reply`` put there, "" = the
+    usual routing) and make it the reply's ``speed``; the report goes on
+    without the key (the ``usage`` line is counts only). True when the
+    reply's speed changed — the stream then re-sends its ``model`` line.
+    A turn the provider said nothing about keeps the speed asked for.
+    Over an agent reply's rounds the last report wins."""
+    if not isinstance(usage, dict) or "speed" not in usage:
+        return False
+    served = usage.pop("speed")
+    if served is None or served == answered["speed"]:
+        return False
+    answered["speed"] = served
+    return True
+
+
+def _served_reply_model(answered, usage):
+    changed = _served_speed(answered, usage)
+    if not isinstance(usage, dict):
+        return changed
+    from ..local_agents import claude_model_versions
+    actual = usage.pop("resolved_model", None)
+    if claude_model_versions.valid(actual) and answered.get("resolved_model") != actual:
+        answered.update(name=claude_model_versions.label(actual), resolved_model=actual)
+        return True
+    return changed
+
+
+def failure_detail(error: Exception, what: str = "AI call failed") -> str:
+    """The error line a stream ends with: a call Gamma refused (a used-up
+    shared allowance, too many calls at once) says so in its own words (the
+    429's detail) and so does a model no longer offered (its kind,
+    ``model_unavailable``, goes beside it: _failure_info); anything else is
+    "<what>: <error>"."""
+    return error.detail if isinstance(error, (CallRefused, ModelUnavailable)) else f"{what}: {error}"
+
+
+def _failure_info(error: Exception, rt: dict | None = None, entry: dict | None = None) -> dict:
+    """What the chat shows a failure as, beside the raw ``detail`` string
+    (which already names an upstream status, "upstream 529: …"): its
+    ``kind`` (ai_client.failure_kind) and the connection it went through
+    (``provider_id``, ``provider_name``, ``provider_auth`` = "key" |
+    "oauth") so the error card can name it and open its settings."""
+    info = {"kind": failure_kind(error)}
+    conf = (rt or {}).get("providers", {}).get((entry or {}).get("provider"))
+    if conf:
+        info.update(provider_id=entry["provider"], provider_name=conf.get("name") or "",
+                    provider_auth=ai_protocols.of(conf).auth)
+    return info
+
+
+def _failure_response(status: int, detail: str, info: dict) -> JSONResponse:
+    """An HTTP error whose body carries the failure's kind next to its
+    ``detail`` (still a plain string, as every other error's)."""
+    return JSONResponse(status_code=status, content={"detail": detail, **info})
 
 
 def _search_index_status(ws: str, doc_id: str) -> dict:
     """Whether the search index covers this doc — same rules as
     /api/metadata/status (ver mismatch = stale, re-indexed lazily)."""
     try:
-        with sqlite3.connect(ws_db_path(ws, "data.db")) as conn:
-            row = conn.execute(
-                "SELECT ver FROM pdf_fts_docs WHERE doc_id = ?", (doc_id,)
-            ).fetchone()
+        with connect_data_db(ws) as conn:
+            info = doc_info(conn, doc_id)
     except sqlite3.OperationalError:
-        row = None  # index tables don't exist yet — search has never run
-    return {"indexed": bool(row and row[0] == INDEX_VERSION),
-            "index_stale": bool(row and row[0] != INDEX_VERSION)}
+        info = None  # the index is busy
+    return {"indexed": bool(info and info["ver"] == INDEX_VERSION),
+            "index_stale": bool(info and info["ver"] != INDEX_VERSION)}
 
 
-# Sync def: extraction runs in the threadpool (pdfium stops at the sample cap).
+def _ocr_status(ws: str, doc_id: str) -> dict:
+    """``{"ocr": {recognized, scanned, at}}`` when some page of the doc
+    reads words recognized from its picture (gamma/pdf_ocr.py): how many
+    pages do (a page the recognition found no real text on, read as no
+    text, not among them: ``pdf_ocr.live_counts``), how many are scans or
+    pictures, when it was last applied; ``{}`` when none does."""
+    found = pdf_ocr.state(ws, doc_id)
+    if not found or not found["recognized"]:
+        return {}
+    words, _empty = pdf_ocr.live_counts(ws, doc_id, found["recognized"])
+    if not words:
+        return {}
+    return {"ocr": {"recognized": words, "scanned": found["scanned"], "at": found["at"]}}
+
+
+# Sync def: extraction runs in the threadpool (PyMuPDF stops at the sample cap).
 @router.get("/pdf-text-status")
 def pdf_text_status(doc_id: str, request: Request, preview: int = 0):
     """Whether a doc's PDF yields extractable text and whether the search
     index covers it. Feeds the metadata popover's health rows — a
     scanned/image-only PDF is why AI answers blind and metadata lookups come
-    up empty. `preview` > 0 additionally returns that many characters of the
-    text itself (capped)."""
+    up empty. The text is what every reader reads, the words recognized
+    from a scanned page's picture included, and ``ocr``, present when some
+    page reads such words (a page recognized without any does not count),
+    says so (``_ocr_status``: the PDF file itself does not hold them).
+    `preview` > 0 additionally returns that many
+    characters of the text itself (capped)."""
     ws = require_ws(request)
     preview = min(max(preview, 0), 20000)
-    index = _search_index_status(ws, doc_id)
+    index = {**_search_index_status(ws, doc_id), **_ocr_status(ws, doc_id)}
     pdf_path = _pdf_path(ws, doc_id)
     if not pdf_path:
         return {"found": False, "ok": False, "chars": 0, **index}
@@ -206,6 +397,108 @@ def pdf_text_status(doc_id: str, request: Request, preview: int = 0):
         return {"found": True, "ok": False, "chars": 0, **index}
 
 
+# A picture with handwriting changes as the user writes: the browser keeps
+# it briefly; a page without is as stable as the PDF file (content-hash name).
+_PICTURE_CACHE = "private, max-age=86400"
+_INK_PICTURE_CACHE = "private, max-age=60"
+
+
+def _region_box(box: str):
+    """The ``box`` query of a picture route as page fractions, or None for
+    a whole page; 400 for anything else."""
+    if not box:
+        return None
+    parsed = ai_pictures.parse_box(box.split(","))
+    if parsed is None:
+        raise HTTPException(status_code=400, detail="invalid box")
+    return parsed
+
+
+# Sync def: PyMuPDF renders in the threadpool.
+@router.get("/ai/selection-crop/{doc_id}")
+def selection_crop(doc_id: str, request: Request, page: int, box: str):
+    """The picture of a selected region a chat message sent the model, drawn
+    again from the page and crop box saved on the reply's context report
+    (``selection.passages[].box``, ``x0,y0,x1,y1`` page fractions) so the
+    chat can show it. A document's file never changes under its id, so the
+    picture caches."""
+    ws = require_ws(request)
+    if not doc_id or not all(c in "0123456789abcdef" for c in doc_id):
+        raise HTTPException(status_code=400, detail="invalid document id")
+    region = _region_box(box)
+    if region is None or page < 1:
+        raise HTTPException(status_code=400, detail="invalid box")
+    path = _pdf_path(ws, doc_id)
+    image = render_selection_crop(path, page, region) if path else None
+    if not image:
+        raise HTTPException(status_code=404, detail="not found")
+    return Response(image[0], media_type=image[1], headers={"Cache-Control": _PICTURE_CACHE})
+
+
+@router.post("/ai/pictures")
+def ai_picture_upload(request: Request, file: UploadFile = File(...)):
+    """Store a picture for the chat (a paste, a drop, a picked file),
+    normalized to the model's size (gamma/ai_pictures.py ``store_picture``:
+    the longer side at most 1568 px, JPEG unless small or translucent) under
+    its content hash in the workspace's uploads → ``{url, width, height,
+    size, already_existed}``. The message keeps the URL; the file is a
+    stored upload like a note's picture (counted by the upload GC through
+    the chat's reference, gamma/upload_gc.py). Writers only: a picture
+    counts against the workspace's storage."""
+    ws = require_ws_writer(request)
+    link_ratelimit(request, "upload", LINK_UPLOADS_PER_5_MIN, 300)  # the editor's image uploads' bucket and rate
+    data = file.file.read(ai_pictures.STORED_MAX_BYTES + 1)
+    if len(data) > ai_pictures.STORED_MAX_BYTES:
+        raise HTTPException(status_code=413, detail="picture too large")
+    stored = ai_pictures.store_picture(ws, data, file.content_type or "")
+    if not stored:
+        raise HTTPException(status_code=400, detail="not a picture this server can read")
+    return stored
+
+
+# Sync defs: PyMuPDF renders in the threadpool.
+@router.get("/ai/page-image/{page_id}")
+def page_image(page_id: str, request: Request, page: int, box: str = "", ink: int = 0):
+    """A PDF page of the page ``page_id`` as a picture, or its region
+    ``box`` (``x0,y0,x1,y1`` page fractions), with the user's handwriting
+    written on it when ``ink=1``, over the pictures and text boxes placed on
+    it, as the page shows them — what a reply's view chip expands to, what
+    a region attached to a message shows in the composer and the bubble,
+    and what the model embeds (``![p. N](/api/ai/page-image/…)``) to show
+    the user a page it looked at. For a page whose document is a picture,
+    the picture itself or its region (``ai_pictures.image_region``; ``page``
+    is 1, any other is 404 "no such page"). 404 "not found" for a page with
+    neither a PDF nor a picture here. Any workspace member."""
+    ws = require_ws(request)
+    if page < 1:
+        raise HTTPException(status_code=400, detail="invalid page")
+    region = _region_box(box)
+    with connect_pages_db(ws) as conn:
+        image, total = ai_pictures.render_region(ws, conn, page_id, page, region, ink=bool(ink))
+    if image is None:
+        raise HTTPException(status_code=404, detail="no such page" if total else "not found")
+    return Response(image[0], media_type=image[1],
+                    headers={"Cache-Control": _INK_PICTURE_CACHE if ink else _PICTURE_CACHE})
+
+
+@router.get("/ai/ink-image/{block_id}")
+def ink_image(block_id: str, request: Request, area: str = "ink"):
+    """The user's handwriting as a picture — the one ``view_ink`` shows the
+    model (gamma/ink_view.py): a group cropped to its strokes, or with
+    ``area=page`` the whole page or sheet with all its handwriting. Any
+    workspace member."""
+    from ..ink_view import picture as ink_picture
+
+    ws = require_ws(request)
+    with connect_pages_db(ws) as conn:
+        page_id = page_root_id(conn, block_id)
+        shown = ink_picture(ws, conn, block_id, page_id, whole=area == "page") if page_id else {"error": "no such block"}
+    if shown.get("error") or not shown.get("image"):
+        raise HTTPException(status_code=404, detail="not found")
+    image = shown["image"]
+    return Response(image[0], media_type=image[1], headers={"Cache-Control": _INK_PICTURE_CACHE})
+
+
 # The grounding clause is deliberate: a PDF's text below this prompt is
 # usually a small head excerpt of a long paper, and without being told so the
 # model answers detail questions from its memory of similar papers — inventing
@@ -214,10 +507,12 @@ def pdf_text_status(doc_id: str, request: Request, preview: int = 0):
 # still work.
 _SYSTEM_PROMPT = (
     "You are a research assistant working inside the user's knowledge base in Gamma: "
-    "pages of nested notes, some of which carry a PDF attachment (a paper, a book, "
-    "lecture notes). The context you are given is one or more of those pages — each "
-    "with its title, properties, the user's own notes and highlights, and, for a page "
-    "with a PDF, the document's extracted text, which is usually an EXCERPT, not the "
+    "pages of nested notes, some of which carry a document (a PDF or a text file: a paper, "
+    "a book, lecture notes, a LaTeX source). The context you are given is one or more of "
+    "those pages — each with its title, properties, the user's own notes and highlights, "
+    "and, for a page with a PDF, either the PDF file itself (attached to the conversation's "
+    "first message) or the document's extracted text, for a page with a text file its "
+    "numbered lines; either is usually an EXCERPT, not the "
     "whole document. Anything you state as being in THESE pages or their documents — "
     "a number, a parameter, a method, a result — must come from text you have actually "
     "read here. Never fill such a gap from your knowledge of similar papers: a value "
@@ -226,21 +521,22 @@ _SYSTEM_PROMPT = (
     "General background the user asks you to explain is fine to answer from your own "
     "knowledge — just make clear it is background, not something these pages state. "
     "Be concise; when you cite a specific value from a PDF, give its PDF page number, "
-    "and say when something comes from the user's notes rather than the document.")
+    "from a text file its line number, and say when something comes from the user's "
+    "notes rather than the document.")
 
-# Appended whenever a document is in context, custom system prompt or not:
-# the clickable-citation link shape (docs/dev/pdf_citations.md).
-_CITATION_PROMPT = (
-    "\n\nWhen citing a passage from a library PDF, provide a clickable citation "
-    "as [p. N](/?page=PAGE_ID&pdf_page=N&quote=URL_ENCODED_QUOTE). "
-    "Use the Gamma page ID supplied in context or tool results, the 1-based physical "
-    "PDF page number from [PDF page N] labels (not printed page numbers), and a "
-    "verbatim, distinctive quote of 8-2000 characters contained on that page, preferably one sentence. "
-    "Percent-encode the quote, including spaces, ampersands and parentheses. "
-    "These links only navigate and visually highlight text; they never create notes. "
-    "Never invent quotes, IDs or page numbers. If the location is unknown, read the "
-    "page first when tools are available, otherwise use an ordinary page link. "
-    "Do not use these links for external or uploaded files without a Gamma page ID."
+# Appended to every chat request, built-in or custom prompt, document or
+# not: what the reply view draws, so the model knows a figure is an option.
+# Both fences render inline in the reply and in a note it is saved to
+# (docs/dev/diagrams.md); any other fence stays a code block.
+FIGURE_PROMPT = (
+    "Replies render as Markdown with $...$ and $$...$$ math. When a figure explains "
+    "something better than prose, include one as a fenced code block: ```mermaid for "
+    "a flowchart, sequence, state or class diagram; ```svg for any other drawing (an "
+    "energy-level scheme, a geometry, a free-form sketch), holding one complete <svg> "
+    "element with a viewBox, built from plain shapes, paths, markers and text with "
+    "explicit fill and stroke colors on a white background — no scripts, links, images, "
+    "foreignObject or external references, which are stripped. Keep a figure small and "
+    "say in the text what it shows. Do not draw when prose or a table says it as well."
 )
 
 # Default prompt for AI-based metadata extraction (used when neither an arXiv id
@@ -249,12 +545,15 @@ METADATA_PROMPT = (
     "You extract bibliographic metadata from the first pages of an academic document. "
     "Reply with ONLY a JSON object (no code fences, no commentary) with these keys: "
     'title (string), authors (list of "First Last" strings, in order), year (string), '
-    "venue (journal or conference name; \"arXiv\" for preprints), volume (string), "
+    "venue (journal, conference or proceedings name, the book a chapter is in; \"arXiv\" for "
+    "preprints), volume (string), "
     "pages (string, e.g. \"173-179\"), doi (string), arxiv_id (string, e.g. \"1810.11086\"), "
-    "publisher (string; books only), isbn (string; books only, as printed), "
-    'kind (string: "paper" for journal/conference articles and preprints; otherwise '
-    '"notes", "slides", "thesis", "book", "report", or "other" — lecture notes, course '
-    "materials and problem sets are \"notes\"; a textbook or monograph, however old, is \"book\"). "
+    "publisher (string: a book's publisher, a thesis's university, a report's institution), "
+    "isbn (string; books and chapters only, as printed), "
+    'kind (string, one of: "journalArticle", "conferencePaper", "preprint", "bookSection" '
+    '(a chapter), "book", "thesis", "report", "presentation" (slides), "document" (anything else) — '
+    "lecture notes, course materials and problem sets are \"document\"; a textbook or monograph, "
+    "however old, is \"book\"). "
     "For a book, title is the book's main title (no subtitle) and year the edition's copyright year. "
     "Use empty strings/lists for anything not stated in the text. Never invent a DOI, arXiv id or ISBN."
 )
@@ -274,192 +573,285 @@ CITE_PROMPT = (
 )
 
 
+def _with_facts(rt: dict) -> list:
+    """The registry with each model's facts, from the caches alone
+    (ai_catalog.facts: never a network wait here; a cold cache gives nulls
+    and starts its fetch for the next ask)."""
+    out = []
+    for m in rt["models"]:
+        conf = rt["providers"].get(m["provider"]) or {}
+        out.append({**m, **ai_catalog.facts(m["provider"], conf, m["model"], m.get("billing") or "")})
+    return out
 
+
+def _private_claude_session(request: Request) -> bool:
+    """Private Claude is available only in the owner's unshared browser session."""
+    return not (request.state.is_guest or is_token(request) or request.query_params.get("share"))
+
+
+def _transcriber(rt: dict) -> dict | None:
+    pid = transcriber_of(rt, rt["default"]["id"] if rt["default"] else "")
+    return {"provider": pid, "provider_name": rt["providers"][pid].get("name") or ""} if pid else None
+
+
+# Sync def: ai_runtime may refresh a ChatGPT token (a network round trip).
 @router.get("/ai/models")
-async def ai_models(request: Request):
-    user = require_user(request)
-    rt = ai_runtime(user)
+def ai_models(request: Request):
+    user_id = require_user_id(request)
+    rt = ai_runtime(user_id, private_chat=_private_claude_session(request))
     return {
         "enabled": rt["enabled"],
-        "models": rt["models"],             # [{id: "<pid>:<model>", provider, provider_name, model}, ...]
+        # [{id: "<pid>:<model>", provider, provider_name, model, native_pdf, shared, billing,
+        #   tools, tools_reason?, context, images, price}, ...]
+        "models": _with_facts(rt),
         "default": rt["default"]["id"] if rt["default"] else "",
-        "efforts": ["low", "medium", "high"],  # offered in the UI; omitted unless picked
+        # The model each task uses ({role: {pick, model, state}}), the chat
+        # header's favorites, and whether chat still holds step 71's pick.
+        "roles": rt["roles"],
+        "favorites": rt["favorites"],
+        "chat_migrated": rt["chat_migrated"],
+        # What names a pick or a favorite no longer offered, by its id
+        # ({model, connection}; ai_settings.missing_picks).
+        "missing": missing_picks(user_id, rt),
+        # Set-up machine-translation engines [{id: "engine:<id>", label}] —
+        # the translation picker offers them next to the models.
+        "translate_engines": translate_engines.configured(user_id),
+        # Offered for a model whose own levels are unknown (/ai/model-info);
+        # omitted from a request unless picked.
+        "efforts": FALLBACK_EFFORTS,
+        # Whether some connection takes dictation (Protocol.transcription —
+        # an OpenAI-protocol key; the chat's mic shows only then). The same
+        # entries /ai/transcribe picks from, models picked or not.
+        "transcribe": any(ai_protocols.of(conf).transcription(conf) for conf in rt["providers"].values()),
+        # The connection dictation goes through with the chat model as the
+        # hint (ai_settings.transcriber_of), null when none can take it:
+        # the Dictation row of Settings → AI → Models names it.
+        "transcriber": _transcriber(rt),
         "default_prompt": _SYSTEM_PROMPT,   # shown in the prompt editor
         "metadata_prompt": METADATA_PROMPT,  # AI metadata-extraction fallback
         "cite_prompt": CITE_PROMPT,          # PPT-style citation generator
         "agent_prompt": AGENT_PROMPT,        # library-agent base role prompt
+        # The shared entries' allowance ({limit, used, exhausted}; None when
+        # no shared entry applies): the account card's meter.
+        "allowance": rt["allowance"],
     }
+
+
+class ModelRolesRequest(BaseModel):
+    # Each a registry id offered, "" for the chat model (translate: or a
+    # configured "engine:<id>"); left out = unchanged.
+    chat: str | None = None
+    metadata: str | None = None
+    translate: str | None = None
+    ink: str | None = None
+    favorites_add: list[str] = Field(default_factory=list, max_length=50)
+    favorites_remove: list[str] = Field(default_factory=list, max_length=200)
+
+
+@router.put("/ai/models/roles")
+def ai_model_roles(payload: ModelRolesRequest, request: Request):
+    """Set the model some tasks use, and add or remove favorites, in one
+    write of the account's ``ai-models`` pref (ai_settings.set_roles): 400
+    for a pick not offered or past 50 favorites; a chat pick clears
+    ``chat_migrated``. Any account, a guest's too (among the models it may
+    use); never a link visitor or an integration token."""
+    user_id = require_user_id(request)
+    picks = {role: getattr(payload, role) for role in ("chat", "metadata", "translate", "ink")
+             if getattr(payload, role) is not None}
+    return set_roles(user_id, ai_runtime(user_id, private_chat=_private_claude_session(request)), {k: v.strip() for k, v in picks.items()},
+                     payload.favorites_add, payload.favorites_remove)
+
+
+class ModelImportRequest(BaseModel):
+    # This browser's picks from before they followed the account.
+    chat: str = ""
+    metadata: str = ""
+    translate: str = ""
+
+
+@router.post("/ai/models/import")
+def ai_model_import(payload: ModelImportRequest, request: Request):
+    """The client's one-time move of a browser's own picks into the
+    account (ai_settings.import_roles): each taken only while the account's
+    is unset (chat also while it holds step 71's pick), atomically; a pick
+    not offered is skipped. {taken, roles, favorites, chat_migrated}."""
+    user_id = require_user_id(request)
+    return import_roles(user_id, ai_runtime(user_id, private_chat=_private_claude_session(request)),
+                        {"chat": payload.chat.strip(), "metadata": payload.metadata.strip(),
+                         "translate": payload.translate.strip()})
 
 
 # --- Per-user AI provider entries (GUI key management) ------------------------
 # OpenAI-platform-style key list: add / edit / remove provider entries. Keys
 # are write-only from the client: GET returns a masked hint, never the key.
-# Stored under the reserved `ai-settings` prefs key in the user's data.db —
-# see gamma/ai_settings.py for the security rationale.
+# Stored under the reserved account-wide `ai-settings` pref in users.db —
+# see gamma/ai_settings.py for the security rationale. The server's shared
+# entries (managed under /api/admin/ai-providers*) follow as read-only rows.
 
-def _masked_settings(user: str, is_guest: bool) -> dict:
-    out = []
-    for e in load_provider_entries(user):
-        key = (e.get("api_key") or "").strip()
-        oauth = e.get("oauth") if isinstance(e.get("oauth"), dict) else {}
-        out.append({
-            "id": e.get("id") or "",
-            "name": (e.get("name") or "").strip(),
-            "protocol": e.get("protocol") or "",
-            # Enough to recognize the key, never enough to use it.
-            "key_hint": f"…{key[-4:]}" if len(key) >= 12 else ("set" if key else ""),
-            "base_url": (e.get("base_url") or "").strip(),
-            "models": (e.get("models") or "").strip(),
-            "test_model": (e.get("test_model") or "").strip(),
-            "created_at": e.get("created_at") or "",
-            # ChatGPT sign-in entries: connection status + account label only,
-            # never the tokens themselves.
-            "oauth_connected": bool(oauth.get("access_token")),
-            "account": oauth.get("email") or "",
-        })
+def _masked_settings(request: Request) -> dict:
+    user_id = request.state.user_id
+    own = [mask_entry(e) for e in own_entries(user_id)]
+    if _private_claude_session(request) and private_claude_linked(user_id):
+        own.append({"id": CLAUDE_PROVIDER_ID, "label": PrivateClaude.label, "protocol": PrivateClaude.id,
+                    "service": "anthropic", "models": ", ".join(CLAUDE_MODEL_IDS.values()), "billing": "subscription",
+                    "oauth_connected": True, "shared": False})
+    # Shared rows: only an admin sees their key hint.
+    shared = [{**mask_entry(e, hint=request.state.is_admin), "shared": True}
+              for e in server_entries_for(user_id)]
     return {
-        "providers": out,
-        # Feeds the "Add provider" dropdown and the form placeholders.
-        # auth "oauth" = sign-in entries (no API key field in the form).
-        "protocols": [
-            {"id": pid, "label": conf["label"], "default_base_url": conf["base_url"],
-             "default_model": conf["default_model"], "auth": conf.get("auth", "key")}
-            for pid, conf in AI_PROTOCOLS.items()
-        ],
-        "can_edit": not is_guest,
+        "providers": own + shared,
+        # Feeds the "Add provider" dropdown and the form placeholders
+        # (protocols with auth "oauth" = sign-in entries, no API key field)
+        # plus the named presets (protocol + endpoint).
+        **protocol_choices(),
+        "can_edit": not request.state.is_guest,
     }
 
 
-def _require_editor(request: Request) -> str:
-    user = require_user(request)
-    if request.state.is_guest:
-        # The guest workspace is shared by everyone — a stored key would be
-        # spendable (though never readable) by any visitor.
-        raise HTTPException(status_code=403, detail="guest accounts cannot store API keys")
-    return user
+def _saved_entry(request: Request, user_id: str, provider_id: str) -> dict | None:
+    """A saved entry by the id the client knows it by: the account's own,
+    or, for an admin only, one of the server's shared entries."""
+    if is_server_id(provider_id):
+        if not request.state.is_admin:
+            return None
+        return next((e for e in load_server_ai()["providers"] if e.get("id") == provider_id), None)
+    return next((e for e in load_provider_entries(user_id) if e.get("id") == provider_id), None)
+
+
+def require_key_owner(request: Request) -> str:
+    """The id of an account that may keep its own keys and sign-ins (the AI
+    connections, the search and translation services). A guest account is a
+    throwaway anyone can mint (docs/dev/guests.md): it keeps nothing, keys
+    included, and uses the shared entries only."""
+    return require_personal_user_id(request, "guest accounts cannot store API keys")
 
 
 class AIProviderRequest(BaseModel):
-    protocol: str = ""      # "anthropic" | "openai" (required on add)
-    name: str | None = None      # display label; "" = protocol label
+    protocol: str = ""      # an API-key key of ai_protocols.PROTOCOLS (required on add)
+    name: str | None = None      # display label; "" = service / protocol label
     api_key: str | None = None   # required on add; omitted/empty on edit = keep
     base_url: str | None = None  # "" = protocol default
-    models: str | None = None    # comma-separated model names; "" = protocol default
+    models: str | None = None    # comma-separated model names; "" = none offered
     test_model: str | None = None  # model probes use (Test button / login check); "" = first model
-
-
-def _apply_provider_fields(entry: dict, payload: AIProviderRequest):
-    """Validate + copy the editable fields of a provider entry in place."""
-    oauth_entry = AI_PROTOCOLS.get(entry.get("protocol"), {}).get("auth") == "oauth"
-    if payload.name is not None:
-        entry["name"] = str(payload.name).strip()[:MAX_NAME_LEN]
-    # OAuth secrets and endpoints are owned by the sign-in flow. In
-    # particular, accepting an arbitrary base URL here would let a crafted API
-    # request redirect the bearer token on the next model or usage call.
-    if payload.api_key and not oauth_entry:  # never clears; delete the entry to drop a key
-        key = str(payload.api_key).strip()
-        if not key or len(key) > MAX_KEY_LEN or any(c.isspace() for c in key):
-            raise HTTPException(status_code=400, detail="invalid API key")
-        entry["api_key"] = key
-    if payload.base_url is not None and not oauth_entry:
-        url = str(payload.base_url).strip().rstrip("/")
-        if (url and not re.match(r"^https?://", url)) or len(url) > MAX_URL_LEN:
-            raise HTTPException(status_code=400, detail="base URL must start with http(s)://")
-        entry["base_url"] = url
-    if payload.models is not None:
-        models = str(payload.models).strip()
-        if len(models) > MAX_MODELS_LEN:
-            raise HTTPException(status_code=400, detail="model list too long")
-        entry["models"] = models
-    if payload.test_model is not None:
-        test_model = str(payload.test_model).strip()
-        if len(test_model) > 100:
-            raise HTTPException(status_code=400, detail="test model name too long")
-        entry["test_model"] = test_model
+    # How its calls are paid for, overriding the connection's own
+    # (ai_settings.billing_of): "api", "subscription", "local"; "" = none.
+    billing: str | None = None
 
 
 @router.get("/ai/usage")
-def ai_usage_summary(request: Request):
-    """Token usage of the signed-in account's AI calls, as the providers
-    reported it: totals for today / 7 days / 30 days / all kept rows, the
-    30-day split by kind (chat, translate, metadata, cite, test) and by
-    model. Guests have no providers, so theirs is always empty."""
-    user = require_user(request)
-    return ai_usage.summary(user)
+def ai_usage_summary(request: Request, period: Literal["week", "month", "year", "all"] = "month",
+                     kind: str = ""):
+    """Token usage and estimated cost of the signed-in account's AI calls,
+    as the providers reported them (ai_usage.summary): the unfiltered
+    windows (today, 7 days, 30 days, every row kept) and daily calendar,
+    for ``period`` the totals and the split by kind, and the split by model
+    of ``kind`` alone ("" = every kind); each counts object split by
+    billing. Calls through the
+    server's shared entries count here too, and ``allowance`` is their
+    24-hour allowance ({limit, used, exhausted}; None when no shared entry
+    applies — ai_settings.shared_allowance)."""
+    user_id = require_user_id(request)
+    if kind and kind not in ai_usage.KINDS:
+        raise HTTPException(status_code=400, detail="unknown kind")
+    return {**ai_usage.summary(user_id, period, kind), "allowance": shared_allowance(user_id)}
 
 
 @router.delete("/ai/usage")
 def ai_usage_reset(request: Request):
-    """Forget the account's usage rows (Settings → AI → Usage → Reset)."""
-    user = require_user(request)
-    return {"ok": True, "deleted": ai_usage.clear(user)}
+    """Forget the account's usage rows (Settings → AI → Usage → Reset) —
+    except the last 24 hours on shared entries, which the allowance counts."""
+    user_id = require_user_id(request)
+    return {"ok": True, "deleted": ai_usage.clear(user_id)}
 
 
 @router.get("/ai/settings")
-async def ai_settings_get(request: Request):
-    user = require_user(request)
-    return _masked_settings(user, request.state.is_guest)
+def ai_settings_get(request: Request):
+    require_user_id(request)
+    return _masked_settings(request)
 
 
 @router.post("/ai/providers")
-async def ai_provider_add(payload: AIProviderRequest, request: Request):
-    user = _require_editor(request)
-    entries = load_provider_entries(user)
-    if len(entries) >= MAX_PROVIDERS:
-        raise HTTPException(status_code=400, detail="too many providers")
-    if AI_PROTOCOLS.get(payload.protocol, {}).get("auth") == "oauth":
+def ai_provider_add(payload: AIProviderRequest, request: Request):
+    user_id = require_key_owner(request)
+    if _is_oauth_protocol(payload.protocol):
         raise HTTPException(status_code=400,
-                            detail="ChatGPT entries are created by signing in — use the Connect button")
-    if payload.protocol not in AI_PROTOCOLS:
-        raise HTTPException(status_code=400, detail="protocol must be 'anthropic' or 'openai'")
-    if not (payload.api_key or "").strip():
-        raise HTTPException(status_code=400, detail="API key required")
-    entry = {"id": new_provider_id(), "protocol": payload.protocol,
-             "name": "", "api_key": "", "base_url": "", "models": "",
-             "created_at": page_now()}
-    _apply_provider_fields(entry, payload)
-    entries.append(entry)
-    save_provider_entries(user, entries)
-    return _masked_settings(user, request.state.is_guest)
+                            detail="sign-in connections are created by signing in — use the Connect button")
+    entry = new_key_entry(payload, new_provider_id())
+
+    def add(entries):
+        if len(entries) >= MAX_PROVIDERS:
+            raise HTTPException(status_code=400, detail="too many providers")
+        entries.append(entry)
+    update_provider_entries(user_id, add)
+    return _masked_settings(request)
 
 
-@router.put("/ai/providers/{provider_id}")
-async def ai_provider_update(provider_id: str, payload: AIProviderRequest, request: Request):
-    user = _require_editor(request)
-    entries = load_provider_entries(user)
+def _own_entry(entries: list, provider_id: str) -> dict:
     entry = next((e for e in entries if e.get("id") == provider_id), None)
     if not entry:
         raise HTTPException(status_code=404, detail="provider not found")
-    # Protocol edits never cross the key/OAuth boundary — a sign-in entry stays
-    # a sign-in entry (name/models remain editable through this endpoint).
-    if (payload.protocol and payload.protocol in AI_PROTOCOLS
-            and AI_PROTOCOLS[payload.protocol].get("auth")
-                == AI_PROTOCOLS.get(entry.get("protocol"), {}).get("auth")):
-        entry["protocol"] = payload.protocol
-    _apply_provider_fields(entry, payload)
-    save_provider_entries(user, entries)
-    return _masked_settings(user, request.state.is_guest)
+    return entry
+
+
+@router.put("/ai/providers/{provider_id}")
+def ai_provider_update(provider_id: str, payload: AIProviderRequest, request: Request):
+    # A sign-in entry stays a sign-in entry (name/models remain editable
+    # here); shared entries are edited under /api/admin/ai-providers.
+    user_id = require_key_owner(request)
+    update_provider_entries(user_id, lambda entries: update_entry(_own_entry(entries, provider_id), payload))
+    return _masked_settings(request)
 
 
 @router.delete("/ai/providers/{provider_id}")
-async def ai_provider_delete(provider_id: str, request: Request):
-    user = _require_editor(request)
-    entries = [e for e in load_provider_entries(user) if e.get("id") != provider_id]
-    save_provider_entries(user, entries)
-    return _masked_settings(user, request.state.is_guest)
+def ai_provider_delete(provider_id: str, request: Request):
+    user_id = require_key_owner(request)
 
-
-def _is_oauth_entry(entry: dict) -> bool:
-    return AI_PROTOCOLS.get(entry.get("protocol"), {}).get("auth") == "oauth"
+    def drop(entries):
+        entries[:] = [e for e in entries if e.get("id") != provider_id]
+    update_provider_entries(user_id, drop)
+    return _masked_settings(request)
 
 
 def _no_credential(entry: dict) -> dict:
     """The in-body failure for an entry ``ai_runtime`` dropped: no key, or a
     ChatGPT sign-in whose refresh failed."""
-    return {"ok": False, "auth": True,
-            "error": "ChatGPT sign-in expired or disconnected — sign in again"
-            if _is_oauth_entry(entry)
+    return {"ok": False, "auth": True, "kind": "auth",
+            "error": "the sign-in expired or was disconnected — sign in again"
+            if _is_oauth_protocol(entry.get("protocol"))
             else "entry has no usable credential — set an API key or sign in again"}
+
+
+# The in-body failure of a sign-in whose token the provider refused while
+# its renewal can't reach the identity provider: no verdict on the sign-in.
+_RENEWAL_UNREACHABLE = {"ok": False, "auth": False, "kind": "unreachable",
+                        "error": "couldn't reach the sign-in service to renew the token — try again"}
+
+
+def _listing_detail(error: urllib.error.HTTPError) -> str:
+    """A settings form's line for a provider's error answer to a listing or
+    an inquiry: its status and words, and when it refuses this server's
+    network (net_proxy.refused_network), why and the proxy setting."""
+    refused = net_proxy.refused_network(error)
+    detail = _upstream_detail(error, 200)
+    return f"{detail} — {refused}. {net_proxy.REFUSED_HINT}" if refused else detail
+
+
+def _renewing(user_id: str, provider_id: str, conf: dict, call):
+    """``call(conf)``, and once more when the provider answers a sign-in's
+    token with a 401 and renewing it (ai_settings.renew_rejected) gives a
+    new one, which is set on ``conf`` itself. Raises
+    chatgpt_oauth.RefreshUnavailable when the renewal can't reach the
+    identity provider: the sign-in may well be fine."""
+    try:
+        return call(conf)
+    except (urllib.error.HTTPError, UpstreamError) as e:
+        if e.status != 401 or ai_protocols.of(conf).auth != "oauth":
+            raise
+        token = renew_rejected(user_id, provider_id, conf["api_key"])
+        if not token:
+            raise
+    conf["api_key"] = token
+    return call(conf)
 
 
 def _probe_model(entry: dict, fallback: str = "") -> str:
@@ -468,39 +860,229 @@ def _probe_model(entry: dict, fallback: str = "") -> str:
     cheap utility model), else the entry's first model."""
     return ((entry.get("test_model") or "").strip()
             or str(fallback or "").strip()[:100]
-            or entry_models(entry)[0])
+            or next(iter(entry_models(entry)), ""))
 
 
-def _probe_entry(user: str, entry: dict, fallback_model: str = "") -> dict:
+def _probe_entry(user_id: str, entry: dict, fallback_model: str = "", retry: bool = True,
+                 tools_model: str = "") -> dict:
     """One tiny live completion through a saved entry — answers "does this
     credential still work" without waiting for a real chat to 502. The result
-    is in-body ({ok, model, latency_ms} / {ok: False, error, auth}); `auth`
-    marks a broken credential (expired sign-in / rejected key) so the UI can
-    say "reconnect" instead of dumping the upstream body."""
+    is in-body ({ok, model, latency_ms} / {ok: False, error, auth, kind});
+    `auth` marks a broken credential (expired sign-in / rejected key), and
+    `kind` is ai_client.failure_kind, or ``no_model`` for an entry with no
+    model picked — the UI words the failure by its kind. With
+    ``tools_model`` (one of the entry's picked models) it checks whether
+    that model calls tools instead (_check_tools, "Check again"), stores
+    the verdict and returns it as ``tools`` ({ok, reason, at}); no verdict
+    is the usual in-body failure."""
     provider_id = entry.get("id")
     # An explicit probe is an explicit retry: drop the refresh backoff so a
     # ChatGPT entry re-attempts its token refresh now instead of reusing a
-    # stale token.
-    clear_refresh_backoff(user, provider_id)
-    rt = ai_runtime(user)
+    # stale token (``retry`` False: not this caller's to reset).
+    if retry:
+        clear_refresh_backoff(user_id, provider_id)
+    rt = ai_runtime(user_id)
     if provider_id not in rt["providers"]:
         return _no_credential(entry)
-    model = _probe_model(entry, fallback_model)
+    model = tools_model or _probe_model(entry, fallback_model)
+    if not model:
+        return {"ok": False, "model": "", "auth": False, "kind": "no_model",
+                "error": "no model picked — edit the connection and choose one"}
     started = time.time()
+    probe_entry = {"provider": provider_id, "model": model}
+    row = {**probe_entry, "id": f"{provider_id}:{model}"}  # the registry row _check_tools takes
+    verdict = None
     try:
         # Generous cap: reasoning models burn invisible tokens even on "ok".
-        probe_entry = {"provider": provider_id, "model": model}
-        _call_ai([{"role": "user", "content": 'Reply with the single word "ok".'}],
-                 "", probe_entry, rt, max_tokens=2048, timeout=45,
-                 on_usage=ai_usage.recorder("test", probe_entry, rt))
+        # rt's own conf: the call reads a renewed token from rt.
+        if tools_model:
+            verdict = _renewing(user_id, provider_id, rt["providers"][provider_id], lambda conf: _check_tools(
+                rt, row, ai_usage.recorder("test", probe_entry, rt), TOOL_CHECK_TEST_DEADLINE))
+        else:
+            _renewing(user_id, provider_id, rt["providers"][provider_id], lambda conf: _call_ai(
+                [{"role": "user", "content": 'Reply with the single word "ok".'}],
+                "", probe_entry, rt, max_tokens=2048, timeout=45,
+                on_usage=ai_usage.recorder("test", probe_entry, rt)))
+    except chatgpt_oauth.RefreshUnavailable:
+        return {**_RENEWAL_UNREACHABLE, "model": model}
     except Exception as e:
-        auth = isinstance(e, UpstreamError) and e.status in (401, 403)
-        return {"ok": False, "model": model, "error": str(e), "auth": auth}
-    return {"ok": True, "model": model, "latency_ms": int((time.time() - started) * 1000)}
+        kind = failure_kind(e)
+        return {"ok": False, "model": model, "error": str(e), "auth": kind == "auth", "kind": kind}
+    result = {"ok": True, "model": model, "latency_ms": int((time.time() - started) * 1000)}
+    if verdict is not None:
+        _tool_check_retry.pop(_tool_check_key(user_id, row["id"]), None)
+        stored = save_tool_check(user_id, provider_id, model, verdict, rt["providers"][provider_id])
+        result["tools"] = stored or {"reason": "", **verdict}
+    return result
+
+
+# --- Whether a model calls tools ---------------------------------------------
+# (docs/dev/ai.md, "Models that can't call tools") A chat with tools checks a (connection, model) once, before its first
+# reply: one streamed turn asking the model to call a trivial tool, over the
+# wire the chat would use. Any parsed tool call passes. A provider that
+# refuses the request for the tool (the same turn without it goes through),
+# or a model that answers in text, fails: its chats then go without tools.
+# Anything else (the key, a quota, the network, an empty reply, one cut off
+# at the cap, the deadline) is no verdict: nothing is stored, the chat
+# keeps its tools, and that model is not checked again for
+# TOOL_CHECK_RETRY_S. The verdicts live on the entries (ai_settings
+# tool_checks); Check again is Test's ``tools_model``.
+TOOL_CHECK = {
+    "name": "report_ok",
+    "description": "Report that this connection check went through.",
+    "parameters": {"type": "object", "properties": {"status": {"type": "string"}}, "required": ["status"]},
+}
+TOOL_CHECK_PROMPT = 'This is a connection check. Call the report_ok tool with status "ok"; do not reply in text.'
+TOOL_CHECK_DEADLINE = 30  # seconds, before a chat's first reply
+TOOL_CHECK_TEST_DEADLINE = 45  # Check again: as long as Test's own probe may take
+TOOL_CHECK_RETRY_S = 600
+_TOOL_CHECK_QUOTE = 80  # characters of a text reply the verdict quotes
+_NO_REASON = "it did not call the check tool"  # a stored "no tools" without a reason
+# One check at a time per model: a shared entry's by its registry id (every
+# account's chats read the same verdict), an own one's per account; and when
+# a check that got no verdict lets the next one run (time.monotonic()).
+_tool_check_locks: dict = {}
+_tool_check_retry: dict = {}
+_tool_check_guard = threading.Lock()
+
+
+def _tool_check_key(user_id: str, model_id: str):
+    return model_id if is_server_id(model_id) else (user_id, model_id)
+
+
+def _tool_check_lock(key) -> threading.Lock:
+    with _tool_check_guard:
+        return _tool_check_locks.setdefault(key, threading.Lock())
+
+
+def _tool_refusal(error: Exception) -> bool:
+    """Whether a provider error refuses the request itself, as a request
+    carrying a tool spec may be refused: a 4xx that is not about the key,
+    the rate, a timeout or the size."""
+    return (isinstance(error, UpstreamError) and 400 <= error.status < 500
+            and error.status not in (401, 403, 408, 413, 429) and failure_kind(error) != "too_long")
+
+
+def _check_turn(rt: dict, entry: dict, tools, wire: str, on_usage, ends: float) -> dict:
+    """One streamed turn of the check, read to its end: {called, text,
+    stop}. Raises TimeoutError once time.monotonic() passes ``ends``
+    before a tool call came. The clock is read on every line the provider
+    sends, keep-alives too (an SSE comment, Anthropic's ping), which yield
+    no event; the socket timeout covers silence."""
+    resp = _open_ai([{"role": "user", "content": TOOL_CHECK_PROMPT}], "", entry, rt, max_tokens=2048,
+                    timeout=max(1.0, ends - time.monotonic()), stream=True, tools=tools)
+    turn = {"called": False, "text": "", "stop": ""}
+
+    def lines():
+        for raw in resp:
+            if time.monotonic() > ends:
+                if turn["called"]:
+                    return
+                raise TimeoutError("the check took too long")
+            yield raw
+    try:
+        for kind, data in _sse_events(lines(), wire):
+            if kind == "tool":
+                turn["called"] = True
+            elif kind == "text":
+                turn["text"] += data
+            elif kind == "usage":
+                on_usage(data)
+            elif kind == "stop":
+                turn["stop"] = data
+    finally:
+        resp.close()
+    return turn
+
+
+def _check_tools(rt: dict, entry: dict, on_usage, deadline: float) -> dict:
+    """Whether the model of ``entry`` (a registry row) calls tools on its
+    connection: {"ok": True}, or {"ok": False, "reason"}, the provider's
+    words when it refused the tool, the start of the reply when the model
+    answered in text. Raises when there is no verdict, ``deadline``
+    seconds on included."""
+    ends = time.monotonic() + deadline
+    try:
+        turn = _check_turn(rt, entry, [TOOL_CHECK], _wire_protocol(rt, entry, [TOOL_CHECK]), on_usage, ends)
+    except UpstreamError as e:
+        if not _tool_refusal(e):
+            raise
+        # The same turn without the tool: a provider that answers it refused
+        # the tool, not the request (a model it doesn't know refuses both).
+        _check_turn(rt, entry, None, _protocol(rt, entry), on_usage, ends)
+        return {"ok": False, "reason": str(e)[:MAX_TOOL_REASON]}
+    if turn["called"]:
+        return {"ok": True}
+    if truncated_stop(turn["stop"]):
+        # Thinking that ran into the cap (a local server streams it as text).
+        raise RuntimeError(f"the reply was cut off ({turn['stop']}) before it called the check tool")
+    quote = " ".join(turn["text"].split())
+    if len(quote) > _TOOL_CHECK_QUOTE:
+        quote = quote[:_TOOL_CHECK_QUOTE - 1] + "…"
+    return {"ok": False, "reason": f"answered in text instead of calling the check tool: “{quote}”"}
+
+
+def _checked_tools(user_id: str, rt: dict, entry: dict, live: bool) -> str:
+    """Why a chat's tools are left out on the model of ``entry`` (its
+    registry row), "" when they go: the verdict on the row, else, for a
+    request that may check (``live``: not an integration token, which only
+    applies a stored one), the check run now under the model's lock and
+    stored. No verdict leaves the tools on, and so does a storage error: the
+    chat goes on either way. A refusal of this account's own (its allowance,
+    its calls open) is no verdict either, but starts no retry window, which
+    a shared entry's other accounts would wait out too: the chat's own call
+    is refused the same way."""
+    if entry.get("tools") is not None:
+        return "" if entry["tools"] else entry.get("tools_reason") or _NO_REASON
+    if not live:
+        return ""
+    key = _tool_check_key(user_id, entry["id"])
+    with _tool_check_lock(key):
+        try:
+            # Another chat may have checked it while this one waited.
+            verdict = stored_tool_check(user_id, entry["provider"], entry["model"])
+            if verdict is None:
+                if time.monotonic() < _tool_check_retry.get(key, 0):
+                    return ""
+                verdict = _check_tools(rt, entry, ai_usage.recorder("test", entry, rt), TOOL_CHECK_DEADLINE)
+                fresh = True
+            else:
+                fresh = False
+        except CallRefused as e:
+            log.info(f"[ai_chat] {entry['model']} not checked for tools ({e.detail}): they stay on")
+            return ""
+        except Exception as e:
+            log.info(f"[ai_chat] no verdict on whether {entry['model']} calls tools ({e}): they stay on, "
+                     f"checked again in {TOOL_CHECK_RETRY_S // 60} min")
+            _tool_check_retry[key] = time.monotonic() + TOOL_CHECK_RETRY_S
+            return ""
+        if fresh:
+            try:
+                save_tool_check(user_id, entry["provider"], entry["model"], verdict,
+                                rt["providers"][entry["provider"]])
+            except Exception as e:  # the chat goes on with the verdict it has
+                log.warning(f"[ai_chat] couldn't store the tool check of {entry['model']}: {e}")
+            if not verdict["ok"]:
+                log.info(f"[ai_chat] {entry['model']} on {entry['provider']} answers without tools: "
+                         f"{verdict['reason']}")
+    return "" if verdict["ok"] else verdict.get("reason") or _NO_REASON
+
+
+def _forget_tools(user_id: str, entry: dict) -> None:
+    """A chat with tools that the provider refused the way a tool is
+    refused: a stored 'calls tools' may be stale (a server restarted
+    without its tool parser), so it goes, and the next chat checks again."""
+    _tool_check_retry.pop(_tool_check_key(user_id, entry["id"]), None)
+    try:
+        if forget_tool_check(user_id, entry["provider"], entry["model"]):
+            log.info(f"[ai_chat] {entry['model']} refused a chat with tools: checked again on the next one")
+    except Exception as e:  # the failure being answered matters more
+        log.warning(f"[ai_chat] couldn't forget the tool check of {entry['model']}: {e}")
 
 
 class AIProviderTestRequest(BaseModel):
     model: str = ""  # client's preferred probe model (its effective metadata model)
+    tools_model: str = ""  # a picked model to check for tool calls instead ("Check again")
 
 
 # Sync def: the probe call runs in the threadpool.
@@ -508,197 +1090,94 @@ class AIProviderTestRequest(BaseModel):
 def ai_provider_test(provider_id: str, request: Request, payload: AIProviderTestRequest | None = None):
     """Live probe of one saved entry, for the settings list's Test button.
     The probe result comes back in-body — a failed probe is a successful test,
-    not an HTTP error."""
-    user = _require_editor(request)
-    entry = next((e for e in load_provider_entries(user) if e.get("id") == provider_id), None)
+    not an HTTP error. A shared entry (``server:<id>``) is an admin's to
+    test; its tokens count on the admin's account."""
+    user_id = require_key_owner(request)
+    entry = _saved_entry(request, user_id, provider_id)
     if not entry:
         raise HTTPException(status_code=404, detail="provider not found")
-    return _probe_entry(user, entry, payload.model if payload else "")
+    tools_model = (payload.tools_model if payload else "").strip()
+    if tools_model and tools_model not in entry_models(entry):
+        raise HTTPException(status_code=400, detail="that model is not picked on this connection")
+    return _probe_entry(user_id, entry, payload.model if payload else "", tools_model=tools_model)
 
 
-def _usage_window(raw: dict | None, name: str = "") -> dict | None:
-    if not isinstance(raw, dict):
-        return None
-    try:
-        used = max(0.0, min(100.0, float(raw.get("used_percent", 0))))
-    except (TypeError, ValueError):
-        return None
-    try:
-        seconds = max(0, int(raw.get("limit_window_seconds") or 0))
-    except (TypeError, ValueError):
-        seconds = 0
-    try:
-        reset_at = int(raw.get("reset_at") or 0)
-    except (TypeError, ValueError):
-        reset_at = 0
-    if not name:
-        if 4 * 3600 <= seconds <= 6 * 3600:
-            name = "5-hour"
-        elif 6 * 86400 <= seconds <= 8 * 86400:
-            name = "Weekly"
-        elif seconds:
-            name = f"{max(1, round(seconds / 3600))}-hour"
-        else:
-            name = "Usage"
-    return {
-        "name": name,
-        "used_percent": used,
-        "remaining_percent": max(0.0, 100.0 - used),
-        "window_seconds": seconds,
-        "reset_at": reset_at,
-    }
-
-
-def _chatgpt_usage_request(conf: dict) -> URLRequest:
-    """The ChatGPT subscription-usage request (Codex's account client's
-    .../backend-api/wham/usage, sibling of the .../codex model endpoint).
-    Always the administrator-controlled protocol endpoint, never a saved
-    entry value: OAuth entries cannot redirect their bearer token."""
-    base = str(AI_PROTOCOLS["chatgpt"]["base_url"]).rstrip("/")
-    account_base = base[:-len("/codex")] if base.endswith("/codex") else base
-    headers = {
-        "Authorization": f"Bearer {conf['api_key']}",
-        "Accept": "application/json",
-        "User-Agent": "codex-cli",
-    }
-    if conf.get("account_id"):
-        headers["ChatGPT-Account-Id"] = conf["account_id"]
-    return URLRequest(f"{account_base}/wham/usage", headers=headers, method="GET")
+def _entry_conf(entry: dict) -> dict:
+    """A saved entry's protocol and effective base URL: what tells its
+    service preset (and so its quota reader) apart."""
+    proto = ai_protocols.PROTOCOLS.get(entry.get("protocol"))
+    base = ((entry.get("base_url") or "").strip() or (proto.base_url if proto else "")).rstrip("/")
+    return {"protocol": entry.get("protocol"), "base_url": base}
 
 
 # Sync def: this read-only account call runs in FastAPI's threadpool.
 @router.post("/ai/providers/{provider_id}/usage")
 def ai_provider_usage(provider_id: str, request: Request):
-    """Return subscription allowance for a ChatGPT OAuth provider.
+    """What is left of a connection's plan, for any connection with a quota
+    reader (ai_protocols.quota_reader: a ChatGPT sign-in's own, OpenCode
+    Go's from its preset), as windows ({available, windows, plan_type}).
 
-    API-key protocols have no portable quota endpoint: OpenAI-compatible
+    Pay-per-token providers have no portable quota endpoint: OpenAI-compatible
     gateways and Anthropic-style services all expose different billing/admin
     APIs. Report that honestly instead of presenting token counts as quota.
     """
-    user = _require_editor(request)
-    entry = next((e for e in load_provider_entries(user) if e.get("id") == provider_id), None)
+    user_id = require_key_owner(request)
+    # A shared sign-in (``server:<id>``) is an admin's to ask about.
+    entry = _saved_entry(request, user_id, provider_id)
     if not entry:
         raise HTTPException(status_code=404, detail="provider not found")
-    if entry.get("protocol") != "chatgpt":
+    reader = ai_protocols.quota_reader(_entry_conf(entry))
+    if reader is None:
         return {"available": False,
                 "reason": "This API-key provider does not expose a standard remaining-usage percentage."}
 
-    clear_refresh_backoff(user, provider_id)
-    rt = ai_runtime(user)
-    conf = rt["providers"].get(provider_id)
+    signed_in = _is_oauth_protocol(entry.get("protocol"))
+    clear_refresh_backoff(user_id, provider_id)
+    conf = ai_runtime(user_id)["providers"].get(provider_id)
     if not conf:
         return {"available": False, "auth": True,
-                "reason": "Sign in with ChatGPT again to query usage."}
+                "reason": "Sign in again to query usage." if signed_in else "Set an API key to query usage."}
     try:
-        data = _model_catalog_json(_chatgpt_usage_request(conf))
+        data = _renewing(user_id, provider_id, conf, lambda c: ai_catalog.fetch_json(reader.account_usage_request(c)))
+    except chatgpt_oauth.RefreshUnavailable:
+        return {"available": False, "auth": False,
+                "reason": "Couldn't reach OpenAI to renew the sign-in — try again."}
     except urllib.error.HTTPError as e:
-        if e.code in (401, 403):
-            # Expired/revoked sign-in: an expected state, not a server error —
-            # report it in-body so the UI can say "reconnect".
+        kind = failure_kind(e)
+        refusal = reader.refusal(e.code) if kind != "blocked" else ""
+        if refusal:
+            # The key works but the plan doesn't cover it (OpenCode Go's 403).
+            return {"available": False, "auth": False, "reason": refusal}
+        if kind == "auth":
+            # Expired/revoked sign-in, a rejected key: an expected state, not
+            # a server error — report it in-body so the UI can say "reconnect".
             return {"available": False, "auth": True,
-                    "reason": "ChatGPT sign-in expired — sign in again in this entry's edit form."}
+                    "reason": "The sign-in expired — sign in again in this entry's edit form." if signed_in
+                    else "The provider rejected the API key — update it in this connection's form."}
+        if kind == "blocked":  # the server's network, not the sign-in
+            return {"available": False, "auth": False, "reason": f"Usage inquiry refused: {_listing_detail(e)}"}
         raise HTTPException(status_code=502,
                             detail=f"usage inquiry failed: {_upstream_detail(e, 200)}")
     except Exception as e:
         raise HTTPException(status_code=502, detail=f"usage inquiry failed: {e}")
     if not isinstance(data, dict):
         raise HTTPException(status_code=502, detail="usage inquiry returned invalid data")
-
-    rate = data.get("rate_limit")
-    rate = rate if isinstance(rate, dict) else {}
-    windows = [w for w in (
-        _usage_window(rate.get("primary_window")),
-        _usage_window(rate.get("secondary_window")),
-    ) if w]
-    for extra in data.get("additional_rate_limits") or []:
-        if not isinstance(extra, dict):
-            continue
-        extra_rate = extra.get("rate_limit") if isinstance(extra.get("rate_limit"), dict) else {}
-        window = _usage_window(extra_rate.get("primary_window"),
-                               str(extra.get("limit_name") or "Additional limit"))
-        if window:
-            windows.append(window)
-    return {
-        "available": bool(windows),
-        "plan_type": str(data.get("plan_type") or ""),
-        "windows": windows,
-        "credits": data.get("credits") if isinstance(data.get("credits"), dict) else None,
-        "reason": "" if windows else "The provider returned no usage windows.",
-    }
+    usage = reader.account_usage(data)
+    return {"available": bool(usage["windows"]), **usage,
+            "reason": "" if usage["windows"] else "The provider returned no usage windows."}
 
 
-# Fallback when the live listing fails on a connected entry (offline, backend
-# hiccup): models the ChatGPT backend has been known to serve.
-_CHATGPT_MODEL_FALLBACK = [
-    "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna",
-    "gpt-5.5", "gpt-5.4", "gpt-5.4-mini",
-]
-# GET {base}/models gates its answer on the caller's version — keep in rough
-# sync with a current Codex CLI release so new models show up.
-_CHATGPT_CLIENT_VERSION = "0.146.0"
-_MODEL_CATALOG_TIMEOUT = 5
-
-
-def _model_catalog_json(req: URLRequest) -> dict:
-    """Fetch one model catalog with a short, UI-friendly timeout."""
-    with urlopen(req, timeout=_MODEL_CATALOG_TIMEOUT) as resp:
-        return json.loads(resp.read())
-
-
-def _models_list_request(protocol: str, key: str, base: str) -> URLRequest:
-    """GET /v1/models for an API-key protocol — the free way to check a
-    credential (it 401s on a dead key without spending tokens)."""
-    if protocol == "anthropic":
-        return URLRequest(f"{base}/v1/models?limit=100",
-                          headers={
-                              "x-api-key": key,
-                              "anthropic-version": "2023-06-01",
-                              "Accept": "application/json",
-                              "User-Agent": "Gamma/model-catalog",
-                          })
-    return URLRequest(f"{base}/v1/models", headers={
-        "Authorization": f"Bearer {key}",
-        "Accept": "application/json",
-        "User-Agent": "Gamma/model-catalog",
-    })
-
-
-def _chatgpt_model_catalog(user: str, provider_id: str = "") -> list:
-    """Live model list from the ChatGPT (codex) backend, Codex CLI's own
-    listing call: GET {base}/models?client_version=… with the OAuth bearer.
-    Needs a connected entry — the list is account-gated; falls back to the
-    known-good list only when the fetch itself fails."""
-    providers = ai_runtime(user)["providers"]
+def _signed_in_conf(user_id: str, provider_id: str, proto) -> dict:
+    """A sign-in protocol's model list is account-gated: the named connected
+    entry's, else (the pre-connect "Add" form has no entry yet) any
+    connected entry's of that protocol. There is no fallback list."""
+    providers = ai_runtime(user_id)["providers"]
     conf = providers.get(provider_id)
-    if not conf or conf.get("protocol") != "chatgpt":
-        # Pre-connect "Add key" form has no entry yet — any connected one will do.
-        conf = next((c for c in providers.values() if c.get("protocol") == "chatgpt"), None)
+    if not conf or conf.get("protocol") != proto.id:
+        conf = next((c for c in providers.values() if c.get("protocol") == proto.id), None)
     if not conf:
-        raise HTTPException(status_code=400,
-                            detail="sign in with ChatGPT first — the model list comes from your account")
-    try:
-        req = URLRequest(
-            f"{conf['base_url']}/models?client_version={_CHATGPT_CLIENT_VERSION}",
-            headers={
-                "Authorization": f"Bearer {conf['api_key']}",
-                "chatgpt-account-id": conf.get("account_id", ""),
-                "originator": "codex_cli_rs",
-            })
-        data = _model_catalog_json(req)
-        listed, hidden = [], []
-        for m in data.get("models") or []:
-            slug = str(m.get("slug") or "").strip()
-            vis = m.get("visibility") or "list"
-            if not slug or vis == "none":  # "none" = not usable by this account
-                continue
-            (hidden if vis == "hide" else listed).append(slug)
-        # `hide` marks picker-hidden but usable slugs — offer them after the
-        # listed ones rather than dropping them.
-        models = list(dict.fromkeys(listed + hidden))
-        return models or _CHATGPT_MODEL_FALLBACK
-    except Exception as e:
-        log.warning(f"[ai] chatgpt model listing failed, using fallback: {e}")
-        return _CHATGPT_MODEL_FALLBACK
+        raise HTTPException(status_code=400, detail="sign in first — the model list comes from your account")
+    return conf
 
 
 class ModelCatalogRequest(BaseModel):
@@ -708,42 +1187,77 @@ class ModelCatalogRequest(BaseModel):
     base_url: str | None = None
 
 
-# Sync def: the upstream /v1/models fetch runs in the threadpool.
+# Sync def: the upstream listing fetch runs in the threadpool.
 @router.post("/ai/model-catalog")
 def ai_model_catalog(payload: ModelCatalogRequest, request: Request):
-    """Model names offered by a provider, for the settings form's model picker.
-    API protocols are asked live (GET /v1/models with the entry's key); the
-    ChatGPT backend is asked via Codex CLI's listing call with the OAuth
-    token (known-good fallback list when not connected)."""
-    user = _require_editor(request)
+    """Model names offered by a provider, for the settings form's model
+    picker, asked live (ai_catalog.list_models): an API-key protocol with the
+    typed key or the saved entry's (none for a local server's preset or a
+    custom endpoint: ai_settings.key_optional), a sign-in protocol with a
+    connected entry's token. An admin editing a shared entry names it by its
+    ``server:<id>``. ``facts`` gives each model's {context, images, price}
+    (ai_catalog.listing_facts; price only for a connection paid per
+    token)."""
+    user_id = require_key_owner(request)
     entry = {}
     protocol = payload.protocol
     if payload.provider_id:
-        entry = next((e for e in load_provider_entries(user) if e.get("id") == payload.provider_id), None) or {}
+        entry = _saved_entry(request, user_id, payload.provider_id) or {}
         protocol = protocol or entry.get("protocol")
-    if protocol == "chatgpt":
-        return {"models": _chatgpt_model_catalog(user, payload.provider_id)}
-    if protocol not in AI_PROTOCOLS:
+    proto = ai_protocols.PROTOCOLS.get(protocol)
+    if not proto:
         raise HTTPException(status_code=400, detail="unknown protocol")
-    key = (payload.api_key or "").strip() or (entry.get("api_key") or "").strip()
-    if not key:
-        raise HTTPException(status_code=400, detail="enter the API key first, then load the model list")
-    base = ((payload.base_url if payload.base_url is not None else entry.get("base_url") or "").strip()
-            or AI_PROTOCOLS[protocol]["base_url"]).rstrip("/")
+    if proto.auth == "oauth":
+        conf = _signed_in_conf(user_id, payload.provider_id, proto)
+    else:
+        key = (payload.api_key or "").strip() or (entry.get("api_key") or "").strip()
+        base = ((payload.base_url if payload.base_url is not None else entry.get("base_url") or "").strip()
+                or proto.base_url).rstrip("/")
+        if not key and not key_optional({"protocol": proto.id, "base_url": base}):
+            raise HTTPException(status_code=400, detail="enter the API key first, then load the model list")
+        conf = {"protocol": proto.id, "api_key": key, "base_url": base, "name": ""}
+    # A key the provider refuses is the form's problem (400); a sign-in's
+    # listing failing is the upstream's (502).
+    status = 502 if proto.auth == "oauth" else 400
     try:
-        data = _model_catalog_json(_models_list_request(protocol, key, base))
+        models = ai_catalog.list_models(conf)
     except urllib.error.HTTPError as e:
-        raise HTTPException(status_code=400, detail=f"model list failed: {_upstream_detail(e, 200)}")
+        raise HTTPException(status_code=status, detail=f"model list failed: {_listing_detail(e)}")
     except Exception as e:
-        raise HTTPException(status_code=400, detail=f"model list failed: {e}")
-    ids = [str(m.get("id") or "") for m in (data.get("data") or []) if m.get("id")]
-    if protocol == "openai":
-        # The account listing includes embeddings/audio/image models the chat
-        # endpoint can't use — keep the conversational families.
-        ids = [i for i in ids
-               if re.match(r"^(gpt-|o\d|chatgpt-)", i)
-               and not re.search(r"embed|whisper|tts|audio|image|dall-e|moderation|transcribe|realtime|search", i)]
-    return {"models": sorted(set(ids))}
+        raise HTTPException(status_code=status, detail=f"model list failed: {e}")
+    billing = billing_of({**entry, "id": payload.provider_id, "protocol": proto.id, "base_url": conf["base_url"]})
+    return {"models": [m["id"] for m in models], "facts": ai_catalog.listing_facts(conf, models, billing)}
+
+
+# Sync def: the listing / catalog fetches run in the threadpool.
+@router.get("/ai/model-info")
+def ai_model_info(request: Request, model: str = ""):
+    """What the chat needs to know about a chat model ("<provider id>:<model>";
+    "" = the default one), asked live (ai_catalog): {model, context_window,
+    source, efforts, efforts_source, speeds, speeds_source}. context_window
+    (the context ring) is null when neither the provider's listing nor
+    models.dev knows it; efforts are the reasoning-effort levels it takes,
+    lowest first ([] = no effort control, null = unknown — the chat offers
+    /ai/models' efforts); speeds are the service tiers it may run at,
+    cheapest first ([] = no speed control); images says whether it reads
+    pictures (false: the chat leaves them out; null = unknown, sent)."""
+    rt = ai_runtime(require_user_id(request), private_chat=_private_claude_session(request))
+    m = next((x for x in rt["models"] if x["id"] == model), None) or rt["default"]
+    conf = rt["providers"].get(m["provider"]) if m else None
+    if not conf:
+        return {"model": "", "context_window": None, "source": "", "efforts": None, "efforts_source": "",
+                "speeds": [], "speeds_source": "", "images": None, "images_source": ""}
+    window, source = ai_catalog.context_window(m["provider"], conf, m["model"])
+    efforts, efforts_source = ai_catalog.reasoning_efforts(m["provider"], conf, m["model"])
+    if efforts is not None:
+        efforts = [e for e in EFFORT_ORDER if e in efforts]
+    speeds, speeds_source = ai_catalog.speed_tiers(m["provider"], conf, m["model"])
+    images, images_source = ai_catalog.image_input(m["provider"], conf, m["model"])
+    return {"model": m["model"], "context_window": window or None, "source": source,
+            "efforts": efforts, "efforts_source": efforts_source,
+            "speeds": speeds, "speeds_source": speeds_source,
+            "images": images, "images_source": images_source,
+            **{k:m[k] for k in ("display_name", "resolved_model") if k in m}}
 
 
 class AIHealthRequest(BaseModel):
@@ -757,40 +1271,54 @@ class AIHealthRequest(BaseModel):
 def ai_health(payload: AIHealthRequest, request: Request):
     """Startup connection check for one provider entry, so a broken credential
     surfaces at login instead of as a failed chat later. "ping" spends no
-    tokens: OAuth entries ask the subscription usage endpoint, API keys list
-    /v1/models — both 401 on a dead credential. "test" runs the same tiny
-    completion as the Test button (through the entry's test model). Always
-    answers in-body: {configured, ok, auth?, error?, ...}."""
-    user = require_user(request)
-    entries = load_provider_entries(user)
+    tokens (Protocol.ping_request: API keys list the models, sign-ins ask the
+    quota endpoint) — it 401s on a dead credential, after a sign-in's token
+    was renewed once (_renewing). "test" runs the same tiny completion as
+    the Test button (through the entry's test model). Always
+    answers in-body: {configured, ok, auth?, error?, ...}. The entries are
+    the ones the account can use: its own, then the server's shared ones."""
+    user_id = require_user_id(request)
+    entries = own_entries(user_id) + server_entries_for(user_id)
     entry = (next((e for e in entries if e.get("id") == payload.provider_id), None)
              or (entries[0] if entries else None))
     if not entry:
         return {"configured": False, "ok": True}
     result = {"configured": True, "provider_id": entry.get("id"), "mode": payload.mode,
-              "provider_name": (entry.get("name") or "").strip()
-              or AI_PROTOCOLS.get(entry.get("protocol"), {}).get("label") or entry.get("protocol")}
+              "provider_name": provider_label(entry),
+              "provider_auth": "oauth" if _is_oauth_protocol(entry.get("protocol")) else "key"}
+    # A shared sign-in's refresh backoff is the admin's to reset: every
+    # account's login runs this check, and a dead shared grant must not be
+    # retried once per login.
+    retry = request.state.is_admin or not is_server_id(entry.get("id"))
     if payload.mode == "test":
-        return {**result, **_probe_entry(user, entry, payload.model)}
-    clear_refresh_backoff(user, entry.get("id"))
-    conf = ai_runtime(user)["providers"].get(entry.get("id"))
+        return {**result, **_probe_entry(user_id, entry, payload.model, retry=retry)}
+    if retry:
+        clear_refresh_backoff(user_id, entry.get("id"))
+    conf = ai_runtime(user_id)["providers"].get(entry.get("id"))
     if not conf:
         return {**result, **_no_credential(entry)}
+    reader = None
     try:
-        if conf["protocol"] == "chatgpt":
-            _model_catalog_json(_chatgpt_usage_request(conf))
-        else:
-            _model_catalog_json(_models_list_request(conf["protocol"], conf["api_key"], conf["base_url"]))
+        # A connection with a quota asks its quota endpoint, which checks the
+        # key against the plan too (OpenCode's listing answers without one).
+        reader = ai_protocols.quota_reader(conf)
+        _renewing(user_id, entry.get("id"), conf, lambda c: ai_catalog.fetch_json(
+            reader.account_usage_request(c) if reader else ai_protocols.of(c).ping_request(c)))
+    except chatgpt_oauth.RefreshUnavailable:
+        return {**result, **_RENEWAL_UNREACHABLE}
     except urllib.error.HTTPError as e:
-        if e.code in (401, 403):
-            return {**result, "ok": False, "auth": True, "error": _upstream_detail(e, 200)}
+        refusal = reader.refusal(e.code) if reader and failure_kind(e) != "blocked" else ""
+        if refusal:
+            return {**result, "ok": False, "auth": True, "kind": "auth", "error": refusal}
+        if failure_kind(e) == "auth":
+            return {**result, "ok": False, "auth": True, "kind": "auth", "error": _upstream_detail(e, 200)}
         if e.code in (404, 405):
             # An OpenAI-compatible gateway without /v1/models — can't verify
             # for free; don't cry wolf.
             return {**result, "ok": True, "unverified": True}
-        return {**result, "ok": False, "auth": False, "error": _upstream_detail(e, 200)}
+        return {**result, "ok": False, "auth": False, "kind": failure_kind(e), "error": _upstream_detail(e, 200)}
     except Exception as e:
-        return {**result, "ok": False, "auth": False, "error": str(e)[:200]}
+        return {**result, "ok": False, "auth": False, "kind": failure_kind(e), "error": str(e)[:200]}
     return {**result, "ok": True}
 
 
@@ -802,19 +1330,27 @@ def ai_health(payload: AIHealthRequest, request: Request):
 # "network error" mid-reply and nothing reaches the server log. A tool loop
 # over a long context is quiet for exactly that long while the model thinks.
 KEEPALIVE_INTERVAL = 15.0
+# Lines a relayed stream holds for a client that reads slower than they come.
+RELAY_LINES = 64
 
 
-def keepalive_lines(lines, what="ai", interval=KEEPALIVE_INTERVAL):
+def keepalive_lines(lines, what="ai", interval=KEEPALIVE_INTERVAL, abandoned=None, inbox=None):
     """Relay the NDJSON line generator ``lines`` from a worker thread and put a
     ``{"ping": 1}`` line in every gap longer than ``interval`` seconds, so an
     idle proxy or browser keeps the response open while the provider is still
     thinking. Clients skip ping lines. When the consumer goes away before
     the source ends (the Stop button, or the connection dropped anyway), the
     worker stops the source at its next yield — the same point the plain
-    generator would have been abandoned at — and the log says so."""
-    q = queue.Queue(maxsize=64)
+    generator would have been abandoned at — and the log says so. The
+    ``abandoned`` event (made here when not given) is set then: a source
+    that waits between yields (a tool call waiting on its approval card)
+    watches it to give up. ``inbox`` is the bounded queue the lines pass
+    through (made here when not given): a caller that keeps it can add lines
+    from other threads with ``put_nowait`` while the source is busy between
+    yields (a helper's status in ai_chat)."""
+    q = inbox if inbox is not None else queue.Queue(maxsize=RELAY_LINES)
     done = object()
-    abandoned = threading.Event()
+    abandoned = abandoned if abandoned is not None else threading.Event()
 
     def put(item):
         while not abandoned.is_set():
@@ -861,243 +1397,76 @@ def keepalive_lines(lines, what="ai", interval=KEEPALIVE_INTERVAL):
                         f"connection dropped — a proxy idle timeout?)")
 
 
-# --- PDF translation ----------------------------------------------------------
-# Backs the viewer's translated view: the frontend segments a page into
-# paragraph blocks (frontend/src/pdf/pdfTranslate.js) and sends their TEXT here;
-# geometry never leaves the client. Translations are cached per (user, target
-# language, model, source text) — IN MEMORY only, deliberately: nothing is
-# persisted to disk, the cache just makes retries, re-shows and halted-job
-# resumes free until the server restarts.
+class WatchedStream(StreamingResponse):
+    """A streaming response that sets ``gone`` the moment its client leaves
+    (Stop, a dropped connection), and in any case once it ends. Starlette
+    hears a client leave at once (its disconnect listener, which runs under
+    uvicorn's ASGI spec 2.3) but only cancels its send loop: the relay
+    behind it (keepalive_lines) is closed whenever it is collected, and its
+    own ``abandoned`` event can wait that long. A tool call waiting on its
+    approval card watches ``gone``, so it gives up at once."""
 
-# Allowlisted target languages (code → name spliced into the prompt). Mirrored
-# in frontend/src/app/prefs.js TRANSLATE_LANGS — keep the two in sync.
-TRANSLATE_LANGS = {
-    "en": "English", "zh-CN": "Simplified Chinese", "zh-TW": "Traditional Chinese",
-    "ja": "Japanese", "ko": "Korean", "de": "German", "fr": "French",
-    "es": "Spanish", "pt": "Portuguese", "it": "Italian", "ru": "Russian",
-}
+    def __init__(self, content, gone: threading.Event, **kwargs):
+        super().__init__(content, **kwargs)
+        self.gone = gone
 
-_TRANSLATE_PROMPT = (
-    "You translate paragraphs extracted from an academic paper into {lang}. "
-    "The user message is a JSON array of strings; each string is one paragraph, "
-    "heading, or caption. Reply with ONLY a JSON array of strings of the SAME "
-    "length and order — element i is the translation of element i. No code "
-    "fences, no commentary. Rules: keep inline math, LaTeX, numbers, symbols, "
-    "variable names, citation markers like [12], and URLs exactly as written; "
-    "keep the register of an academic paper; translate headings as headings. "
-    "Return a string unchanged when it is already in the target language or is "
-    "pure math/code."
-)
+    async def listen_for_disconnect(self, receive) -> None:
+        await super().listen_for_disconnect(receive)
+        self.gone.set()
 
-_TRANSLATE_MAX_TEXTS = 200      # paragraphs per request (a page is ~10–50)
-_TRANSLATE_MAX_CHARS = 60000    # total source chars per request
-_TRANSLATE_STREAM_INTERVAL = 0.05  # min seconds between streamed partial lines (~20 paints/s)
-# In-memory LRU: key (see _translate_key) → translated text. Process-wide,
-# never written to disk; a restart simply starts cold. The lock matters:
-# requests run in FastAPI's threadpool and the viewer fires several in
-# parallel, so touches and evictions would otherwise race.
-_TRANSLATE_CACHE: "OrderedDict[str, str]" = OrderedDict()
-_TRANSLATE_CACHE_CAP = 5000     # cached paragraphs kept in memory (LRU)
-_TRANSLATE_LOCK = threading.Lock()
-
-
-def _cache_get(keys: list) -> dict:
-    """LRU-touching lookup: {key: translation} for every key already cached."""
-    with _TRANSLATE_LOCK:
-        hits = {}
-        for k in keys:
-            if k in _TRANSLATE_CACHE:
-                _TRANSLATE_CACHE.move_to_end(k)
-                hits[k] = _TRANSLATE_CACHE[k]
-        return hits
-
-
-def _cache_put(key: str, text: str):
-    with _TRANSLATE_LOCK:
-        _TRANSLATE_CACHE[key] = text
-        _TRANSLATE_CACHE.move_to_end(key)
-        while len(_TRANSLATE_CACHE) > _TRANSLATE_CACHE_CAP:
-            _TRANSLATE_CACHE.popitem(last=False)
-
-
-class AITranslateRequest(BaseModel):
-    texts: list = Field(default_factory=list)  # source paragraphs, viewer order
-    lang: str = "zh-CN"   # target language code (TRANSLATE_LANGS key)
-    model: str = ""       # model registry id; "" = the user's default
-    effort: str = ""      # reasoning effort; "" = provider default (param omitted)
-    # NDJSON stream: {"i": [indices], "text": partial} lines as the model
-    # writes each paragraph (the viewer types them into the page), then the
-    # same final {"translations", "model", "cached"} object as the plain reply.
-    stream: bool = False
-
-
-def _translate_key(user: str, lang: str, model: str, text: str) -> str:
-    # Keyed on the bare model NAME (not the registry id): registry ids embed
-    # the provider-entry id, which changes when a key is re-added — the cached
-    # translation shouldn't die with it. The username scopes the shared
-    # in-memory dict per account.
-    return hashlib.sha256(f"{user}\x00{lang}\x00{model}\x00{text}".encode()).hexdigest()
-
-
-def _parse_translation_array(reply: str, n: int) -> list:
-    """The model's reply as a list of n strings — tolerates code fences and
-    prose around the array, nothing else."""
-    s = (reply or "").strip()
-    i, j = s.find("["), s.rfind("]")
-    if i < 0 or j <= i:
-        raise ValueError("no JSON array in reply")
-    arr = json.loads(s[i:j + 1])
-    if not isinstance(arr, list) or len(arr) != n:
-        raise ValueError(f"expected {n} translations, got {len(arr) if isinstance(arr, list) else 'non-list'}")
-    return ["" if t is None else str(t) for t in arr]
-
-
-# Sync def: the AI call runs in the threadpool.
-@router.post("/ai/translate")
-def ai_translate(payload: AITranslateRequest, request: Request):
-    user = require_user(request)
-    lang = payload.lang
-    if lang not in TRANSLATE_LANGS:
-        raise HTTPException(status_code=400, detail="unsupported target language")
-    texts = payload.texts
-    if not isinstance(texts, list) or not texts or len(texts) > _TRANSLATE_MAX_TEXTS:
-        raise HTTPException(status_code=400, detail=f"texts must be 1–{_TRANSLATE_MAX_TEXTS} strings")
-    if any(not isinstance(t, str) for t in texts):
-        raise HTTPException(status_code=400, detail="texts must be strings")
-    if sum(len(t) for t in texts) > _TRANSLATE_MAX_CHARS:
-        raise HTTPException(status_code=413, detail="too much text in one request")
-
-    rt = require_ai_runtime(user)
-    entry = _resolve_model(rt, payload.model)
-    model_name = entry["model"]
-
-    keys = [_translate_key(user, lang, model_name, t) for t in texts]
-    # hits: key → translation, for every paragraph that won't need the model.
-    # Filled from the cache now and from the provider reply below; the final
-    # response reads texts the map doesn't cover (whitespace-only paragraphs)
-    # verbatim.
-    hits = _cache_get(keys)
-
-    # Whitespace-only paragraphs never reach the model; every other cache miss
-    # goes upstream in ONE call (duplicates collapsed), as a JSON array both ways.
-    miss, queued = [], set()
-    for i, t in enumerate(texts):
-        if keys[i] not in hits and keys[i] not in queued and t.strip():
-            queued.add(keys[i])
-            miss.append(i)
-    if not miss:
-        out = [hits.get(k, texts[i]) for i, k in enumerate(keys)]
-        final = {"translations": out, "model": entry["id"], "cached": True}
-        if not payload.stream:
-            return final
-        return StreamingResponse(iter([json.dumps(final) + "\n"]),
-                                 media_type="application/x-ndjson")
-
-    miss_texts = [texts[i] for i in miss]
-    system = _TRANSLATE_PROMPT.format(lang=TRANSLATE_LANGS[lang])
-    effort = _resolve_effort(payload.effort)
-
-    def user_turn(batch):
-        return [{"role": "user", "content": json.dumps(batch, ensure_ascii=False)}]
-
-    def budget(batch):
-        # Output roughly tracks input length (CJK ≈ 1 token/char); the
-        # generous floor covers JSON overhead and reasoning models whose
-        # thinking spends from the same budget.
-        return min(30000, 8000 + 2 * sum(len(t) for t in batch))
-
-    count_usage = ai_usage.recorder("translate", entry, rt)
-
-    def call(batch):
-        return _call_ai(user_turn(batch), system, entry, rt, effort=effort,
-                        max_tokens=budget(batch), timeout=180, on_usage=count_usage)
-
-    def stream_call(batch):
-        """The same call, streamed: yields ("partial", text-so-far) as the
-        reply arrives, then ("reply", full text)."""
-        resp = _open_ai(user_turn(batch), system, entry, rt, effort=effort,
-                        max_tokens=budget(batch), timeout=180, stream=True)
-        acc = ""
+    async def __call__(self, scope, receive, send) -> None:
         try:
-            for text in _sse_deltas(resp, _protocol(rt, entry), count_usage):
-                acc += text
-                yield ("partial", acc)
+            await super().__call__(scope, receive, send)
         finally:
-            resp.close()
-        yield ("reply", acc)
+            self.gone.set()
 
-    def finish(reply):
-        """Parse the batch reply (salvaging a miscounted array paragraph by
-        paragraph), fill the cache, and build the final response object."""
-        try:
-            translated = _parse_translation_array(reply, len(miss_texts))
-        except ValueError as e:
-            # The provider answered but the array is off — models sometimes
-            # merge or drop an element. Salvage paragraph by paragraph (a
-            # 1-element array can't misalign) instead of failing the chunk;
-            # a paragraph that still won't translate comes back VERBATIM, so
-            # the viewer shows the original there instead of erroring. The
-            # single-paragraph calls run concurrently — sequential salvage of
-            # a 6-paragraph chunk would take 6 model round-trips.
-            log.warning(f"[ai_translate] {e} — salvaging per paragraph")
 
-            def salvage(t):
-                try:
-                    return _parse_translation_array(call([t]), 1)[0]
-                except Exception as e2:
-                    log.warning(f"[ai_translate] paragraph salvage failed: {e2}")
-                    return t
+# --- Online search services (Settings → AI → Tool usage → Online search) -----
+# Which service searches the general web, and the keys (write-only like the
+# AI keys: GET masks them) — gamma/search_services.py.
 
-            with ThreadPoolExecutor(max_workers=min(4, len(miss_texts))) as pool:
-                translated = list(pool.map(salvage, miss_texts))
-        for i, t in zip(miss, translated):
-            hits[keys[i]] = t
-            if t and t != texts[i]:  # identity fallbacks stay uncached so a retry can improve them
-                _cache_put(keys[i], t)
-        out = [hits.get(k, texts[i]) for i, k in enumerate(keys)]
-        return {"translations": out, "model": entry["id"], "cached": False}
+class SearchServiceRequest(BaseModel):
+    fields: dict = Field(default_factory=dict)  # {field id: value}; empty secret = keep
 
-    if not payload.stream:
-        try:
-            reply = call(miss_texts)
-        except Exception as e:
-            log.warning(f"[ai_translate] {e}")
-            raise HTTPException(status_code=502, detail=f"translation failed: {e}")
-        return finish(reply)
 
-    # Streamed: element j of the batch reply belongs to every request index
-    # sharing its key (duplicates were collapsed into one upstream element).
-    slots = {}
-    for i, k in enumerate(keys):
-        if k in queued:
-            slots.setdefault(k, []).append(i)
-    targets = [slots[keys[i]] for i in miss]
+class SearchEngineRequest(BaseModel):
+    engine: str
 
-    def ndjson():
-        shown = {}  # j -> partial text already sent
-        last = 0.0
-        reply = ""
-        try:
-            for kind, data in stream_call(miss_texts):
-                if kind == "reply":
-                    reply = data
-                    break
-                now = time.monotonic()
-                if now - last < _TRANSLATE_STREAM_INTERVAL:
-                    continue
-                last = now
-                parts = _partial_json_strings(data)
-                for j, t in enumerate(parts[:len(miss_texts)]):
-                    if t and shown.get(j) != t:
-                        shown[j] = t
-                        yield json.dumps({"i": targets[j], "text": t}, ensure_ascii=False) + "\n"
-            yield json.dumps(finish(reply), ensure_ascii=False) + "\n"
-        except Exception as e:
-            log.warning(f"[ai_translate] {e}")
-            yield json.dumps({"error": f"translation failed: {e}"}) + "\n"
 
-    return StreamingResponse(keepalive_lines(ndjson(), "ai_translate"),
-                             media_type="application/x-ndjson")
+@router.get("/ai/search-services")
+def search_services_get(request: Request):
+    user_id = require_user_id(request)
+    return search_services.masked(user_id, can_edit=not request.state.is_guest)
+
+
+@router.put("/ai/search-services/engine")
+def search_engine_set(payload: SearchEngineRequest, request: Request):
+    user_id = require_key_owner(request)
+    search_services.set_engine(user_id, payload.engine)
+    return search_services.masked(user_id, can_edit=True)
+
+
+@router.put("/ai/search-services/{service}")
+def search_service_save(service: str, payload: SearchServiceRequest, request: Request):
+    user_id = require_key_owner(request)
+    search_services.save(user_id, service, payload.fields)
+    return search_services.masked(user_id, can_edit=True)
+
+
+@router.delete("/ai/search-services/{service}")
+def search_service_remove(service: str, request: Request):
+    user_id = require_key_owner(request)
+    search_services.remove(user_id, service)
+    return search_services.masked(user_id, can_edit=True)
+
+
+# Sync def: the service call runs in the threadpool.
+@router.post("/ai/search-services/{service}/test")
+def search_service_test(service: str, request: Request):
+    """One small search with the stored settings: {ok, text} or {ok: false,
+    error}, in the body like the AI provider test."""
+    user_id = require_key_owner(request)
+    return search_services.test(user_id, service)
 
 
 # --- Voice dictation ----------------------------------------------------------
@@ -1110,20 +1479,6 @@ _TRANSCRIBE_FALLBACK = "whisper-1"
 _TRANSCRIBE_MAX_BYTES = 25 * 1024 * 1024  # OpenAI's audio upload limit
 
 
-def _multipart_body(fields: dict, filename: str, content_type: str, data: bytes):
-    """Encode fields + one file as multipart/form-data (urllib has no helper)."""
-    boundary = secrets.token_hex(16)
-    parts = []
-    for name, value in fields.items():
-        parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"\r\n\r\n{value}\r\n'.encode())
-    parts.append(
-        f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="{filename}"\r\n'
-        f"Content-Type: {content_type}\r\n\r\n".encode() + data + b"\r\n"
-    )
-    parts.append(f"--{boundary}--\r\n".encode())
-    return b"".join(parts), f"multipart/form-data; boundary={boundary}"
-
-
 # Sync def: the provider upload runs in the threadpool.
 @router.post("/ai/transcribe")
 def ai_transcribe(request: Request, file: UploadFile = File(...),
@@ -1133,15 +1488,11 @@ def ai_transcribe(request: Request, file: UploadFile = File(...),
     chat's current model-registry id, so dictation billing follows the chat's
     provider when that entry speaks the OpenAI protocol. `model` and
     `language` (ISO-639-1, "" = auto-detect) come from Settings → AI chat."""
-    user = require_user(request)
-    rt = require_ai_runtime(user)
-    hinted = rt["providers"].get((model_hint or "").split(":", 1)[0])
-    conf = hinted if hinted and hinted["protocol"] == "openai" else next(
-        (c for c in rt["providers"].values() if c["protocol"] == "openai"), None)
-    if not conf:
-        raise HTTPException(status_code=503,
-                            detail="Voice input needs an OpenAI API-key provider (Settings → AI providers) — "
-                                   "Anthropic and ChatGPT sign-in entries don't offer transcription.")
+    user_id = require_user_id(request)
+    proto, conf = transcriber_for(user_id, model_hint)
+    # Transcription is billed on the entry's key but reports no tokens: it is
+    # not metered, only refused once a shared entry's allowance is used up.
+    _check_allowance(conf)
     audio = file.file.read(_TRANSCRIBE_MAX_BYTES + 1)
     if not audio:
         raise HTTPException(status_code=400, detail="empty recording")
@@ -1159,17 +1510,12 @@ def ai_transcribe(request: Request, file: UploadFile = File(...),
         candidates.append(_TRANSCRIBE_FALLBACK)
     detail = ""
     for model in candidates:
-        fields = {"model": model, **({"language": language} if language else {})}
-        body, content_type = _multipart_body(
-            fields, filename, file.content_type or "application/octet-stream", audio)
-        req = URLRequest(f"{conf['base_url']}/v1/audio/transcriptions", data=body, headers={
-            "Authorization": f"Bearer {conf['api_key']}",
-            "Content-Type": content_type,
-        })
+        req = proto.transcription_request(conf, model, language, filename,
+                                          file.content_type or "application/octet-stream", audio)
         try:
             with urlopen(req, timeout=120) as resp:
                 data = json.loads(resp.read())
-            return {"text": (data.get("text") or "").strip(), "model": model}
+            return {"text": proto.transcript(data), "model": model}
         except urllib.error.HTTPError as error:
             detail = _upstream_detail(error)
             log.warning(f"[transcribe] {model}: {detail}")
@@ -1184,266 +1530,828 @@ def ai_transcribe(request: Request, file: UploadFile = File(...),
     raise HTTPException(status_code=502, detail=f"transcription failed — {detail}")
 
 
-# --- ChatGPT subscription sign-in (OAuth PKCE, Codex CLI's flow) --------------
-# start → the browser opens auth.openai.com; after login it is redirected to
-# http://localhost:1455/auth/callback (which fails to load — nothing listens
-# there when Gamma runs remotely). The user pastes that URL into complete,
-# which redeems the code with the stashed PKCE verifier and stores the tokens
-# on a provider entry. See gamma/chatgpt_oauth.py.
+# --- subscription sign-ins (OAuth PKCE) ------------------------------------
+# ChatGPT through Codex CLI's flow (gamma/chatgpt_oauth.py), Gemini through
+# Gemini CLI's (gamma/gemini_oauth.py): each sign-in protocol's adapter names
+# its flow module (``Protocol.oauth``), which keeps a sign-in from start until
+# the server has its code — caught from the redirect on this machine, or
+# (ChatGPT) through the device code the form's status calls poll — else the
+# user pastes the address the redirect failed to load, or the code Google
+# shows. complete then stores the tokens on a provider entry.
 
-_OAUTH_STATES: dict = {}  # state -> {"verifier", "at"} — in-memory, 15 min TTL
-_OAUTH_STATE_TTL = 900
-
-# Last-resort models seeded on a fresh connect when even the live listing
-# fails; freely editable per entry afterwards.
-_CHATGPT_DEFAULT_MODELS = "gpt-5.6-sol, gpt-5.6-terra"
-
-
-@router.post("/ai/oauth/chatgpt/start")
-async def chatgpt_auth_start(request: Request):
-    _require_editor(request)
-    now = time.time()
-    for k in [k for k, v in _OAUTH_STATES.items() if now - v["at"] > _OAUTH_STATE_TTL]:
-        del _OAUTH_STATES[k]
-    state, verifier, url = chatgpt_oauth.start_auth()
-    _OAUTH_STATES[state] = {"verifier": verifier, "at": now}
-    return {"auth_url": url, "state": state}
+class SignInStart(BaseModel):
+    local: bool = False   # the page runs at a loopback address
+    device: bool = False  # also ask for a device code where the provider has them
 
 
-class ChatGPTAuthComplete(BaseModel):
+class SignInStatus(BaseModel):
     state: str = ""
-    callback: str = ""      # pasted redirect URL (or a bare authorization code)
+
+
+class SignInComplete(BaseModel):
+    state: str = ""
+    callback: str = ""      # pasted redirect URL (or a bare code); "" once status is ready
     provider_id: str = ""   # existing entry to reconnect; "" creates a new one
     name: str = ""
     models: str = ""
 
 
-@router.post("/ai/oauth/chatgpt/complete")
-async def chatgpt_auth_complete(payload: ChatGPTAuthComplete, request: Request):
-    user = _require_editor(request)
-    st = _OAUTH_STATES.pop(payload.state, None)
-    if not st or time.time() - st["at"] > _OAUTH_STATE_TTL:
-        raise HTTPException(status_code=400,
-                            detail="sign-in session expired — hit 'Open ChatGPT sign-in' again")
+def _same_machine(request: Request, claimed: bool) -> bool:
+    """Whether the browser runs on this server's machine: the page says it is
+    at a loopback address, and the request came from loopback too. (A reverse
+    proxy on the same host passes the second test, never the first.)"""
     try:
-        code = chatgpt_oauth.parse_callback(payload.callback, payload.state)
-        oauth = chatgpt_oauth.exchange_code(code, st["verifier"])
+        ip = ipaddress.ip_address(request.client.host if request.client else "")
+    except ValueError:
+        return False
+    mapped = getattr(ip, "ipv4_mapped", None)
+    return claimed and (ip.is_loopback or bool(mapped and mapped.is_loopback))
+
+
+def signin_flow(protocol: str):
+    """The flow module of a sign-in protocol (its ``begin``, ``status`` and
+    ``redeem``); 404 for a protocol that is no sign-in."""
+    proto = ai_protocols.PROTOCOLS.get(protocol)
+    if not proto or proto.auth != "oauth":
+        raise HTTPException(status_code=404, detail="no such sign-in")
+    return proto.oauth
+
+
+def begin_signin(protocol: str, owner, request: Request, payload: SignInStart | None) -> dict:
+    """Start a sign-in for ``owner``: an account name (its own entry), or
+    ``("server", <admin>)`` for a shared entry (routers/admin.py). Returns
+    {auth_url, state, local, device}."""
+    flow = signin_flow(protocol)
+    payload = payload or SignInStart()
+    return flow.begin(owner, local=_same_machine(request, payload.local), device=payload.device)
+
+
+def signin_status(protocol: str, owner, state: str) -> dict:
+    """{ready, error} of a sign-in ``owner`` started (a due device code is
+    polled here)."""
+    return signin_flow(protocol).status(owner, state)
+
+
+def redeem_signin(protocol: str, owner, state: str, callback: str) -> dict:
+    """The tokens of a sign-in ``owner`` started (400 otherwise): the ones the
+    server caught, else the pasted redirect URL's code. The state belongs to
+    whoever started it — another account, or the same admin's own-entry
+    form, can't redeem it (and so can't attach that login's tokens
+    elsewhere)."""
+    flow = signin_flow(protocol)
+    try:
+        return flow.redeem(owner, state, callback)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=400, detail=f"token exchange failed: {e}")
 
-    entries = load_provider_entries(user)
+
+def new_signin_entry(protocol: str, entry_id: str, oauth: dict, name: str, models: str) -> dict:
+    return {"id": entry_id, "protocol": protocol,
+            "name": name.strip()[:MAX_NAME_LEN] or ai_protocols.PROTOCOLS[protocol].entry_name,
+            "api_key": "", "base_url": "",
+            "models": models.strip()[:MAX_MODELS_LEN], "created_at": page_now(), "oauth": oauth}
+
+
+def reconnect_signin_entry(entry: dict, oauth: dict, name: str, models: str) -> None:
+    """New tokens on an existing sign-in entry; a non-blank name or model
+    list replaces the stored one."""
+    entry["oauth"] = oauth
+    if name.strip():
+        entry["name"] = name.strip()[:MAX_NAME_LEN]
+    if models.strip():
+        entry["models"] = models.strip()[:MAX_MODELS_LEN]
+
+
+def seeded_signin_models(user_id: str, entry_id: str) -> str:
+    """A new sign-in's first models, asked live from the account through
+    ``user_id``'s runtime (the tokens must be stored first); "" when the
+    listing fails — they are then picked in the entry's form."""
+    try:
+        live = [m["id"] for m in ai_catalog.list_models(ai_runtime(user_id)["providers"][entry_id])]
+    except Exception:
+        live = []
+    return ", ".join(live[:2])[:MAX_MODELS_LEN]
+
+
+# Sync def: asking for a device code is a network round trip.
+@router.post("/ai/oauth/{protocol}/start")
+def signin_start(protocol: str, request: Request, payload: SignInStart | None = None):
+    return begin_signin(protocol, require_key_owner(request), request, payload)
+
+
+# Sync def: a due device code is polled with OpenAI.
+@router.post("/ai/oauth/{protocol}/status")
+def signin_wait(protocol: str, payload: SignInStatus, request: Request):
+    return signin_status(protocol, require_key_owner(request), payload.state)
+
+
+# Sync def: the code exchange (with Gemini, the account's setup too) and the
+# model listing are network round trips.
+@router.post("/ai/oauth/{protocol}/complete")
+def signin_complete(protocol: str, payload: SignInComplete, request: Request):
+    user_id = require_key_owner(request)
+    oauth = redeem_signin(protocol, user_id, payload.state, payload.callback)
+    # Every write below is a read-modify-write of the list as it is THEN
+    # (update_provider_entries): a key added in another tab during the
+    # network calls stays.
     if payload.provider_id:
-        entry = next((e for e in entries if e.get("id") == payload.provider_id), None)
-        if not entry or entry.get("protocol") != "chatgpt":
-            raise HTTPException(status_code=404, detail="provider not found")
-        entry["oauth"] = oauth
-        if payload.name.strip():
-            entry["name"] = payload.name.strip()[:MAX_NAME_LEN]
-        if payload.models.strip():
-            entry["models"] = payload.models.strip()[:MAX_MODELS_LEN]
-    else:
+        def reconnect(entries):
+            entry = _own_entry(entries, payload.provider_id)
+            if entry.get("protocol") != protocol:
+                raise HTTPException(status_code=404, detail="provider not found")
+            reconnect_signin_entry(entry, oauth, payload.name, payload.models)
+        update_provider_entries(user_id, reconnect)
+        return _masked_settings(request)
+    entry = new_signin_entry(protocol, new_provider_id(), oauth, payload.name, payload.models)
+
+    def add(entries):
         if len(entries) >= MAX_PROVIDERS:
             raise HTTPException(status_code=400, detail="too many providers")
-        entry = {
-            "id": new_provider_id(),
-            "protocol": "chatgpt",
-            "name": payload.name.strip()[:MAX_NAME_LEN] or "ChatGPT",
-            "api_key": "",
-            "base_url": "",
-            "models": payload.models.strip()[:MAX_MODELS_LEN],
-            "created_at": page_now(),
-            "oauth": oauth,
-        }
         entries.append(entry)
-        if not entry["models"]:
-            # Seed the model list live from the account instead of a
-            # hardcoded (quickly stale) default. Tokens must be stored first —
-            # the listing call reads them back through ai_runtime.
-            save_provider_entries(user, entries)
-            try:
-                live = _chatgpt_model_catalog(user, entry["id"])
-            except Exception:
-                live = []
-            entry["models"] = ", ".join(live[:2])[:MAX_MODELS_LEN] or _CHATGPT_DEFAULT_MODELS
-    save_provider_entries(user, entries)
-    return _masked_settings(user, request.state.is_guest)
+    update_provider_entries(user_id, add)
+    if not entry["models"]:
+        # Seed the model list live from the account (the tokens stored
+        # first: the listing reads them back through ai_runtime).
+        models = seeded_signin_models(user_id, entry["id"])
+        if models:
+            def seed(entries):
+                for e in entries:
+                    if e.get("id") == entry["id"] and not e.get("models"):
+                        e["models"] = models
+            update_provider_entries(user_id, seed)
+    return _masked_settings(request)
 
 
+# --- Private Claude Code account --------------------------------------------
+
+class ClaudeAccountState(BaseModel):
+    # Validate manually so malformed values (especially authorization codes)
+    # are not echoed in FastAPI's validation response.
+    state: Any = None
+
+
+class ClaudeAccountCode(ClaudeAccountState):
+    code: Any = Field(default=None, repr=False)
+
+
+_claude_account_lock = threading.Lock()
+
+
+def _claude_account_owner(request: Request) -> str:
+    owner = require_key_owner(request)
+    if not _private_claude_session(request):
+        raise HTTPException(404, "Private Claude account integration is disabled")
+    return owner
+
+
+def _claude_worker_call(owner, action, **fields):
+    if not claude_worker.allowed(owner):
+        raise HTTPException(404, "Private Claude account integration is disabled")
+    try:
+        return claude_worker.request(owner, action, **fields)
+    except OSError:
+        raise HTTPException(503, "Private Claude account worker unavailable") from None
+    except ValueError:
+        raise HTTPException(400, "Claude account request did not complete") from None
+
+
+def _claude_state(payload):
+    if not isinstance(payload.state, str) or not 1 <= len(payload.state) <= 128:
+        raise HTTPException(400, "Invalid Claude sign-in state")
+    return payload.state
+
+
+@router.get("/ai/claude-account/status")
+def claude_account_status(request: Request):
+    owner = _claude_account_owner(request)
+    if not claude_worker.allowed(owner):
+        return {"enabled": False, "connected": False}
+    with _claude_account_lock:
+        result = _claude_worker_call(owner, "status")
+        linked = get_pref(owner, CLAUDE_ACCOUNT_PREF_KEY)[0] is True
+        if linked and result.get("connected") is False:
+            set_pref(owner, CLAUDE_ACCOUNT_PREF_KEY, False)
+        return {"enabled": result.get("enabled") is True, "connected": linked and result.get("connected") is True}
+
+
+@router.post("/ai/claude-account/start")
+def claude_account_start(request: Request):
+    result = _claude_worker_call(_claude_account_owner(request), "start")
+    state, url = result.get("state"), result.get("auth_url")
+    if not isinstance(state, str) or not claude_worker.valid_auth_url(url):
+        raise HTTPException(503, "Claude CLI did not provide a supported sign-in link")
+    return JSONResponse({"state": state, "auth_url": url}, headers={"Cache-Control": "no-store"})
+
+
+@router.post("/ai/claude-account/complete")
+def claude_account_complete(payload: ClaudeAccountCode, request: Request):
+    owner = _claude_account_owner(request)
+    if not claude_worker.valid_code(payload.code):
+        raise HTTPException(400, "Invalid Claude authorization code")
+    with _claude_account_lock:
+        result = _claude_worker_call(owner, "complete", state=_claude_state(payload), code=payload.code)
+        if result.get("connected") is not True:
+            raise HTTPException(400, "Claude account request did not complete")
+        set_pref(owner, CLAUDE_ACCOUNT_PREF_KEY, True)
+        return {**_masked_settings(request), "connected": True}
+
+
+@router.post("/ai/claude-account/cancel")
+def claude_account_cancel(payload: ClaudeAccountState, request: Request):
+    result = _claude_worker_call(_claude_account_owner(request), "cancel", state=_claude_state(payload))
+    return {"cancelled": result.get("cancelled") is True}
+
+
+@router.post("/ai/claude-account/test")
+def claude_account_test(request: Request):
+    result = _claude_worker_call(_claude_account_owner(request), "test")
+    return {"ok": result.get("ok") is True}
+
+
+@router.post("/ai/claude-account/disconnect")
+def claude_account_disconnect(request: Request):
+    owner = _claude_account_owner(request)
+    with _claude_account_lock:
+        result = _claude_worker_call(owner, "disconnect")
+        if result.get("connected") is not False:
+            raise HTTPException(400, "Claude account request did not complete")
+        set_pref(owner, CLAUDE_ACCOUNT_PREF_KEY, False)
+        return {**_masked_settings(request), "connected": False}
 
 
 # Providers whose backend refused native input_file parts — skip the wasted
 # upload on later requests. In-memory: a restart retries native once.
 _NATIVE_PDF_REJECTED: set = set()
 
+# Room left beside the reply cap for the estimate's error when a
+# conversation is fitted to the model's window before it is sent.
+_ESTIMATE_SLACK = 2048
+
+
+def _cache_key(user_id: str, ws: str, payload) -> str:
+    """One opaque id per conversation for the providers' prompt caches: the
+    chat bucket under the account and workspace, hashed so neither reaches
+    the provider."""
+    bucket = payload.chat_key or payload.page_id or "home"
+    return hashlib.sha256(f"{user_id}\0{ws}\0{bucket}".encode()).hexdigest()[:32]
+
+
+def _next_drop(drop: int, history: int) -> int:
+    """The next larger number of oldest turns to leave out: two more, then
+    doubling, never past the history's length."""
+    return min(history, max(drop + 2, drop * 2))
+
+
+def _smaller_quote(budget: int, wanted: int) -> int:
+    """The next smaller budget for what a message points at, once no earlier
+    turn is left to leave out: half of what it takes now (``wanted`` is the
+    budget that would cut none of it), never below MIN_PASSAGE_BUDGET. 0
+    when it can't give any more."""
+    taken = min(budget, wanted)
+    return max(MIN_PASSAGE_BUDGET, taken // 2) if taken > MIN_PASSAGE_BUDGET else 0
+
+
+def _shortened(payload, scope: dict) -> dict | None:
+    """The stream's ``{"shortened"}`` report: the passages and attached
+    blocks this message pointed at that went short (ai_context
+    gather_inputs' ``items``), the budget they shared, and the one the
+    request asked for — more when the window fit shrank it. None when
+    everything went whole."""
+    quoted = scope.get("quoted") or {}
+    if not quoted.get("items"):
+        return None
+    return {"items": quoted["items"], "budget": quoted["budget"], "asked": passage_budget(payload)}
+
+
+def _chat_scope(request: Request, ws: str, user_id: str, payload, runtime=None, entry=None, effort: str = "",
+                can_ask: bool = True) -> dict:
+    """The tool scope of a chat request: what its tools reach and what the
+    agent prompt names — a folder chat's folder by id, with its path as it
+    reads (404 when the id is no folder of ``ws``). ``runtime`` /
+    ``entry`` are the connection the chat answers on (absent for a context
+    export): search_web may search through it (gamma/search_services.py).
+    ``permissions`` is the state of every tool permission for this request
+    (ai_tools.tool_states): asking tools are armed only when the request
+    can show an approval card (``can_ask``: a streamed chat of a signed-in
+    account), and the tool loop turns an ask into allow once the user
+    allows it for the chat."""
+    names = []
+    if payload.agent_scope == "folder" and payload.folder:
+        with connect_pages_db(ws) as conn:
+            names = folder_path(conn, payload.folder)
+        if not names:
+            raise HTTPException(404, "That folder no longer exists")
+    states = tool_states(payload.permissions, granted=payload.granted, can_ask=can_ask and bool(user_id))
+    web = {}
+    if states.get("web_search") != "off":
+        engine = search_services.web_engine(user_id, runtime, entry)
+        web["web_engine"] = engine
+        if engine == "ai":
+            web["ai_search"] = {"runtime": runtime, "entry": entry, "effort": effort}
+    # The person behind the request, when it is their own: a guest or a share
+    # link has no browser to hand a blocked fetch to and no publisher
+    # sign-ins. Only a live reply can wait on the card a handoff shows.
+    personal = (user_id if not request.state.is_guest
+                and not request.query_params.get("share") else None)
+    return {**web, "type": payload.agent_scope, "folder": payload.folder, "folder_path": PATH_SEP.join(names),
+            "page_id": payload.page_id, "read_chars": payload.read_char_limit,
+            "permissions": states,
+            # The agent prompt's approvals sentence stays once the conversation
+            # allowed a tool, so it reads the same (ai_tools.agent_system).
+            "granted": list(payload.granted),
+            "context_pages": list(payload.pages),
+            # What edit_block mode "selection" rewrites (labels S1, S2…).
+            "note_selections": request_note_selections(payload),
+            "actor": user_id, "can_write": can_write(request), "can_comment": can_comment(request),
+            # What a block or a comment the chat makes says of who made it
+            # (agents.stamp): Gamma AI, or a token's connection that drives it.
+            "agent": agents.stamp(agents.of_request(request) or agents.gamma(), request.state.user or ""),
+            # The skills a message may run and load_skill may load
+            # (gamma/skills.py): the account's own only in its own session,
+            # the built-ins alone for a guest, a share link or an integration
+            # token, so no other reader of a conversation, nor its context
+            # export, reaches a private skill's instructions.
+            "skills": skills.catalog(user_id, bool(personal) and not is_token(request)),
+            # Bound inside fetch_paper and fetch_url: streamed tools run in a
+            # separate thread, which does not inherit the request's ContextVars.
+            # Journal sign-ins are on or off (a part of fetching, not a call to approve).
+            "publisher_user": (personal if permission_state(payload.permissions, "publisher_cookies", False) != "off"
+                               else None),
+            # The account a blocked fetch_paper hands to the user's browser
+            # (gamma/fetch_handoff.py), whose delivered PDFs fetch_paper and
+            # fetch_url read.
+            "handoff_user": personal,
+            # The requests this reply's fetch_paper calls asked for: a reply
+            # its client left lets them go (ai_chat's agent_ndjson).
+            "handoffs": [],
+            # Whether such a fetch waits on its card inside this reply
+            # (ai_agent.PaperWait): the prompt tells the model which it is.
+            "paper_wait": bool(payload.paper_wait and can_ask and personal),
+            # Whether read_paper is offered: a long document read by a
+            # helper whose own conversation carries the windows.
+            "delegates": bool(payload.delegate_reads),
+            # Whether show_page and export are offered (ai_tools.available,
+            # ``needs: "app"``): a live reply to the person's own app, which
+            # acts on them while it streams.
+            "app": bool(payload.shows_pages and can_ask and user_id and not is_token(request)),
+            "paper_save": {key: payload.paper_save.get(key, True) is not False
+                           for key in ("allow_oa", "save_copy", "fetch_metadata")},
+            # This turn's reads, {block_id: full text}: what an edit_block
+            # replace merges from (ai_tools.notes_seen).
+            "read_texts": {}}
+
+
+def _chat_tools(payload, scope: dict) -> list | None:
+    """The armed tool specs: the scope decides which tools exist, the
+    permission toggles pick the subset — None (or no scope) is a plain chat.
+    Where the scope cannot write (a viewer, a read-scope token) no mutating
+    tool is armed, and no writing tool where it cannot comment (a read-scope
+    token); search_web only with a web engine."""
+    valid_scope = payload.agent_scope in ("folder", "page") and (
+        payload.agent_scope != "page" or payload.page_id)
+    if not valid_scope:
+        return None
+    specs = agent_tools(payload.agent_scope, scope["permissions"], payload.read_char_limit,
+                        can_write=scope["can_write"], can_comment=scope["can_comment"], has=available(scope))
+    if scope.get("pictures") is False:
+        # A model that reads text only can't look at what these answer with.
+        specs = [s for s in specs if s["name"] not in PICTURE_TOOLS]
+    return specs or None
+
+
+def _request_pictures(ws: str, payload, scope: dict, pictures_ok: bool, budget: int) -> tuple[list, int]:
+    """``(pictures, left_out)``: the request's ``images`` resolved once per
+    request (kept on the scope: the prompt is built again for every trim
+    of the window) and how many past the budget were not, and the earlier
+    turns' pictures put back on their history items
+    (``ai_pictures.history_pictures``), both under the request's
+    ``budget``. Nothing for a model that reads text only."""
+    if "pictures_resolved" not in scope:
+        resolved = ([], 0)
+        if pictures_ok:
+            with connect_pages_db(ws) as conn:
+                resolved = ai_pictures.request_pictures(ws, conn, payload.images, budget)
+                ai_pictures.history_pictures(ws, conn, payload.history, budget)
+        scope["pictures_resolved"] = resolved
+    return scope["pictures_resolved"]
+
+
+def _chat_prompt(ws: str, payload, scope: dict, tools, allow_native: bool, drop: int = 0,
+                 pictures_ok: bool = True, quote_budget: int | None = None):
+    """The request's turns, system prompt and native files, with the
+    ``drop`` oldest history items left out — what /ai/chat sends and
+    /ai/chat/context exports. Returns ``(pdf_b64s, messages, system,
+    coverage, pictures)``; ``pictures`` are the ``(media_type, base64)``
+    parts riding with the last user turn: the user's own pictures and the
+    context's (selection crops, attached handwriting, area highlights),
+    fitted to the request's budget in that order (gamma/ai_pictures.py);
+    the turn's text names each one. ``pictures_ok`` false (a model that
+    reads text only) sends none and says how many were left out.
+    ``quote_budget`` sizes what the message points at (the request's
+    ``passage_budget`` unless the window fit shrank it); what it cut is
+    kept on the scope as ``quoted`` (ai_context.gather_inputs). A
+    ``skill`` the scope's catalog does not hold is skills.SkillGone."""
+    catalog = scope.get("skills") or []
+    if payload.skill and not skills.find(catalog, payload.skill["id"]):
+        raise skills.SkillGone(payload.skill)
+    crops = []
+    quote_budget = quote_budget or passage_budget(payload)
+    quoted = {"budget": quote_budget}
+    pdf_b64s, context, coverage, message_context, document_pdfs = _gather_inputs(
+        ws, payload, allow_native, crops=crops if pictures_ok else None, notes_seen=scope.get("read_texts"),
+        quote_budget=quote_budget, quoted=quoted)
+    # The tools and the agent prompt know what the context already holds
+    # (read_page never repeats it; the prompt names the pages to read).
+    scope["coverage"] = coverage
+    scope["quoted"] = quoted
+    located = next((c["selection"]["passages"] for c in coverage if c.get("selection")), None)
+    budget = payload.max_pictures  # the model's field clamps it (1 … MAX_BUDGET, default DEFAULT_BUDGET)
+    own, own_left_out = _request_pictures(ws, payload, scope, pictures_ok, budget)
+    groups = [("user", own)] + [(g, [c for c in crops if c["group"] == g]) for g in ai_pictures.GROUP_ORDER[1:]]
+    kept, left_out = ai_pictures.fit(groups, budget)
+    if own_left_out:
+        left_out["user"] = left_out.get("user", 0) + own_left_out
+    if pictures_ok:
+        lines = ai_pictures.label_lines(kept, left_out, budget)
+    else:
+        attached = len([v for v in (payload.images or []) if v])
+        lines = (f"[{attached} picture(s) left out: this model reads text only]" if attached else "")
+    # The coverage says how many area pictures went, after the budget.
+    for entry in coverage:
+        if "area_pictures" in entry:
+            entry["area_pictures"] = len([k for k in kept if k["group"] == "area"
+                                          and k.get("page_id") == entry.get("page_id")])
+    # Agent chats replay each saved reply's tool calls/results so the
+    # model keeps what it already listed/read/changed across turns.
+    # The pages' PDFs ride with the document context on the oldest kept turn,
+    # the uploaded ones with this message (the wires' pdf_b64s). A chat that
+    # reads the web is told today's date on its oldest turn, never in the
+    # system prompt, which no message may change (agent_system).
+    dated = DATED_TOOLS & {t["name"] for t in tools or ()}
+    messages = _build_messages(payload, context, with_tools=bool(tools), located=located,
+                               message_context=message_context, drop_turns=drop, picture_lines=lines,
+                               files=document_pdfs, quote_budget=quote_budget,
+                               date_line=f"Today is {page_now()[:10]} (UTC)." if dated else "", skills=catalog,
+                               replay=replayed)
+    # A custom prompt always applies; the built-in one only when there's a document
+    documents = context or pdf_b64s or document_pdfs
+    system = (payload.system or "").strip()[:8000] or (_SYSTEM_PROMPT if documents else "")
+    # Appended whenever a document is in context, custom system prompt or
+    # not: the clickable-citation link shape (docs/dev/pdf_citations.md),
+    # the text the MCP adapter's instructions share.
+    if documents:
+        system += "\n\n" + CITATION_PROMPT
+    # Always: the fences the reply view draws as figures (docs/dev/diagrams.md).
+    system = (system + "\n\n" if system else "") + FIGURE_PROMPT
+    if tools:
+        system = ((system + "\n\n" if system else "")
+                  + agent_system(scope, scope["permissions"],
+                                 (payload.agent_system or "").strip()[:8000]))
+    return pdf_b64s, messages, system, coverage, ai_pictures.parts(kept)
+
+
+class AIApprovalAnswer(BaseModel):
+    decision: Literal["once", "chat", "always", "deny"]
+    # With "deny": what the user wants the assistant to do instead.
+    note: str = Field(default="", max_length=ai_permissions.MAX_NOTE)
+
+
+@router.post("/ai/approvals/{approval_id}")
+def ai_approval_answer(approval_id: str, payload: AIApprovalAnswer, request: Request):
+    """The user's decision on a tool call waiting on its approval card in
+    their chat (gamma/ai_permissions.py): run it this once, for the rest of
+    the conversation, from now on, or not at all. Authenticated like the
+    chat itself; only the account whose chat asked can answer. 404 when no
+    approval of theirs waits under that id: answered already, timed out,
+    or its chat was stopped."""
+    require_ws(request)
+    if not ai_permissions.answer(approval_id, request.state.user_id or "", payload.decision, payload.note):
+        raise HTTPException(404, "This approval is no longer waiting")
+    return {"ok": True}
+
+
+class AISteer(BaseModel):
+    id: str = Field(min_length=1, max_length=64)   # the client's id of the queued message
+    text: str = Field(default="", max_length=ai_steer.MAX_TEXT)
+    images: list = Field(default_factory=list, max_length=ai_pictures.MAX_BUDGET)
+
+
+@router.post("/ai/chat/steer/{reply_id}")
+def ai_chat_steer(reply_id: str, payload: AISteer, request: Request):
+    """A message the user hands to their chat reply while it runs (Steer,
+    gamma/ai_steer.py): it joins the conversation at the reply's next
+    boundary, and the stream's ``{"steered"}`` line says when. Authenticated
+    like the chat; only the account whose reply it is can steer it. 404 when
+    no reply of theirs runs under that id: it ended, and the client sends
+    the message as the next one."""
+    require_ws(request)
+    if not payload.text.strip() and not payload.images:
+        raise HTTPException(422, "Nothing to send")
+    if not ai_steer.push(reply_id, request.state.user_id or "", payload.model_dump()):
+        raise HTTPException(404, "This reply is no longer running")
+    return {"ok": True}
+
+
+class AIRevert(BaseModel):
+    kind: Literal["edit", "create", "move", "delete", "pages", "trash", "made"]
+    block_id: str = Field(default="", max_length=64)  # "" for "pages": a page tool's record names its pages
+    revert: dict   # the action's `revert`, as the tool recorded it
+    force: bool = False
+    redo: bool = False  # put a reverted change back
+
+
+@router.post("/ai/revert")
+def ai_revert_change(payload: AIRevert, request: Request):
+    """Take back one change the agent made to the notes, the pages it
+    renamed, moved or labelled (``kind: "pages"``), or a folder or label it
+    deleted, or with ``redo`` put a reverted one back, from its row under
+    the reply (gamma/ai_revert.py): ``{page_id, noop, kept?}``. 409
+    ``{detail, conflict, preview?}`` when the note changed since —
+    ``preview`` is what ``force`` would do — or can't go there, and 409
+    ``conflict: "kept"`` (``preview.kept``) when every page of a page
+    tool's change changed since; 404 when it is gone. A workspace
+    editor's, like the chat's writes; the change is theirs to make by hand
+    anyway. Sync: it waits on the write lock."""
+    ws = require_ws(request, write=True)
+    try:
+        return ai_revert.revert_change(ws, payload.kind, payload.block_id, payload.revert,
+                                       force=payload.force, redo=payload.redo, actor=actor_of(request))
+    except ai_revert.RevertError as e:
+        return JSONResponse(status_code=e.status, content={
+            "detail": e.detail, **({"conflict": e.conflict} if e.conflict else {}),
+            **({"preview": e.preview} if e.preview else {})})
+
+
+class AIChatContextRequest(AIChatRequest):
+    title: str = ""  # the conversation's name, the export's heading
+
+
+@router.post("/ai/chat/context")
+def ai_chat_context(payload: AIChatContextRequest, request: Request):
+    """What /ai/chat would send the model for this request, as a Markdown
+    file: the system prompt, the tools and every turn — the draft in the
+    composer as the last one. PDFs go as their extracted text (a file to
+    read or paste elsewhere); no provider is called, none needs to be set up."""
+    ws = require_ws(request)  # a token too: the chat reads its workspace
+    user_id = request.state.user_id
+    try:  # the connection decides whether search_web rides along
+        rt = require_ai_runtime(user_id, private_chat=_private_claude_session(request))
+        entry = _resolve_model(rt, payload.model, "chat")
+    except HTTPException:
+        rt = entry = None
+    # As the live chat sees it: a streamed chat, whose asking tools are armed.
+    scope = _chat_scope(request, ws, user_id, payload, rt, entry, can_ask=True)
+    tools = _chat_tools(payload, scope)
+    if tools and entry and entry.get("tools") is False:
+        tools = None  # the model answers without them (_checked_tools); never checked here
+    try:
+        _, messages, system, coverage, pictures = _chat_prompt(ws, payload, scope, tools, allow_native=False)
+    except skills.SkillGone as e:
+        return _failure_response(400, str(e), {"kind": "skill"})
+    text = context_markdown(payload.title, system, messages, tools, coverage, pictures)
+    return Response(text, media_type="text/markdown; charset=utf-8")
+
 
 # Sync endpoint on purpose: the AI call can take minutes; FastAPI's threadpool
 # keeps the event loop free for other requests meanwhile.
 @router.post("/ai/chat")
 def ai_chat(payload: AIChatRequest, request: Request):
-    user = require_user(request)
     # The chat reads (and its tools edit) the request's workspace; the AI
-    # providers are the account's own. A viewer gets no mutating tools.
+    # providers are the account's own. A viewer, or a read-scope integration
+    # token, gets no mutating tools (_chat_scope: auth.can_write, the rule
+    # every write endpoint applies). A token reaches the chat through its
+    # workspace (require_ws), never the account's provider settings.
     ws = require_ws(request)
-    rt = require_ai_runtime(user)
+    user_id = request.state.user_id
+    try:
+        browser = _private_claude_session(request)
+        if not browser and payload.model in CLAUDE_MODEL_IDS:
+            raise HTTPException(403, "Private Claude requires the owner's browser session")
+        rt = require_ai_runtime(user_id, private_chat=browser)
+        # The model the header shows, else the chat model; one no longer
+        # offered is refused, never answered by another (the chat's error
+        # card reads the kind: ai_client.failure_kind).
+        entry = _resolve_model(rt, payload.model, "chat")
+    except HTTPException as e:
+        return _failure_response(e.status_code, e.detail, _failure_info(e))
 
-    entry = _resolve_model(rt, payload.model)
-    effort = _resolve_effort(payload.effort)
-    images = _parse_images(payload.images)
-    custom_system = (payload.system or "").strip()[:8000]
-    # The scope decides which tools exist; the permission toggles pick the
-    # armed subset — an empty result (or no scope) is a plain chat.
-    scope = {"type": payload.agent_scope, "folder": payload.folder,
-             "page_id": payload.page_id, "read_chars": payload.read_char_limit,
-             "context_pages": list(payload.pages),
-             # The agent prompt names the cursor block / attached chips so
-             # "this block" resolves without a read_block round-trip.
-             "focus_block_id": (payload.focus_block_id or "").strip()[:64],
-             "context_blocks": [str(b)[:64] for b in payload.context_blocks[:MAX_CONTEXT_BLOCKS]],
-             "actor": user, "can_write": ws_role(request) != "viewer"}
-    valid_scope = payload.agent_scope in ("folder", "page") and (
-        payload.agent_scope != "page" or payload.page_id)
-    tools = (agent_tools(payload.agent_scope, payload.permissions,
-                         payload.read_char_limit) or None) if valid_scope else None
-    # The conversation the agent loop grows across tool rounds (agent mode).
-    state = {}
-    count_usage = ai_usage.recorder("chat", entry, rt)
+    effort = resolve_effort(payload.effort)
+    conf = rt["providers"].get(entry["provider"]) or {}
+    private_claude = conf.get("protocol") == PrivateClaude.id
+    if private_claude and effort not in claude_worker.EFFORT_LEVELS:
+        effort = ""  # an old saved effort from a different provider uses Claude Code's default
+    speed = resolve_speed(payload.speed)
+    # Only a streamed reply can show an approval card and wait for it.
+    scope = _chat_scope(request, ws, user_id, payload, rt, entry, effort, can_ask=payload.stream)
+    # Set once the client is gone (Stop, a dropped connection; WatchedStream):
+    # a tool call waiting on its approval card gives up, nothing runs for it,
+    # and the provider turn being read ends at once (ai_steer.TurnRead).
+    stopped = Alarm()
+    # The conversation the agent loop grows across tool rounds (agent mode);
+    # how many of the oldest turns are left out, and the budget for what the
+    # message points at, to fit the model's window.
+    state = {"drop": 0, "quote": passage_budget(payload)}
+    cache_key = _cache_key(user_id, ws, payload)
+    history_len = len([h for h in payload.history if isinstance(h, dict) and not h.get("error")])
+    # Unlimited rounds lifts the round and change limits — only where Stop can
+    # end the loop (a streamed reply: WatchedStream), and on a shared AI
+    # connection only under the admin's daily allowance, which the transport
+    # checks before every turn (ai_client.check_allowance), or for an
+    # administrator. With no allowance the per-message limits are all that
+    # bound a member's or a guest's reply on the admin's key.
+    asked_unlimited = payload.tool_rounds_unlimited and payload.stream
+    unbounded = asked_unlimited and (not is_server_id(entry["provider"]) or bool(conf.get("allowance"))
+                                     or request.state.is_admin)
+    window = ai_catalog.context_window(entry["provider"], conf, entry["model"])[0] if conf else 0
+    # What else the model takes: pictures (one that reads text only gets
+    # none, nor a tool that answers with one) and how long a reply, its
+    # thinking included.
+    pictures = (ai_catalog.image_input(entry["provider"], conf, entry["model"])[0] is not False) if conf else True
+    scope["pictures"] = pictures
+    cap = ai_catalog.reply_cap(conf, entry["model"]) if conf else DEFAULT_MAX_TOKENS
+
+    def open_upstream(messages, system, pdf_b64s, stream, call_tools=None, images=None):
+        """One provider turn. ``call_tools`` / ``images`` differ for a
+        helper's turn, which carries its own narrow tool set and none of
+        the user's pictures."""
+        try:
+            return _open_ai(messages, system, entry, rt, pdf_b64s, effort=effort, speed=speed, timeout=180,
+                            max_tokens=cap, images=state["images"] if images is None else images, stream=stream,
+                            tools=tools if call_tools is None else call_tools,
+                            cache_key=cache_key + ("" if call_tools is None else ":helper"))
+        except claude_worker.RequestTooLarge as e:
+            # Let the normal context trimming / tool-result elision handle a local worker limit too.
+            raise UpstreamError(413, str(e)) from e
+
+    tools = _chat_tools(payload, scope)
+    # A model that can't call tools on its connection answers as a plain
+    # chat. An integration token's request only applies a stored verdict.
+    live = not is_token(request)
+    tools_off = _checked_tools(user_id, rt, entry, live) if tools else ""
+    if tools_off:
+        tools = None
+    # tools may reroute openai → /v1/responses, so the wire is settled once;
+    # a helper's turn carries tools too, so it goes over the same one.
+    proto = _wire_protocol(rt, entry, tools) if tools else None
+    # The second agent read_paper hands a document to (gamma/ai_agent.py).
+    # It answers on the same connection, in its own conversation, and its
+    # tokens are metered here like the chat's own. What it is doing goes
+    # onto a streamed reply as {"helper"} lines, from the thread that runs
+    # it: the loop is inside the call that started it until it answers.
+    inbox = queue.Queue(maxsize=RELAY_LINES)
+
+    def helper_status(status):
+        try:
+            inbox.put_nowait(json.dumps({"helper": status}) + "\n")
+        except queue.Full:
+            pass  # read too slowly: the helper's next line is its whole state again
+
+    scope["helper"] = Helper(
+        ws=ws, on_usage=lambda usage: count_usage(usage),
+        on_status=helper_status if payload.stream else None,
+        open_call=lambda talk, htools: open_upstream(talk.messages, talk.system, talk.files,
+                                                     True, htools, []),
+        read_events=lambda resp: _sse_events(resp, proto),
+        stopped=stopped,
+    ) if tools and scope["delegates"] else None
+    # Which model answers, at what effort and speed, with tools or not — the
+    # reply's footer names them, and the coverage chip's advice depends on
+    # the tools. The speed starts as the one the wire asks for and becomes
+    # the one the provider says it served (_served_speed).
+    answered = {"id": entry["id"], "name": entry["model"], "effort": effort,
+                "speed": _sent_speed(speed, rt, entry, tools), "tools": bool(tools)}
+    if tools_off:
+        answered["tools_off"] = tools_off
+    # Each call's report is recorded with what it cost (ai_usage.recorder,
+    # which puts billing and cost on it): at the speed the wire asked for,
+    # unless the report names the one that served it — so it is recorded
+    # before _served_speed takes that off the report.
+    count_usage = ai_usage.recorder("chat", entry, rt, answered["speed"])
+
+    # What one picture costs on the wire this call goes over, for the
+    # window estimate (every picture is normalized to one size first).
+    picture_cost = (ai_protocols.get(_wire_protocol(rt, entry, tools)) or ai_protocols.Protocol).picture_tokens
 
     def prepared(allow_native):
-        # Pictures of selected regions whose text is unreliable ride with
-        # the user's own images.
-        crops = []
-        pdf_b64s, context, coverage = _gather_inputs(ws, payload, allow_native, crops=crops)
+        """_chat_prompt at the state's drop and budget, keeping the coverage
+        report and the pictures."""
+        pdf_b64s, messages, system, coverage, sent = _chat_prompt(
+            ws, payload, scope, tools, allow_native, state["drop"], pictures_ok=pictures,
+            quote_budget=state["quote"])
         state["coverage"] = coverage
-        state["images"] = images + crops
-        located = next((c["selection"]["passages"] for c in coverage if c.get("selection")), None)
-        # Agent chats replay each saved reply's tool calls/results so the
-        # model keeps what it already listed/read/changed across turns.
-        messages = _build_messages(payload, context, with_tools=bool(tools), located=located)
-        # A custom prompt always applies; the built-in one only when there's a document
-        system = custom_system or (_SYSTEM_PROMPT if (context or pdf_b64s) else "")
-        if context or pdf_b64s:
-            system += _CITATION_PROMPT
-        if tools:
-            system = ((system + "\n\n" if system else "")
-                      + agent_system(scope, payload.permissions,
-                                     (payload.agent_system or "").strip()[:8000]))
+        state["images"] = sent
+        return pdf_b64s, messages, system
+
+    def give_way() -> bool:
+        """Make the next attempt smaller: leave out more of the oldest turns
+        and, once none is left, quote less of what this message points at
+        (the selection is what the user asks about, so it goes last). False
+        when neither can give any more."""
+        if state["drop"] < history_len:
+            state["drop"] = _next_drop(state["drop"], history_len)
+            return True
+        smaller = _smaller_quote(state["quote"], scope["quoted"].get("wanted", 0))
+        if smaller:
+            state["quote"] = smaller
+        return bool(smaller)
+
+    def fitted(allow_native):
+        """prepared(), given way (give_way) until the estimate fits the
+        model's window (when a source knows it) — before the provider has to
+        refuse the request."""
+        was = (state["drop"], state["quote"])
+        pdf_b64s, messages, system = prepared(allow_native)
+        while (window and prompt_tokens(messages, system, tools, state["images"], picture_cost)
+               > window - cap - _ESTIMATE_SLACK and give_way()):
+            pdf_b64s, messages, system = prepared(allow_native)
+        if (state["drop"], state["quote"]) != was:
+            log.info(f"[ai_chat] {state['drop']} oldest turns left out, {state['quote']} chars for what "
+                     f"the message points at, to fit the {window}-token window")
         return pdf_b64s, messages, system
 
     def open_with_fallback(stream):
-        """Open the upstream call; if the ChatGPT backend refuses native PDF
-        parts (4xx before any bytes), retry with extracted text. A provider
-        that rejected native parts and then succeeded as text is remembered,
-        so later requests skip the wasted multi-MB upload."""
+        """Open the upstream call; if the provider refuses native PDF parts
+        (a 4xx before any bytes — compatible servers may), retry with
+        extracted text. Auth and rate-limit failures
+        aren't about the PDF and are raised as they are. A provider that
+        rejected native parts and then succeeded as text is remembered, so
+        later requests skip the wasted multi-MB upload. A prompt the
+        provider calls too long is retried with more of the oldest turns
+        left out, then with less of what the message points at (give_way;
+        a window no source knew, or an estimate that fell short)."""
         attempts = (False,) if entry["provider"] in _NATIVE_PDF_REJECTED else (True, False)
         for native in attempts:
-            pdf_b64s, messages, system = prepared(native)
-            try:
-                resp = _open_ai(messages, system, entry, rt, pdf_b64s,
-                                effort=effort, timeout=180, images=state["images"], stream=stream,
-                                tools=tools)
-                if not native and True in attempts:
-                    _NATIVE_PDF_REJECTED.add(entry["provider"])
-                state.update(messages=messages, system=system, pdf_b64s=pdf_b64s)
-                return resp
-            except UpstreamError as e:
-                if not (native and pdf_b64s and _protocol(rt, entry) == "chatgpt"
-                        and 400 <= e.status < 500):
-                    raise
-                log.warning(f"[ai_chat] chatgpt rejected native PDF parts, retrying as text: {e}")
+            too_long = False
+            while True:
+                pdf_b64s, messages, system = fitted(native)
+                try:
+                    resp = open_upstream(messages, system, pdf_b64s, stream)
+                    if not native and True in attempts and not too_long and not private_claude:
+                        _NATIVE_PDF_REJECTED.add(entry["provider"])
+                    state.update(messages=messages, system=system, pdf_b64s=pdf_b64s)
+                    return resp
+                except UpstreamError as e:
+                    attachment = e.__cause__ if isinstance(e.__cause__, claude_worker.AttachmentTooLarge) else None
+                    if attachment and attachment.kind == "pdf" and native:
+                        # The worker's PDF count/byte cap cannot be fixed by trimming text or turns.
+                        log.info(f"[ai_chat] {e}; using extracted PDF text instead")
+                        break
+                    if failure_kind(e) == "too_long" and give_way():
+                        too_long = True
+                        log.info(f"[ai_chat] prompt too long for the provider, retrying with "
+                                 f"{state['drop']} oldest turns left out, {state['quote']} chars for "
+                                 f"what the message points at")
+                        continue
+                    sent_files = pdf_b64s or any(m.get("files") for m in messages)
+                    if attachment or not (native and sent_files and 400 <= e.status < 500
+                                          and e.status not in (401, 403, 429)):
+                        raise
+                    too_long = failure_kind(e) == "too_long"
+                    log.warning(f"[ai_chat] {_protocol(rt, entry)} provider rejected native PDF parts, "
+                                f"retrying as text: {e}")
+                    break
 
-    def agent_events(first_resp):
-        """Organizer tool loop: yield ("delta", text) / ("action", dict) /
-        ("progress", dict) / ("usage", dict) events. Each round streams one
-        provider turn (its token counts are one "usage" event; the client
-        sums them per reply); tool calls are executed here and their
-        results appended before the next round re-opens the provider. A "progress" event previews a note
-        edit while the model is still writing it: the block being edited (or
-        the parent/sibling of the block being created) plus the markdown
-        streamed so far — the notes panel types it into the block live."""
-        proto = _wire_protocol(rt, entry, tools)  # tools may reroute openai → /v1/responses
-        messages, system, pdf_b64s = state["messages"], state["system"], state["pdf_b64s"]
-        armed = {t["name"] for t in tools}  # only armed tools execute
-        resp = first_resp
-        actions = 0
-        max_rounds = payload.tool_rounds or MAX_TOOL_ROUNDS
-        for round_no in range(max_rounds):
-            calls, text_parts = [], []
-            last_preview = {}  # call id -> content previewed so far (dedup)
-            try:
-                for kind, data in _sse_events(resp, proto):
-                    if kind == "text":
-                        text_parts.append(data)
-                        yield ("delta", data)
-                    elif kind == "tool_delta":
-                        name = _canonical_tool(data.get("name") or "")
-                        if name not in _PREVIEW_TOOLS or name not in armed:
-                            continue
-                        args = _partial_json_object(data.get("json") or "")
-                        target = args.get("block_id" if name == "edit_block" else "parent_id")
-                        content = args.get("content")
-                        if not target or content is None:
-                            continue  # nothing to point at (or say) yet
-                        if last_preview.get(data.get("id")) == content:
-                            continue
-                        last_preview[data.get("id")] = content
-                        progress = {"tool": name, "id": data.get("id") or "",
-                                    "content": content}
-                        if name == "edit_block":
-                            progress["block_id"] = target
-                            # append/prepend: the preview keeps the stored text
-                            # and types the addition in at the right end.
-                            mode = str(args.get("mode") or "replace").lower()
-                            if mode in ("append", "prepend"):
-                                progress["mode"] = mode
-                            elif mode == "patch" and isinstance(args.get("find"), str):
-                                # patch: the preview swaps the passage in place.
-                                progress["mode"] = mode
-                                progress["find"] = args["find"]
-                        else:
-                            progress["parent_id"] = target
-                            if args.get("after_id"):
-                                progress["after_id"] = args["after_id"]
-                        yield ("progress", progress)
-                    elif kind == "tool":
-                        calls.append(data)
-                    elif kind == "usage":
-                        count_usage(data)
-                        yield ("usage", data)
-            finally:
-                resp.close()
-            if not calls:
-                return
-            messages.append({"role": "assistant", "content": "".join(text_parts),
-                             "tool_calls": calls})
-            for call in calls:
-                # A model copying a renamed tool out of replayed history still
-                # names the current one here (ai_context.DEPRECATED_TOOLS).
-                name = _canonical_tool(call["name"])
-                if name in armed and name in MUTATING_TOOLS and actions >= MAX_TOOL_ACTIONS:
-                    result = ("error: change limit for one message reached — "
-                              "stop and tell the user")
-                    action = tool_action("error", f'{name} — change limit reached',
-                                         name, call["arguments"], result, error=True)
-                else:
-                    result, action = run_agent_tool(ws, scope, name, call["arguments"], allowed_tools=armed)
-                # Reads and failures render as chips too, but only applied
-                # mutations count against the change budget.
-                if name in MUTATING_TOOLS and not action.get("error"):
-                    actions += 1
-                # A picture a tool answered with (view_pdf_page) goes to the
-                # model with its result, never into the streamed/saved chip.
-                tool_images = action.pop("images", None)
-                yield ("action", action)
-                messages.append({"role": "tool", "call_id": call["id"], "content": result,
-                                 **({"images": tool_images} if tool_images else {})})
-            if round_no == max_rounds - 1:
-                yield ("delta", "\n\n*(stopped: tool-round limit reached — "
-                                "raise it in Settings → Assistant)*")
-                return
-            resp = _open_ai(messages, system, entry, rt, pdf_b64s, effort=effort,
-                            timeout=180, images=state["images"], stream=True, tools=tools)
+    def steer_turn(item: dict) -> dict:
+        """The user turn of a message steered into this reply: its text and
+        its pictures (none for a model that reads text only), named under
+        it as a question's are."""
+        text = str(item.get("text") or "").strip()
+        shown = []
+        if pictures and item.get("images"):
+            with connect_pages_db(ws) as conn:
+                shown, _ = ai_pictures.request_pictures(ws, conn, item["images"], payload.max_pictures)
+        lines = ai_pictures.label_lines(shown)
+        content = f"{text}\n\n{lines}" if text and lines else text or lines
+        return {"role": "user", "content": content, **({"images": ai_pictures.parts(shown)} if shown else {})}
+
+    def steer_line(steering) -> str:
+        """The line after the stream's head when the reply takes steered
+        messages: the id the client steers it by."""
+        return json.dumps({"steer": steering.id}) + "\n" if steering else ""
+
+    def agent_events(first_resp, steering=None):
+        """This reply's tool loop (gamma/ai_agent.py) with the chat's two
+        pauses wired in: a permission set to Ask stops on an approval card,
+        and a fetch a sign-in page, bot check or paywall stopped waits here
+        for the PDF the user's own browser can get. Both need a live client,
+        so a non-streamed reply only gets the approval-free loop."""
+        loop = AgentLoop(
+            ws=ws, scope=scope, tools=tools,
+            conversation=Conversation(state["messages"], state["system"], state["pdf_b64s"]),
+            open_round=lambda talk: open_upstream(talk.messages, talk.system, talk.files, True),
+            read_events=lambda resp: _sse_events(resp, proto),
+            on_usage=count_usage,
+            max_rounds=payload.tool_rounds,
+            unbounded=unbounded,
+            gate=ApprovalGate(ws, scope, user_id, stopped),
+            settle=PaperWait(ws, scope, scope["handoff_user"], stopped) if scope["paper_wait"] else None,
+            pictures=pictures,
+            stopped=stopped,
+            steering=steering,
+        )
+        return loop.run(first_resp)
 
     try:
         if payload.stream:
@@ -1451,68 +2359,155 @@ def ai_chat(payload: AIChatRequest, request: Request):
             # proper HTTP error instead of dying inside a committed stream.
             resp = open_with_fallback(True)
 
-            # First line: what the model was given (per-document coverage,
+            # First lines: what the model was given (per-document coverage,
             # native file vs text) so the UI can show "pages 1–9 of 22" and
-            # "provider refused the PDF file" instead of leaving it implicit.
+            # "provider refused the PDF file" instead of leaving it implicit;
+            # then which model answers, at what effort.
             head = (json.dumps({"context": state["coverage"]}) + "\n") if state.get("coverage") else ""
+            head += json.dumps({"model": answered}) + "\n"
+            if state["drop"]:
+                # Oldest turns left out to fit the window — the chat says so.
+                head += json.dumps({"trimmed": {"turns": state["drop"]}}) + "\n"
+            if shortened := _shortened(payload, scope):
+                # A passage or block the message pointed at went short: by
+                # the budget (the composer's chip said so) or to fit the window.
+                head += json.dumps({"shortened": shortened}) + "\n"
 
             if tools:
                 def agent_ndjson():
+                    steering = ai_steer.open_reply(user_id, steer_turn)
                     try:
-                        if head:
-                            yield head
-                        for kind, data in agent_events(resp):
+                        if first := head + steer_line(steering):
+                            yield first
+                        for kind, data in agent_events(resp, steering):
+                            if kind == "usage" and _served_reply_model(answered, data):
+                                yield json.dumps({"model": answered}) + "\n"
+                            if kind == "limit" and asked_unlimited and not unbounded:
+                                data = {**data, "withheld": True}  # Unlimited asked for, not given here
                             yield json.dumps({kind: data}) + "\n"
                     except Exception as e:
                         log.warning(f"[ai_chat] agent stream error: {e}")
-                        yield json.dumps({"error": f"AI call failed: {e}"}) + "\n"
+                        yield json.dumps({"error": failure_detail(e), **_failure_info(e, rt, entry)}) + "\n"
+                    finally:
+                        if steering:
+                            steering.close()
+                        # A reply its client left (Stop, a dropped connection)
+                        # lets go of the paper requests it asked for, as the
+                        # card's Dismiss does: nobody waits on them now, so
+                        # Background tasks and Gamma Connector leave them.
+                        # One the user's browser already delivered stays.
+                        if stopped.is_set():
+                            for rid in scope["handoffs"]:
+                                fetch_handoff.dismiss(scope["handoff_user"], rid)
 
-                return StreamingResponse(keepalive_lines(agent_ndjson(), "ai_chat"),
-                                         media_type="application/x-ndjson")
+                return WatchedStream(keepalive_lines(agent_ndjson(), "ai_chat", abandoned=stopped, inbox=inbox),
+                                     stopped, media_type="application/x-ndjson")
 
             def ndjson():
-                usage = []
+                # One provider turn, and one more for each time the user
+                # steered a message in while the model wrote (ai_steer): the
+                # turn stops at once (ai_steer.TurnRead), what it wrote so far
+                # and the message join the conversation, and the model goes on.
+                steering = None if private_claude else ai_steer.open_reply(user_id, steer_turn)
+                current = resp
                 try:
-                    if head:
-                        yield head
-                    for text in _sse_deltas(resp, _protocol(rt, entry), usage.append):
-                        yield json.dumps({"delta": text}) + "\n"
-                    # The provider's token report closes the stream.
-                    for u in usage:
-                        count_usage(u)
-                        yield json.dumps({"usage": u}) + "\n"
+                    if first := head + steer_line(steering):
+                        yield first
+                    while True:
+                        usage, text, truncated = [], [], False
+                        with ai_steer.TurnRead(current, steering, stopped if private_claude else None) as read:
+                            for kind, data in read.events(_sse_events(current, _protocol(rt, entry))):
+                                if kind in ("text", "reasoning") and steering and steering.pending():
+                                    break               # cut short: the steered message goes next
+                                if kind == "text":
+                                    text.append(data)
+                                    yield json.dumps({"delta": data}) + "\n"
+                                elif kind == "reasoning":
+                                    # Saved with the reply and sent back on the next turn.
+                                    said = reasoning_text(data)
+                                    if said:
+                                        yield json.dumps({"reasoning": said}) + "\n"
+                                elif kind == "usage":
+                                    usage.append(data)
+                                elif kind == "stop":
+                                    read.ended()
+                                    if truncated_stop(data):
+                                        truncated = True
+                                        yield json.dumps({"truncated": True}) + "\n"
+                        current.close()
+                        # The provider's token report closes the turn — after
+                        # the model line again when it served another speed.
+                        for u in usage:
+                            count_usage(u)
+                            if _served_reply_model(answered, u):
+                                yield json.dumps({"model": answered}) + "\n"
+                            yield json.dumps({"usage": u}) + "\n"
+                        steered = steering.take() if steering and not truncated else None
+                        if not steered:
+                            break
+                        messages = state["messages"]
+                        if "".join(text).strip():
+                            messages.append({"role": "assistant", "content": "".join(text)})
+                        messages.append(steered["turn"])
+                        yield json.dumps({"steered": {"ids": steered["ids"]}}) + "\n"
+                        current = open_upstream(messages, state["system"], state["pdf_b64s"], True)
                 except Exception as e:
                     log.warning(f"[ai_chat] stream error: {e}")
-                    yield json.dumps({"error": f"AI call failed: {e}"}) + "\n"
+                    yield json.dumps({"error": failure_detail(e), **_failure_info(e, rt, entry)}) + "\n"
                 finally:
-                    resp.close()
+                    current.close()
+                    if steering:
+                        steering.close()
 
+            if private_claude:
+                return WatchedStream(keepalive_lines(ndjson(), "ai_chat", abandoned=stopped),
+                                     stopped, media_type="application/x-ndjson")
             return StreamingResponse(keepalive_lines(ndjson(), "ai_chat"),
                                      media_type="application/x-ndjson")
         if tools:
             # The tool loop is SSE-based on every protocol; join it for
             # non-stream callers and return the actions alongside the text.
-            parts, actions, usage = [], [], None
+            parts, actions, usage, truncated, limit = [], [], None, False, None
             for kind, data in agent_events(open_with_fallback(True)):
                 if kind == "delta":
                     parts.append(data)
                 elif kind == "action":
                     actions.append(data)
                 elif kind == "usage":
+                    _served_reply_model(answered, data)
                     usage = _add_usage(usage, data)
+                elif kind == "truncated":
+                    truncated = True
+                elif kind == "limit":
+                    limit = data
                 # "progress" previews only matter to a live UI
-            return {"response": "".join(parts), "actions": actions,
+            shortened = _shortened(payload, scope)
+            return {"response": "".join(parts), "actions": actions, "model": answered,
                     "context": state.get("coverage") or [],
-                    **({"usage": usage} if usage else {})}
+                    **({"usage": usage} if usage else {}),
+                    **({"truncated": True} if truncated else {}),
+                    **({"limit": limit} if limit else {}),
+                    **({"trimmed": {"turns": state["drop"]}} if state["drop"] else {}),
+                    **({"shortened": shortened} if shortened else {})}
         usage = []
         with open_with_fallback(False) as resp2:
             text = _read_reply(resp2, _protocol(rt, entry), usage.append)
         for u in usage:
             count_usage(u)
-        return {"response": text, "context": state.get("coverage") or [],
-                **({"usage": usage[0]} if usage else {})}
+            _served_reply_model(answered, u)
+        shortened = _shortened(payload, scope)
+        return {"response": text, "model": answered, "context": state.get("coverage") or [],
+                **({"usage": usage[0]} if usage else {}),
+                **({"trimmed": {"turns": state["drop"]}} if state["drop"] else {}),
+                **({"shortened": shortened} if shortened else {})}
+    except CallRefused as e:
+        return _failure_response(e.status_code, e.detail, _failure_info(e, rt, entry))
+    except skills.SkillGone as e:
+        return _failure_response(400, str(e), {"kind": "skill"})
     except HTTPException:
         raise
     except Exception as e:
+        if tools and live and not private_claude and _tool_refusal(e):
+            _forget_tools(user_id, entry)
         log.warning(f"[ai_chat] API error: {e}")
-        raise HTTPException(status_code=502, detail=f"AI call failed: {e}")
+        return _failure_response(502, f"AI call failed: {e}", _failure_info(e, rt, entry))

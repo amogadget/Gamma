@@ -1,69 +1,183 @@
 // The pdf.js-based viewer: lazy page rendering, highlights, link
 // annotations, text search, and the selection popup. Extracted from
 // App.jsx to keep the God component shrinking.
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-// The legacy build, not the default one: it ships the core-js polyfills the
-// modern build assumes (Promise.withResolvers is Safari 17.4+, and pdf.js
-// calls it the moment a loading task is created). Without it every iPad below
-// iOS 17.4 threw here at module scope and the whole app rendered blank.
-// The worker is the matching legacy build, bundled by Vite as a content-hashed
-// asset (?url): always the installed pdfjs-dist version, and served immutable
-// for a year like every other asset — a copy under public/ was revalidated on
-// every page load, 1.3 MB each time, and that was most of a warm reopen.
-import * as pdfjsLib from "pdfjs-dist/legacy/build/pdf.mjs";
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+// The worker is the legacy build matching the engine below, bundled by Vite
+// as a content-hashed asset (?url): always the installed pdfjs-dist version,
+// and served immutable for a year like every other asset — a copy under
+// public/ was revalidated on every page load, 1.3 MB each time, and that was
+// most of a warm reopen.
 import pdfWorkerUrl from "pdfjs-dist/legacy/build/pdf.worker.min.mjs?url";
 import "pdfjs-dist/web/pdf_viewer.css";
-import { createPortal } from "react-dom";
-import { ChevronRightIcon, LinkIcon, MessageSquareIcon, OutlineIcon } from "../shared/ui/Icons";
-import { InkLayer } from "../ink/InkLayer";
-import { canvasSize } from "../shared/lib/canvasSize.js";
-import { installVerticalScrollSnap } from "./verticalScrollSnap.js";
-import { segmentPage } from "./pdfTranslate";
-import { captureNativeViewport } from "../native/nativeBridge.js";
-import { BACKFILL_DELAY_MS, chooseTransport, docIdOf, layoutFromManifest, rangeOpenOptions } from "./pdfSource";
+import { BookIcon, CheckIcon, ChevronRightIcon, CopyIcon, LanguagesIcon, LinkIcon, OutlineIcon } from "../shared/ui/Icons";
+import { MarkupLayers, NO_MARKS } from "../markup/MarkupLayers";
+import { armedClasses, usePageTools } from "../markup/PageTools";
+import { inkPenDown } from "../ink/InkLayer";
+import { ZoomWindow } from "../ink/ZoomWindow.jsx";
+import { revealDelta } from "../ink/zoomWindow.js";
+import { KEEP_MARGIN, RENDER_MARGIN, cropPage, forgetPixels, installPageRaster, keepPixels, showsKept, takePixels } from "./pageRaster.js";
+import { installScrollSnap } from "./scrollSnap.js";
+import { ACROSS, FALLBACK_H, FALLBACK_W, PAGE_GAP, crossStart, pageAt, pageStartAt } from "./pageLayout.js";
+import { selectionParagraphs, textRuns } from "./pdfTranslate";
+import { knownScan, pageText } from "./pageText.js";
+import * as ocrState from "./ocrState.js";
+import * as translateState from "./translateState.js";
+import { langOfKey, sameModel } from "./translateRecall.js";
+import { TransLayer } from "./TransOverlay.jsx";
+import { maskedBlocks, maskedRuns } from "./transBlock.js";
+import { blockAt, blocksQuote, hasMenu, highlightOn, linksOff, marksOver, menuBlockAt, onBlocks, pageReading, paragraphMenu, sameHighlight, selectionBlocks, unitsOnPage } from "./transSelect.js";
+import { createPageScale } from "./pageScale.js";
+import { BACKFILL_DELAY_MS, chooseTransport, docIdOf, layoutFromManifest, rangeOpenOptions, typicalPageIndex } from "./pdfSource";
 import { normalizeChars } from "../shared/lib/textnorm";
-import { apiJson, assetUrl, withShare, withWorkspace } from "../shared/lib/utils";
-import { pdfInkPlacement } from "../native/inkBlock.js";
-import { inkJumpPosition } from "../native/inkNavigation.js";
-import ReplayInkLayer from "../native/ReplayInkLayer.jsx";
-import { ChatMarkdown } from "../shared/ui/Widgets";
+import { apiJson, copyText, getCurrentWorkspace, withShare, withWorkspace } from "../shared/lib/utils";
+import { useCopied } from "../shared/ui/Widgets";
+import { Chevron, Collapse, IconSwap } from "../shared/ui/MotionWidgets";
+import { keepSelection, menuPress, tipPress } from "../shared/ui/press.js";
+import { MenuButton } from "../shared/ui/Menus";
+import { lastPointer } from "../shared/lib/pointer.js";
+import { composing, heldAlone, isHeldKey } from "../shared/lib/hotkeys.js";
 import { PdfCitationOverlay } from "./PdfCitationOverlay";
-import { citationRuns, runChars } from "./pdfCitation.js";
-import { noteBadgeAnchor } from "./noteAnchor.js";
-import { COLORS } from "../shared/model/highlightColors.js";
-pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
+import { locateCitation } from "./pdfCitation.js";
+import { runChars } from "./pageChars.js";
+import { COLUMN_GAP, noteBadgeAnchor } from "./noteAnchor.js";
+import { readsBefore, viewportRects } from "./textOrder.js";
+import { inTextLayer, nearRelease, tipAnchor, tipWaiter } from "./selectionTip.js";
+import { beginPenSelect, penSelecting } from "./penSelect.js";
+import { nativeHost, postToHost } from "../shared/lib/host.js";
+import { commentOnlyHighlight } from "../comments/comments.js";
+import { marginLeft as besideMargin, pageLeft } from "../comments/marginLayout.js";
+import { CommentMarginContext, CommentMarginSlot, MarginStackContext, createMarginStack } from "../comments/marginSlot";
+import NoteBadge from "../comments/NoteBadge.jsx";
+import { beginRegionDrag } from "../shared/ui/regionDrag.js";
+import { useRecentIn } from "../guide/recent.js";
+import { darkPageColor, darkPageLine, lineColor } from "../shared/model/palette.js";
+import { isLineStyle } from "../shared/model/markStyle.js";
+import { TipMarks } from "./MarkTools.jsx";
+import { closestPlace, placedToCheck } from "../shared/model/blockModel.js";
+import { stampLabel } from "../chat/agents.js";
+import { HighlightReview, useHighlightReview } from "./HighlightReview.jsx";
+import { pastLastPage, reviewList, waitingForAccept } from "./highlightReview.js";
+import { TipFrame } from "../shared/ui/TipFrame.jsx";
+import { TipAddHere, TipComment, TipCopy, TipDivider, TipMoveHere, TipTool } from "../shared/ui/SelectionTip.jsx";
+import { t } from "../shared/i18n/i18n.js";
+import { ZOOM_MIN, clampZoom } from "../shared/model/zoom.js";
+import { SCALE_VAR, installViewerZoom, scaledPx } from "../shared/lib/viewerZoom.js";
+import { installSmoothWheel, installWheelAcross } from "../shared/lib/smoothWheel.js";
+// The engine: pdf.js (the legacy build, not the default one: it ships the
+// core-js polyfills the modern build assumes — Promise.withResolvers is
+// Safari 17.4+, and pdf.js calls it the moment a loading task is created) and
+// its worker. A chunk of its own (docs/dev/frontend-refactor.md, "Lazy
+// boundaries"), so the library's first screen neither downloads nor parses
+// it: App preloads it at startup when the address opens a page, else once
+// the library is idle, and a document opening fetches it if neither has.
+// Until it loads, `pdfjsLib` is null; everything below that reads it runs on
+// an open document, so after the load.
+let pdfjsLib = null;
 // One worker for every document. pdf.js otherwise starts a fresh worker per
 // getDocument — the 1.3 MB script fetched and compiled again per open — and
 // a document's destroy() only tears down a worker pdf.js created itself, so
-// a shared one outlives every DOC_CACHE eviction. Created at module scope,
-// which is also what starts its script downloading alongside the app.
-// Guarded: a throw at module scope takes down every route, PDF or not.
+// a shared one outlives every DOC_CACHE eviction. Created with the engine,
+// which is what starts its script downloading.
 let PDF_WORKER = null;
-try {
-  PDF_WORKER = new pdfjsLib.PDFWorker({ name: "gamma-pdf" });
-} catch {}
+let enginePending = null;
+export function loadPdfEngine() {
+  enginePending ||= import("pdfjs-dist/legacy/build/pdf.mjs").then((lib) => {
+    // Bypass immutable responses cached with text/plain before the server
+    // MIME fix. Keep this stable: Vite's content hash handles later upgrades.
+    lib.GlobalWorkerOptions.workerSrc = `${pdfWorkerUrl}?mime=js`;
+    try {
+      PDF_WORKER = new lib.PDFWorker({ name: "gamma-pdf" });
+      // Startup can fail before a document opens. getDocument still receives
+      // the rejection and reports it through the load-status UI when needed.
+      PDF_WORKER.promise.catch(() => {});
+    } catch {}
+    pdfjsLib = lib;
+    return lib;
+  }, (error) => {
+    enginePending = null; // a failed fetch is retried by the next open
+    throw error;
+  });
+  return enginePending;
+}
+export const preloadPdfEngine = () => { loadPdfEngine().catch(() => {}); };
 // getDocument parameters every open shares.
 const openParams = (params) => (PDF_WORKER ? { ...params, worker: PDF_WORKER } : params);
 
 const EMPTY_MARKS = [];
 
-// One zoom policy for every entry point (toolbar buttons in App, Ctrl+scroll
-// here) — a limit change must not leave the two out of agreement.
-export const ZOOM_MIN = 0.2, ZOOM_MAX = 4;
-export const clampZoom = (s) => Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, s));
+// The page layout model (page boxes PAGE_GAP apart, down or across, the
+// FALLBACK_* size for a page not measured yet) is pdf/pageLayout.js.
+// How far past the view (each way, in viewport lengths) a page keeps its
+// text layer; pdf.js's own viewer keeps about ten pages.
+const FAR_MARGIN = "400%";
+// A page's text layer is built once its scroller has sent no scroll event
+// for this long.
+const TEXT_REST_MS = 100;
+// A paper shown from its kept translations seeds the page being read once the
+// reader has stayed on it this long: a quick scroll past seeds nothing.
+const SEED_REST_MS = 300;
 
-// Page layout model shared by the placeholder styles and all scroll math:
-// page boxes stack with a fixed gap, and unmeasured pages assume page 1's
-// size (FALLBACK_* is the last resort before even that is known).
-const PAGE_GAP = 8;
-const FALLBACK_H = 800, FALLBACK_W = 600;
-
-// Content-y of page idx's top edge at the given scale.
-function pageTopAt(heights, idx, scale) {
-  let y = 0;
-  for (let i = 0; i < idx; i++) y += (heights[i] || FALLBACK_H) * scale + PAGE_GAP;
-  return y;
+// Calls `fn` once `el` has been still for `ms` (at once without an element);
+// the returned function calls it off.
+function afterScrollRest(el, ms, fn) {
+  if (!el) { fn(); return () => {}; }
+  let timer = 0;
+  const off = () => { clearTimeout(timer); el.removeEventListener("scroll", arm); };
+  const arm = () => { clearTimeout(timer); timer = setTimeout(() => { off(); fn(); }, ms); };
+  el.addEventListener("scroll", arm, { passive: true });
+  arm();
+  return off;
 }
+
+// Whether the page box in `wrapRef` lies within `margin` (an
+// IntersectionObserver rootMargin) of its scroller's viewport; `initial`
+// until the observer first reports. The second value, `assume()`, counts
+// the box within until the observer reports again, which it is asked to
+// do afresh: for a page known to be in view before the observer can say
+// so (one that came back showing its kept pixels).
+function useWithin(wrapRef, margin, pageNumber, initial = false) {
+  const [within, setWithin] = useState(initial);
+  const obsRef = useRef(null);
+  useEffect(() => {
+    const el = wrapRef.current;
+    if (!el) return;
+    const obs = new IntersectionObserver((entries) => {
+      setWithin(entries[entries.length - 1].isIntersecting);
+    }, { root: el.closest(".pdfViewer"), rootMargin: margin });
+    obs.observe(el);
+    obsRef.current = obs;
+    return () => { obs.disconnect(); obsRef.current = null; };
+  }, [pageNumber, margin]);
+  const assume = useCallback(() => {
+    setWithin(true);
+    const obs = obsRef.current, el = wrapRef.current;
+    if (obs && el) { obs.unobserve(el); obs.observe(el); }
+  }, [wrapRef]);
+  return [within, assume];
+}
+
+// The page boxes the scroller shows from run position `from` (its scrollTop
+// down, its scrollLeft across) when its pages, of natural lengths `sizes`
+// along the run (heights down, widths across), are laid out at `scale`.
+// Worked out in the layout model (pdf/pageLayout.js), not from the boxes'
+// rectangles, so it answers for the layout the reader saw even in a commit
+// that has already laid the boxes out at another zoom.
+function pagesInView(scroller, sizes, scale, from, across) {
+  const out = [];
+  if (!scroller) return out;
+  const to = from + (across ? scroller.clientWidth : scroller.clientHeight);
+  for (let i = 0, at = 0; i < sizes.length && at < to; i++) {
+    const len = (sizes[i] || (across ? FALLBACK_W : FALLBACK_H)) * scale;
+    const wrap = at + len > from && scroller.querySelector(`.pdfPageWrap[data-page="${i + 1}"]`);
+    if (wrap) out.push(wrap);
+    at += len + PAGE_GAP;
+  }
+  return out;
+}
+
+// The tallest of the pages' natural `heights`: across, the line every page
+// stands centred in, once it is taller than the view.
+const tallestOf = (heights) => heights.reduce((m, h) => Math.max(m, h || FALLBACK_H), 0);
 
 // The bytes of the document most recently downloaded, so a reopen while the
 // IndexedDB copy below is still being written never re-downloads. One entry
@@ -84,16 +198,73 @@ function cachePdf(url, buf) {
 // what a reopen costs, and a document handed over ready to render also holds
 // the reading position still: its geometry is final in the first frame, so
 // nothing settles under the scroll restore. Eviction destroys the oldest,
-// never the one being committed (it is set last).
+// never the one being committed (it is set last) nor one a translation job
+// is reading (translateState.pinned): a job runs on when the viewer leaves
+// its PDF and segments pages with the document, so it stays past
+// DOC_CACHE_MAX until the last job reading it ends.
 const DOC_CACHE = new Map(); // url -> {doc, heights, widths}, insertion order = LRU
 const DOC_CACHE_MAX = 2;
+// The documents mounted viewers are asked for, url -> how many: pages side
+// by side (docs/dev/tab_groups.md) put a viewer in each group. Eviction
+// passes them over, so DOC_CACHE_MAX bounds the documents no viewer shows.
+// Letting one go only unpins it: the viewer still shows it until its next
+// document is in, and the next document remembered trims the cache.
+const DOC_SHOWN = new Map();
+function showDoc(url) {
+  DOC_SHOWN.set(url, (DOC_SHOWN.get(url) || 0) + 1);
+  return () => {
+    const n = (DOC_SHOWN.get(url) || 1) - 1;
+    if (n > 0) DOC_SHOWN.set(url, n);
+    else DOC_SHOWN.delete(url);
+  };
+}
+// The in-document search's page texts, by parsed document (PdfViewer's
+// search effect): freed with the document when DOC_CACHE lets it go. Each
+// set of texts carries the revision of the document's recognized words it
+// was read under (`rev`, pdf/ocrState.js); another revision reads afresh.
+const SEARCH_TEXT = new WeakMap();
+// The words the server recognized in a document's page pictures reach its
+// pages' text through the app's fetch (the share token and the workspace go
+// with it), and the translated view hears of the pages they change.
+ocrState.connect({ json: (path) => apiJson(path), workspace: getCurrentWorkspace, textChanged: translateState.textChanged });
+
+// Whether two per-page slices of the comment anchors read the same
+// (anchorsByPage), as sameHighlights.
+function sameAnchors(a, b) {
+  return a.length === b.length && a.every((x, i) => x.id === b[i].id && x.kind === b[i].kind
+    && x.threadCount === b[i].threadCount && x.position === b[i].position);
+}
+// Whether two per-page highlight slices read the same (hlsByPage): the
+// highlight objects are rebuilt on every edit, their positions are not.
+function sameHighlights(a, b) {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    const x = a[i], y = b[i];
+    if (x.id !== y.id || x.color !== y.color || x.style !== y.style || x.hasNote !== y.hasNote || x.threadCount !== y.threadCount || x.position !== y.position
+      || x.note !== y.note || x.quote !== y.quote || x.agent?.id !== y.agent?.id
+      || x.linkTarget?.url !== y.linkTarget?.url || x.linkTarget?.pageId !== y.linkTarget?.pageId
+      || x.linkTarget?.blockId !== y.linkTarget?.blockId) return false;
+  }
+  return true;
+}
+// A highlight's tooltip: who made it when an agent did ("Highlighted by
+// Codex on TIM-PC, for tim"), then its note.
+function highlightTitle(h) {
+  const made = h.agent ? t("Highlighted by {agent}", { agent: stampLabel(h.agent) }) : "";
+  return [made, h.note || ""].filter(Boolean).join("\n");
+}
 function rememberDoc(url, entry) {
   DOC_CACHE.delete(url);
   DOC_CACHE.set(url, entry);
-  while (DOC_CACHE.size > DOC_CACHE_MAX) {
-    const victim = DOC_CACHE.keys().next().value;
-    const { doc } = DOC_CACHE.get(victim);
+  trimDocs();
+}
+function trimDocs() {
+  const newest = [...DOC_CACHE.keys()].at(-1);
+  for (const [victim, { doc }] of DOC_CACHE) {
+    if (DOC_CACHE.size <= DOC_CACHE_MAX) break;
+    if (victim === newest || translateState.pinned(victim) || DOC_SHOWN.has(victim)) continue;
     DOC_CACHE.delete(victim);
+    forgetPixels(doc);
     // Its pages may still be mounted mid-swap — destroying now would spam
     // transport-destroyed rejections; after the commit has settled is fine.
     setTimeout(() => doc.destroy().catch(() => {}), 1000);
@@ -109,12 +280,23 @@ function rememberDoc(url, entry) {
 // changes (upload names are content hashes; proxy-saved files are written
 // once), so serving from disk is safe.
 const DISK_CACHE_TTL_MS = 30 * 24 * 3600 * 1000; // one month
-const DISK_CACHE_MAX = 30; // papers kept on disk
+const DISK_CACHE_MAX = 30; // papers in the disk cache
+// ... and at most this many bytes of them together: thirty scanned books
+// would otherwise be gigabytes. The sizes live in a store of their own
+// ("meta"), so the eviction walk never loads a buffer.
+const DISK_CACHE_MAX_BYTES = 512 * 1024 * 1024;
 
 function idbOpen() {
   return new Promise((resolve, reject) => {
-    const rq = indexedDB.open("gamma-pdf-cache", 1);
-    rq.onupgradeneeded = () => rq.result.createObjectStore("pdfs").createIndex("at", "at");
+    const rq = indexedDB.open("gamma-pdf-cache", 2);
+    rq.onupgradeneeded = (e) => {
+      const db = rq.result;
+      // Version 1 kept the date beside the buffer; its entries are dropped
+      // (a cache: the next open fetches again) rather than walked.
+      if (e.oldVersion >= 1 && db.objectStoreNames.contains("pdfs")) db.deleteObjectStore("pdfs");
+      db.createObjectStore("pdfs");
+      db.createObjectStore("meta").createIndex("at", "at");
+    };
     rq.onsuccess = () => resolve(rq.result);
     rq.onerror = () => reject(rq.error);
   });
@@ -130,13 +312,15 @@ async function diskCacheGet(url) {
   let db;
   try {
     db = await idbOpen();
-    const row = await idbReq(db.transaction("pdfs").objectStore("pdfs").get(url));
-    if (!row) return null;
-    if (Date.now() - row.at > DISK_CACHE_TTL_MS) {
-      await idbReq(db.transaction("pdfs", "readwrite").objectStore("pdfs").delete(url));
+    const meta = await idbReq(db.transaction("meta").objectStore("meta").get(url));
+    if (!meta) return null;
+    if (Date.now() - meta.at > DISK_CACHE_TTL_MS) {
+      const tx = db.transaction(["pdfs", "meta"], "readwrite");
+      tx.objectStore("pdfs").delete(url);
+      tx.objectStore("meta").delete(url);
       return null;
     }
-    return row.buf;
+    return (await idbReq(db.transaction("pdfs").objectStore("pdfs").get(url))) || null;
   } catch {
     return null;
   } finally {
@@ -144,28 +328,31 @@ async function diskCacheGet(url) {
   }
 }
 
-async function diskCachePut(url, buf) {
+// `owned`: the caller keeps no use for `buf` (the backfill's download), so
+// it is stored as it is; otherwise it is copied first, synchronously, before
+// the caller hands it to pdf.js (which transfers it to the worker).
+async function diskCachePut(url, buf, { owned = false } = {}) {
   let db;
   try {
-    const copy = buf.slice(0); // synchronously, before the caller hands buf to pdf.js
+    const copy = owned ? buf : buf.slice(0);
     db = await idbOpen();
-    const store = db.transaction("pdfs", "readwrite").objectStore("pdfs");
-    await idbReq(store.put({ buf: copy, at: Date.now() }, url));
-    // Evict the oldest entries beyond the cap. A key cursor on the "at" index
-    // walks oldest-first without loading the buffers themselves.
-    let excess = (await idbReq(store.count())) - DISK_CACHE_MAX;
-    if (excess > 0) {
-      await new Promise((resolve) => {
-        const cur = store.index("at").openKeyCursor();
-        cur.onsuccess = () => {
-          const c = cur.result;
-          if (!c || excess <= 0) return resolve();
-          store.delete(c.primaryKey);
-          excess--;
-          c.continue();
-        };
-        cur.onerror = () => resolve();
-      });
+    const tx = db.transaction(["pdfs", "meta"], "readwrite");
+    const pdfs = tx.objectStore("pdfs"), meta = tx.objectStore("meta");
+    pdfs.put(copy, url);
+    await idbReq(meta.put({ at: Date.now(), bytes: copy.byteLength }, url));
+    // Evict the oldest entries past the count and the byte caps. The "meta"
+    // rows are small: the walk reads every date and size, never a buffer.
+    const rows = await idbReq(meta.index("at").getAll());
+    let count = rows.length, bytes = rows.reduce((n, r) => n + (r.bytes || 0), 0);
+    if (count > DISK_CACHE_MAX || bytes > DISK_CACHE_MAX_BYTES) {
+      const keys = await idbReq(meta.index("at").getAllKeys());
+      for (let i = 0; i < keys.length && (count > DISK_CACHE_MAX || bytes > DISK_CACHE_MAX_BYTES); i++) {
+        if (keys[i] === url) continue; // what was just stored stays
+        pdfs.delete(keys[i]);
+        meta.delete(keys[i]);
+        count--;
+        bytes -= rows[i].bytes || 0;
+      }
     }
   } catch {} finally {
     db?.close();
@@ -176,7 +363,7 @@ async function diskCacheHas(url) {
   let db;
   try {
     db = await idbOpen();
-    return (await idbReq(db.transaction("pdfs").objectStore("pdfs").getKey(url))) !== undefined;
+    return (await idbReq(db.transaction("meta").objectStore("meta").getKey(url))) !== undefined;
   } catch {
     return false;
   } finally {
@@ -195,7 +382,7 @@ function backfillLocalCopy(url) {
     try {
       if (await diskCacheHas(url)) return;
       const resp = await fetch(withShare(url), { credentials: "include" });
-      if (resp.ok) diskCachePut(url, await resp.arrayBuffer());
+      if (resp.ok) diskCachePut(url, await resp.arrayBuffer(), { owned: true });
     } catch {} finally {
       backfilling.delete(url);
     }
@@ -339,7 +526,7 @@ async function fetchPdfData(url, onLoadState, isCancelled) {
     if (!isCancelled()) {
       onLoadState?.(url, {
         phase: "error",
-        detail: stalled ? `no data for ${Math.round(STALL_MS / 1000)}s — server not responding` : (e.message || "network error"),
+        detail: stalled ? t("no data for {STALL_MS}s — server not responding", { STALL_MS: Math.round(STALL_MS / 1000) }) : (e.message || t("network error")),
       });
     }
     return null;
@@ -348,30 +535,172 @@ async function fetchPdfData(url, onLoadState, isCancelled) {
   }
 }
 
-// Handwriting (ink/InkLayer.jsx): inkBlocks are the page's ink groups (blocks
-// with properties.ink_url / pdf_page), inkTool the armed tool or null,
-// inkPenTool what a stylus draws with when nothing is armed, inkFlash
-// {id, nonce} outlines a group after a jump; strokes and erasures report
-// back through onInkStroke / onInkErase, a click on ink through onInkJump.
-//
-// Native handwriting (native/, docs/dev/handwriting.md "Native handwriting
-// blocks") rides alongside, deliberately under its own names: `nativeInkBlocks`
-// are this page's `pdf_ink` blocks, shown as images the browser never edits;
-// `nativeInkPreviews` is the document's loaded `.inkjson` derivative set (shared
-// with the Notes pane); `replay` (null, or {time, events, page, assets})
-// switches those layers into timed rendering; `inkJumpRequest` ({id, nonce})
-// scrolls to a block's strokes and outlines them; `headerAction` hosts the
-// host app's native handoff button in the viewer's top-right control row.
-function PdfViewer({ url, viewportRef, citation = null, headerAction = null, highlights, pdfScaleValue, scrollRef, onJump, onHighlightJump, onLinkHighlight, onSelectionFinished, onAreaSelection, onHighlightContext, searchRef, captureRef, onEffectiveScale, onZoomTo, findMarks, onExternalLink, onLinkContext, onBeforeLinkJump, onLoadState, retryRef, areaMode, hideEmbeddedAnnots, darkPage = false, translateKey = "", translateParallel = 3, onTranslate, translateCtlRef, onTranslateState, inkBlocks = EMPTY_MARKS, inkTool = null, inkPenTool = null, inkPenOnly = true, inkPressure = true, inkEraserMode = "stroke", inkEraserSize = 1, inkLassoMode = "free", inkSelection = null, inkFlash = null, onInkStroke, onInkErase, onInkErasePartial, onInkSelect, onInkAction, onInkMoveSelection, onInkJump, nativeInkBlocks = EMPTY_MARKS, nativeInkPreviews = null, replay = null, inkJumpRequest = null, onReplaySeek }) {
+// A document opened with no viewer, for work that reads its text (a folder's
+// translated export, pdf/folderTranslation.js) or its pages (a scan read in
+// the window, pdf/ocrTab.js): its bytes as the viewer gets them (the caches
+// above, else one GET), parsed by the shared worker. `ranged`: an upload
+// past WHOLE_MAX_BYTES is opened by range requests instead, as the viewer
+// opens it (pdfSource.chooseTransport), so a large scan read page by page is
+// never held whole in the tab, nor copied into pdf.js's worker. It goes in
+// no cache of documents; the caller destroys it.
+export async function openPdfDocument(url, { ranged = false } = {}) {
+  const lib = await loadPdfEngine();
+  if (ranged) {
+    const held = PDF_CACHE.get(url);
+    const bytes = held ? held.byteLength
+      : docIdOf(url) ? await firstValue([fetchManifest(url).then((m) => m?.bytes), fetchSize(url)]) : null;
+    if (chooseTransport({ url, bytes }) === "range") {
+      return lib.getDocument(openParams(rangeOpenOptions(withShare(url)))).promise;
+    }
+  }
+  const data = await fetchPdfData(url, null, () => false);
+  if (!data) throw new Error("the PDF could not be read");
+  return lib.getDocument(openParams({ data: data.slice(0), disableAutoFetch: true, disableRange: true })).promise;
+}
+
+// Handwriting, text boxes and the other page marks (markup/MarkupLayers.jsx):
+// `marks` maps a page number to what its layers draw (App's useMarks); the
+// tools and their handlers come from PageToolsContext (markup/PageTools.jsx).
+// scrollRef.current({position, box?, offset?, behavior?}) scrolls to a
+// highlight's position, or with `box` (a text box in the page's points) to
+// that box on position.pageNumber.
+// flashHighlightId: the highlight a jump just landed on, which pulses once
+// (.pdfHlFlash; App's triggerFlash sets it for about a second).
+// highlights: blocksToHighlights' (shared/model/blockModel.js), each with
+// App's `threadCount` and `linkTarget` when it has them.
+// onSelectionFinished(position, quote, hideTip, extras): a selection to be
+// made a highlight (or a link, or the place of one waiting to be moved),
+// `quote` its text ("" for an area); what it returns is the new
+// highlight's id, when it made one.
+// selComment: the selection popup offers Comment (the reader may comment on
+// the page); a press reaches onSelectionFinished with {comment: true}.
+// highlighter: a text highlighter is armed, its selection tint this colour
+// ("" off; markStyle.js selectionTint): a text selection the mouse or the
+// pen lets go of reaches onSelectionFinished at once with {highlighter:
+// true}, no popup, and the selection is drawn in that tint while it is
+// made. A finger's selection has no such end (its handles are still being
+// dragged), so it gets the popup, the armed highlighter ringed in it, and
+// so does one that places a highlight waiting to be moved.
+// onHighlightAction(id, action, value): the bar over a highlight the
+// highlighter just made, `action` "mark" ({color, style}: a swatch's colour
+// with no style, a highlighter's look), "style" (the style), "save" (its
+// look, kept as a highlighter), "remove", "comment" or "link"; without it
+// that bar is not offered.
+// moveMode: a highlight waits to be moved (App's moveHighlightId): the
+// selection popup offers only Move here, and highlights let the pointer
+// through, so the text under them can be selected.
+// extendId: the highlight that waits for another passage of its page (App's
+// extendHighlightId; shared/model/highlightParts.js): the selection popup
+// offers only Add to the highlight, and the selection reaches
+// onSelectionFinished with {first}, whether it reads before the highlight
+// (pdf/textOrder.js; null when the text layer cannot tell). That
+// highlight lets the pointer through, so the text beside it and under it
+// can be selected, and an area drag is no passage. A press on another
+// highlight is onJoinHighlight(id, first) instead of a jump: that one
+// joins the waiting one, `first` whether it reads before it.
+// commentMargin: what the comment cards beside the pages read (App's
+// CommentMarginContext value, comments/marginSlot.jsx: the threads, the
+// active card's `target`, the handlers), or null for no margin (a phone, a
+// page without comments). anchors: what the cards stand beside, the
+// highlights and the ink groups on the pages (app/treeDerived.js
+// commentAnchors: {id, kind, position, threadCount}). marginRef.current(id)
+// says whether that anchor's page has room for its card; onMarginLost() is
+// called when the active card's page no longer has (docs/dev/comments.md
+// "The margin").
+// The zoom window (ink/ZoomWindow.jsx) docks under the scroller while the
+// page tools' ink.zoom is on one of the document's pages: zoomHeight is its
+// height in css px and onZoomHeight(px) sets it (inkZoomHeight);
+// onZoomChange(update) changes the window, `update(window) → next | null`.
+// areaKey / peekKey: the held keys (docs/dev/hotkeys.md "Held keys") that
+// make a mouse drag box an area and show a translated page's original.
+// onParagraphContext(menu) opens a translated paragraph's menu (docs/dev/
+// translation.md "A paragraph's menu"): a right-click on a block of a page
+// that shows its translation, the selection popup's ⋯ and a paragraph's
+// failed mark send what paragraphMenu (transSelect.js) says of it, with
+// {x, y, url, pn, i, unit, running, peek} (openParaMenu); its rows act
+// through translateCtlRef.
+// A highlight to review after its PDF was replaced (dashed, or hollow:
+// lost) has a review card (HighlightReview.jsx): onAcceptHighlight(id),
+// onPlaceHighlight(id) (a lost one's closest match applied),
+// onMoveHighlight(id, step) (`step` the card's, when it had taken one),
+// onDiscardHighlight(id) (one taken off the page: the step taken, or
+// null), discardOf(id) (what that Discard would do) and
+// onUndoReview(id, step) (a step's button pressed again) are its actions,
+// an editor's; reviewPosition(id) is the block's stored pdf_position (null
+// when there is no such block), which says whether a step taken on a card
+// is still in effect; reviewNote(id) the note the block carries
+// (highlightReview.js noteSummary, null for no block), which the card
+// shows; onReviewFollow(id) has the notes panel follow a card that went to
+// that highlight (a tap, Previous, Next, the advance after a decision, the
+// Document menu); onReviewWaiting(ids) is told the highlights a card
+// moved or placed on its closest match that wait for its Accept ([] for
+// none; the Document menu counts them); `fileId` is the stored file the page shows (a lost
+// one's picture is of the file its rectangles were measured on, when that
+// is another) and `pageId` the page: another of either starts the card's
+// walk afresh; reviewRef.current(id, {done, scroll, follow}) scrolls to
+// that one and opens its card (the Document menu's Review, `follow`; App
+// after a move started from the card, `done` what it did and scroll
+// false).
+function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef, onJump, onHighlightJump, onLinkHighlight, onSelectionFinished, onAreaSelection, onPenSelection, onHighlightContext, onHighlightThread, searchRef, captureRef, onEffectiveScale, onZoomTo, findMarks, onExternalLink, onLinkContext, onBeforeLinkJump, onLoadState, retryRef, areaMode, areaKey = "Mod", peekKey = "Alt", hideEmbeddedAnnots, darkPage = false, translateKey = "", translateScope = null, translateParallel = 3, onTranslate, onTranslateSelection = null, onTranslateBrief, onTranslateLookup, translateRecall = null, translateKeeps = true, onAddTerm = null, translateCtlRef, onTranslateState, onParagraphContext, selTranslate = "", translateLangLabel = "", selComment = false, highlighter = "", onHighlightAction, moveMode = false, extendId = "", onJoinHighlight, marks, flashHighlightId = null, smoothWheel = false, commentMargin = null, anchors = null, marginRef = null, onMarginLost, onPageInView, pageFlow = "down", zoomHeight = 200, onZoomHeight, onZoomChange, onAcceptHighlight, onPlaceHighlight, onMoveHighlight, onDiscardHighlight, discardOf, onUndoReview, reviewPosition = null, reviewNote = null, onReviewFollow, onReviewWaiting, fileId = "", pageId = "", reviewRef = null }) {
+  const tools = usePageTools(), { ink, text } = tools;
   const viewerRef = useRef(null);
-  useLayoutEffect(() => {
-    if (!viewportRef) return;
-    viewportRef.current = () => captureNativeViewport(viewerRef.current);
-    return () => { viewportRef.current = null; };
-  }, [viewportRef]);
+  // Which way the pages run (pdf/pageLayout.js; Settings → Reading › PDFs ›
+  // Page direction): down, one under another, or across, side by side.
+  const across = pageFlow === ACROSS;
+  const acrossRef = useRef(across);
+  acrossRef.current = across;
   const [pdfDoc, setPdfDoc] = useState(null);
   const [numPages, setNumPages] = useState(0);
   const [docSeq, setDocSeq] = useState(0); // bumped per document — keys the page tree so swaps are atomic
+  // The stored file the document on screen is (`fileId`, else the upload
+  // its URL names), whose recognized words its pages read (pdf/ocrState.js),
+  // set as the document is. The viewer renders again when those words'
+  // revision moves on: each page's own (pageRevision) rebuilds a changed
+  // page's text layer, Ctrl+F's texts are read again, and the pages near
+  // the reader are seeded again from the kept translations (a change stops
+  // a seed under way).
+  const [ocrDoc, setOcrDoc] = useState("");
+  const ocrDocRef = useRef("");
+  const fileIdRef = useRef(fileId);
+  fileIdRef.current = fileId;
+  const ocrRev = ocrState.useOcrRevision(ocrDoc);
+  // The page in view (docs/dev/handwriting.md "Copy, cut and paste"): of the
+  // page boxes intersecting the scroller, the one whose centre lies nearest
+  // the scroller's centre (down or across, whichever way the pages run),
+  // reported as onPageInView(pageNumber, {width,
+  // height} at scale 1) whenever it changes — the intersections from one
+  // observer over every page box, the nearest re-judged per scroll frame.
+  const onPageInViewRef = useRef(onPageInView);
+  onPageInViewRef.current = onPageInView;
+  useEffect(() => {
+    const root = viewerRef.current;
+    if (!root || !onPageInView || !numPages) return undefined;
+    const seen = new Map(); // page box → page number, while it intersects
+    let last = 0, raf = 0;
+    const report = () => {
+      raf = 0;
+      const r = root.getBoundingClientRect(), midX = r.left + r.width / 2, midY = r.top + r.height / 2;
+      let best = 0, dist = Infinity;
+      for (const [el, n] of seen) {
+        const b = el.getBoundingClientRect(), d = Math.hypot((b.left + b.right) / 2 - midX, (b.top + b.bottom) / 2 - midY);
+        if (d < dist) { dist = d; best = n; }
+      }
+      if (!best || best === last) return;
+      last = best;
+      onPageInViewRef.current?.(best, { width: pageWidthsRef.current[best - 1] || FALLBACK_W, height: pageHeightsRef.current[best - 1] || FALLBACK_H });
+    };
+    const schedule = () => { if (!raf) raf = requestAnimationFrame(report); };
+    const obs = new IntersectionObserver((entries) => {
+      for (const e of entries) {
+        if (e.isIntersecting) seen.set(e.target, Number(e.target.dataset.page));
+        else seen.delete(e.target);
+      }
+      schedule();
+    }, { root });
+    root.querySelectorAll(".pdfPageWrap[data-page]").forEach((el) => obs.observe(el));
+    root.addEventListener("scroll", schedule, { passive: true });
+    return () => { obs.disconnect(); root.removeEventListener("scroll", schedule); cancelAnimationFrame(raf); };
+  }, [numPages, docSeq, !!onPageInView]); // eslint-disable-line react-hooks/exhaustive-deps
   const [displayedUrl, setDisplayedUrl] = useState(""); // url of the document on screen (lags `url` during a load)
   const [skeletonUrl, setSkeletonUrl] = useState(""); // url whose manifest skeleton is on screen (page boxes, no document yet)
   const [retryNonce, setRetryNonce] = useState(0); // bumped by the host's Retry button to re-run a failed load
@@ -383,51 +712,55 @@ function PdfViewer({ url, viewportRef, citation = null, headerAction = null, hig
   const [forcePages, setForcePages] = useState(new Set());
   const pageHeightsRef = useRef([]); // viewport heights at scale 1, indexed 0..n-1
   const pageWidthsRef = useRef([]); // viewport widths at scale 1 — the zoom anchor's horizontal math needs them
-  const heightsExactRef = useRef(true); // false while a long doc's tail heights are page-1 estimates still refining
+  const heightsExactRef = useRef(true); // false while a long doc's tail heights are estimates still refining
   const lastScrollRef = useRef(0); // scrollTop as of the last scroll event — the pre-clamp value during a zoom commit
   const lastScrollLeftRef = useRef(0);
+  // The pages' natural lengths along the run: their heights down, their widths across.
+  const runSizes = () => (acrossRef.current ? pageWidthsRef.current : pageHeightsRef.current);
 
   // Stable callback identities so memoized pages don't re-render every time a
   // parent state change recreates the handler closures. The wrappers always
   // dispatch to the latest handlers via the ref.
   const cbRef = useRef({});
-  cbRef.current = { onJump, onHighlightJump, onLinkHighlight, onHighlightContext, onExternalLink, onLinkContext, onLoadState, onZoomTo, onAreaSelection, onTranslate, onTranslateState, onInkStroke, onInkErase, onInkErasePartial, onInkSelect, onInkAction, onInkMoveSelection, onInkJump };
+  // The highlight waiting for another passage (extendId), for the press and
+  // selection listeners, which subscribe once.
+  const extendIdRef = useRef(extendId);
+  extendIdRef.current = extendId;
+  cbRef.current = { onJump, onHighlightJump, onLinkHighlight, onHighlightContext, onHighlightThread, onExternalLink, onLinkContext, onLoadState, onZoomTo, onAreaSelection, onPenSelection, onTranslate, onTranslateSelection, onTranslateBrief, onTranslateLookup, onTranslateState, onHighlightAction, onParagraphContext, onJoinHighlight };
   const stableCbs = useMemo(() => ({
     onJump: (...a) => cbRef.current.onJump?.(...a),
-    onHighlightJump: (...a) => cbRef.current.onHighlightJump?.(...a),
+    // while a highlight waits for another passage, a press on another one joins it
+    onHighlightJump: (id, ...a) => (extendIdRef.current && id !== extendIdRef.current && cbRef.current.onJoinHighlight
+      ? cbRef.current.onJoinHighlight(id, joinOrder(id)) : cbRef.current.onHighlightJump?.(id, ...a)),
     onLinkHighlight: (...a) => cbRef.current.onLinkHighlight?.(...a),
     onHighlightContext: (...a) => cbRef.current.onHighlightContext?.(...a),
+    onHighlightThread: (...a) => cbRef.current.onHighlightThread?.(...a),
     onExternalLink: (...a) => cbRef.current.onExternalLink?.(...a),
     onLinkContext: (...a) => cbRef.current.onLinkContext?.(...a),
-    onInkStroke: (...a) => cbRef.current.onInkStroke?.(...a),
-    onInkErase: (...a) => cbRef.current.onInkErase?.(...a),
-    onInkErasePartial: (...a) => cbRef.current.onInkErasePartial?.(...a),
-    onInkSelect: (...a) => cbRef.current.onInkSelect?.(...a),
-    onInkAction: (...a) => cbRef.current.onInkAction?.(...a),
-    onInkMoveSelection: (...a) => cbRef.current.onInkMoveSelection?.(...a),
-    onInkJump: (...a) => cbRef.current.onInkJump?.(...a),
   }), []);
 
-  // Alt held while any page shows its translation = peek at the original:
-  // the overlays hide (CSS visibility, no re-render) until the key is
-  // released. The DOM check keeps the preventDefault (which stops a bare Alt
-  // from focusing the browser menu bar) from firing when nothing is
-  // translated.
+  // The peek key (Alt by default) held while any page shows its translation
+  // = peek at the original: the overlays hide (CSS visibility, through a
+  // class on the viewer: its pages are memoized and do not render for it)
+  // until the key is released. The DOM check keeps the
+  // preventDefault (which stops a bare Alt from focusing the browser menu
+  // bar) from firing when nothing is translated.
   const [transPeek, setTransPeek] = useState(false);
+  const transPeekRef = useRef(false);
+  transPeekRef.current = transPeek;
   useEffect(() => {
-    const anyTrans = () => !!viewerRef.current?.querySelector(".pdfTransLayer");
-    const kd = (e) => { if (e.key === "Alt" && anyTrans()) { e.preventDefault(); setTransPeek(true); } };
-    const ku = (e) => { if (e.key === "Alt" && anyTrans()) { e.preventDefault(); setTransPeek(false); } };
+    const { down, up } = translateState.peekKeys(peekKey, () => !!viewerRef.current?.querySelector(".pdfTransLayer"), setTransPeek);
     const off = () => setTransPeek(false);
-    window.addEventListener("keydown", kd);
-    window.addEventListener("keyup", ku);
+    window.addEventListener("keydown", down);
+    window.addEventListener("keyup", up);
     window.addEventListener("blur", off);
     return () => {
-      window.removeEventListener("keydown", kd);
-      window.removeEventListener("keyup", ku);
+      window.removeEventListener("keydown", down);
+      window.removeEventListener("keyup", up);
       window.removeEventListener("blur", off);
+      setTransPeek(false);
     };
-  }, []);
+  }, [peekKey]);
 
   // "rendered" only means blank page boxes committed to the DOM — each canvas
   // paints asynchronously after that. Hold the swapped-in url here until the
@@ -442,133 +775,67 @@ function PdfViewer({ url, viewportRef, citation = null, headerAction = null, hig
     cbRef.current.onLoadState?.(u, { phase: "painted" });
   }, []);
 
-  // Ctrl/Cmd + scroll zooms (this is also what a trackpad pinch reports).
-  // Native non-passive listener on purpose: React's root wheel listener is
-  // passive, so preventDefault (needed to block the browser's own page zoom)
-  // wouldn't work from an onWheel prop. The scale compounds per event in
-  // wheelScaleRef (the committed prop lags behind a fast train), but the
-  // dispatch is coalesced to one per frame — every dispatch re-renders every
-  // page, and a trackpad pinch fires far more events than commits are worth.
-  const wheelScaleRef = useRef(1); // what the next wheel step compounds on
-  const wheelRafRef = useRef(0);
+  // Ctrl/⌘ + scroll and the two-finger pinch are read by
+  // shared/lib/viewerZoom.js (the notebook viewer shares it). What is left
+  // here is each commit — the part that knows this viewer's layout.
   const zoomAnchorRef = useRef(null); // viewport point to zoom around; consumed by the anchor effect, null → viewport center
-  // Set when a new document mounts; consumed by the next scale change so the
-  // anchor effect can tell "fit-width settling for the swapped-in document"
-  // apart from a user zoom — the two need different anchoring (see below).
+  // Set when a new document mounts, to the scale its pages were first laid
+  // out at; consumed by the next scale change so the anchor effect can tell
+  // "fit-width settling for the swapped-in document" apart from a user zoom —
+  // the two need different anchoring (see below).
   const docSwapPendingRef = useRef(false);
-  useEffect(() => {
-    const el = viewerRef.current;
-    if (!el) return;
-    const onWheel = (e) => {
-      if (!e.ctrlKey && !e.metaKey) return;
-      e.preventDefault();
-      const dy = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaY; // LINE mode (Firefox) → ~px
-      const cur = wheelScaleRef.current;
-      const next = clampZoom(cur * Math.exp(-dy * 0.0015));
-      if (next === cur) return; // pinned at a clamp limit — don't leave a stale anchor behind
-      const r = el.getBoundingClientRect();
-      zoomAnchorRef.current = { x: e.clientX - r.left, y: e.clientY - r.top };
-      wheelScaleRef.current = next;
-      docSwapPendingRef.current = false; // an explicit zoom, whatever mounted before it
-      if (!wheelRafRef.current) {
-        wheelRafRef.current = requestAnimationFrame(() => {
-          wheelRafRef.current = 0;
-          cbRef.current.onZoomTo?.(wheelScaleRef.current);
-        });
-      }
-    };
-    el.addEventListener("wheel", onWheel, { passive: false });
-    return () => { el.removeEventListener("wheel", onWheel); cancelAnimationFrame(wheelRafRef.current); };
-  }, []);
-
-  // Two-finger pinch zoom. Committing a real zoom per move event (the wheel
-  // path) is hopelessly janky on phones — every commit re-lays-out and
-  // re-renders every page. Instead the gesture only moves a CSS transform on
-  // the page stack (compositing, no layout; blurry while the fingers are
-  // down, like every native PDF app), and the real zoom is committed ONCE on
-  // finger-lift: scroll is re-based so the content under the fingers' final
-  // midpoint is what the zoom-anchor effect (keyed on that midpoint) holds
-  // in place through the re-layout. preventDefault on the two-finger move
-  // blocks both native scrolling and the browser's own page zoom.
   const zoomLayerRef = useRef(null);
+  const viewerZoomRef = useRef(null);
   useEffect(() => {
     const el = viewerRef.current;
-    if (!el) return;
-    let start = null; // gesture-start snapshot: finger distance/midpoint, committed scale, scroll
-    let cur = null; // latest preview: effective ratio + midpoint
-    const dist = (t) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
-    const mid = (t, r) => ({
-      x: (t[0].clientX + t[1].clientX) / 2 - r.left,
-      y: (t[0].clientY + t[1].clientY) / 2 - r.top,
-    });
-    const onTouchStart = (e) => {
-      if (e.touches.length !== 2) return;
-      const m = mid(e.touches, el.getBoundingClientRect());
-      start = {
-        dist: dist(e.touches), scale: wheelScaleRef.current,
-        m0x: m.x, m0y: m.y, sl: el.scrollLeft, st: el.scrollTop,
-      };
-      cur = null;
-      if (zoomLayerRef.current) zoomLayerRef.current.style.willChange = "transform";
-    };
-    const onTouchMove = (e) => {
-      if (!start || e.touches.length !== 2) return;
-      e.preventDefault();
-      const m = mid(e.touches, el.getBoundingClientRect());
-      // Clamp the previewed scale too, so the preview never shows a zoom the
-      // commit would refuse.
-      const k = clampZoom(start.scale * (dist(e.touches) / start.dist)) / start.scale;
-      cur = { k, m1x: m.x, m1y: m.y };
-      // origin 0 0: keep the content that started under the midpoint glued to
-      // the (moving) midpoint — visual = t + k·content − scroll, solve for t.
-      const tx = m.x + start.sl - k * (start.sl + start.m0x);
-      const ty = m.y + start.st - k * (start.st + start.m0y);
-      const l = zoomLayerRef.current;
-      if (l) l.style.transform = `translate(${tx}px, ${ty}px) scale(${k})`;
-    };
-    const finish = () => {
-      if (!start) return;
-      const l = zoomLayerRef.current;
-      if (l) { l.style.transform = ""; l.style.willChange = ""; }
-      if (cur) {
-        // Re-base scroll by the midpoint's travel: afterwards the content at
-        // the final midpoint (at the old scale) is the pinched content, which
-        // the anchor effect then re-places there at the committed scale. The
-        // refs get the unclamped values on purpose — the anchor effect reads
-        // them instead of live scroll to survive pre-layout clamping.
-        const sl = start.sl + start.m0x - cur.m1x;
-        const st = start.st + start.m0y - cur.m1y;
+    if (!el) return undefined;
+    const zoom = installViewerZoom(el, {
+      layer: () => zoomLayerRef.current,
+      clamp: clampZoom,
+      held: inkPenDown,
+      onWheelZoom: (next, at) => {
+        zoomAnchorRef.current = at;
+        docSwapPendingRef.current = false; // an explicit zoom, whatever mounted before it
+        cbRef.current.onZoomTo?.(next);
+      },
+      onPinchZoom: (next, g) => {
+        // Re-base scroll by the midpoint's travel. That alone is what moves
+        // the view when the fingers only dragged; after a pinch it also means
+        // the content at the final midpoint (at the old scale) is the pinched
+        // content, which the anchor effect below then re-places there at the
+        // committed scale. The refs get the unclamped values on purpose — the
+        // anchor effect reads them instead of live scroll to survive
+        // pre-layout clamping.
+        const sl = g.sl + g.mx - g.vx, st = g.st + g.my - g.vy;
         el.scrollLeft = sl; el.scrollTop = st;
         lastScrollLeftRef.current = sl; lastScrollRef.current = st;
-        const next = clampZoom(start.scale * cur.k);
-        if (next !== wheelScaleRef.current) {
-          zoomAnchorRef.current = { x: cur.m1x, y: cur.m1y };
-          wheelScaleRef.current = next;
-          docSwapPendingRef.current = false;
-          cbRef.current.onZoomTo?.(next);
-        }
-      }
-      start = null; cur = null;
-    };
-    const onTouchEnd = (e) => { if (e.touches.length < 2) finish(); };
-    el.addEventListener("touchstart", onTouchStart, { passive: true });
-    el.addEventListener("touchmove", onTouchMove, { passive: false });
-    el.addEventListener("touchend", onTouchEnd, { passive: true });
-    el.addEventListener("touchcancel", onTouchEnd, { passive: true });
-    return () => {
-      el.removeEventListener("touchstart", onTouchStart);
-      el.removeEventListener("touchmove", onTouchMove);
-      el.removeEventListener("touchend", onTouchEnd);
-      el.removeEventListener("touchcancel", onTouchEnd);
-    };
+        if (next === g.scale) return; // a drag, or a pinch already against a limit
+        zoomAnchorRef.current = { x: g.vx, y: g.vy };
+        docSwapPendingRef.current = false;
+        cbRef.current.onZoomTo?.(next);
+      },
+    });
+    viewerZoomRef.current = zoom;
+    return () => { viewerZoomRef.current = null; zoom.dispose(); };
   }, []);
+
+  // A notched mouse wheel glides instead of jumping while the setting is on
+  // (shared/lib/smoothWheel.js; Settings → Reading › PDFs). While the pages
+  // run across and fit the view's height, a wheel turned down moves them
+  // across, gliding or not.
+  useEffect(() => {
+    const el = viewerRef.current;
+    if (!el) return undefined;
+    const offs = [smoothWheel ? installSmoothWheel(el, { across }) : null, across ? installWheelAcross(el) : null];
+    return () => offs.forEach((off) => off?.());
+  }, [smoothWheel, across]);
 
   // Reset pending touch alignment on zoom/document changes. The helper never
   // writes scroll offsets while a finger or native momentum is moving.
   useEffect(() => {
     const el = viewerRef.current;
-    if (el) return installVerticalScrollSnap(el);
-  }, [pdfScaleValue, pdfDoc]);
+    if (el) return installScrollSnap(el, { across });
+  }, [pdfScaleValue, pdfDoc, across]);
 
   // Group find marks per page once, sharing one frozen empty array so pages
   // without marks keep referentially-equal props (memo stays effective).
@@ -583,46 +850,91 @@ function PdfViewer({ url, viewportRef, citation = null, headerAction = null, hig
 
   // Highlights grouped per page — and only for the document actually on
   // screen: during a tab switch the incoming page's highlights arrive before
-  // its document does, and must not paint onto the outgoing one. Per-page
-  // slices also mean editing a note re-renders just that highlight's page.
+  // its document does, and must not paint onto the outgoing one. A page's
+  // slice keeps its identity while its highlights read the same (the
+  // highlights are rebuilt from the blocks on every edit), so typing a note
+  // re-renders just that highlight's page, not every page with one.
+  const hlsPrevRef = useRef(new Map());
   const hlsByPage = useMemo(() => {
     const map = new Map();
-    if (displayedUrl !== url) return map;
+    if (displayedUrl !== url) { hlsPrevRef.current = map; return map; }
     for (const h of highlights || []) {
-      const p = h.position?.boundingRect?.pageNumber ?? h.position?.rects?.[0]?.pageNumber;
+      const p = h.position?.pageNumber;
       if (!p) continue;
       if (!map.has(p)) map.set(p, []);
       map.get(p).push(h);
     }
+    for (const [p, list] of map) {
+      const old = hlsPrevRef.current.get(p);
+      if (old && sameHighlights(old, list)) map.set(p, old);
+    }
+    hlsPrevRef.current = map;
     return map;
   }, [highlights, displayedUrl, url]);
+  // A highlight of the shown document by id, with its page; null for none.
+  function shownHighlight(id) {
+    for (const [pn, list] of hlsPrevRef.current) {
+      const h = list.find((x) => x.id === id);
+      if (h) return { h, pn };
+    }
+    return null;
+  }
+  // Whether highlight `id` reads before the one waiting for another passage
+  // (pdf/textOrder.js): null when they are on different pages, or the page
+  // or its text layer cannot tell.
+  function joinOrder(id) {
+    const a = shownHighlight(id), b = shownHighlight(extendIdRef.current);
+    const pageEl = a && b && a.pn === b.pn ? viewerRef.current?.querySelector(`.pdfPageWrap[data-page="${a.pn}"]`) : null;
+    return pageEl ? readsBefore(pageEl.querySelector(".textLayer"), viewportRects(pageEl, a.h.position), viewportRects(pageEl, b.h.position)) : null;
+  }
 
-  // Ink groups per page, same document guard as the highlights.
-  const inkByPage = useMemo(() => {
+  // The comment anchors grouped per page, for the document on screen, a
+  // page's slice kept while it reads the same, as the highlights are.
+  const anchorsPrevRef = useRef(new Map());
+  const anchorsByPage = useMemo(() => {
     const map = new Map();
-    if (displayedUrl !== url) return map;
-    for (const b of inkBlocks || []) {
-      const p = b.properties?.pdf_page;
+    if (displayedUrl !== url) { anchorsPrevRef.current = map; return map; }
+    for (const a of anchors || []) {
+      const p = a.position?.pageNumber;
       if (!p) continue;
       if (!map.has(p)) map.set(p, []);
-      map.get(p).push(b);
+      map.get(p).push(a);
     }
+    for (const [p, list] of map) {
+      const old = anchorsPrevRef.current.get(p);
+      if (old && sameAnchors(old, list)) map.set(p, old);
+    }
+    anchorsPrevRef.current = map;
     return map;
-  }, [inkBlocks, displayedUrl, url]);
+  }, [anchors, displayedUrl, url]);
 
-  // Native `pdf_ink` blocks per page, under the same document guard: they are
-  // images (or replay layers) drawn above the canvas and never edited here.
-  const nativeInkByPage = useMemo(() => {
-    const map = new Map();
-    if (displayedUrl !== url) return map;
-    for (const b of nativeInkBlocks || []) {
-      const p = b.properties?.pdf_page;
-      if (!p) continue;
-      if (!map.has(p)) map.set(p, []);
-      map.get(p).push(b);
+  // The comment margin (docs/dev/comments.md "The margin"). While the
+  // document has an anchor (a highlight, an ink group) with an open thread,
+  // or a new comment's card is open, each page with room for the card
+  // column stands beside it, the two centred together
+  // (comments/marginLayout.js); pages without room are centred and keep the
+  // badge and the popover. The column runs down beside the pages, so pages
+  // that run across have none: their threads open in the popover.
+  const [viewerW, setViewerW] = useState(0);
+  useEffect(() => {
+    const el = viewerRef.current;
+    if (!el) return undefined;
+    const read = () => setViewerW(el.clientWidth);
+    read();
+    const ro = new ResizeObserver(read);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const marginTarget = commentMargin?.target || null;
+  const withMargin = useMemo(() => {
+    if (!commentMargin || across) return false;
+    for (const list of anchorsByPage.values()) {
+      if (list.some((a) => a.threadCount > 0 || (marginTarget?.compose && a.id === marginTarget.blockId))) return true;
     }
-    return map;
-  }, [nativeInkBlocks, displayedUrl, url]);
+    return false;
+  }, [anchorsByPage, commentMargin, marginTarget, across]);
+  const withMarginRef = useRef(withMargin);
+  withMarginRef.current = withMargin;
 
   // Expose full-text search over the loaded document (used by the search
   // panel). Each page's text runs are joined into one string — so matches can
@@ -631,20 +943,45 @@ function PdfViewer({ url, viewportRef, citation = null, headerAction = null, hig
   // textnorm.normalizeChars, the mirror of the server index's rules). Every
   // normalized character remembers its source run, so a match maps back to
   // exact rects (at scale 1) even when normalization changed lengths.
+  // Each page's text is read from pdf.js once per parsed document and kept
+  // (SEARCH_TEXT, by the document, so it goes with it): a second query over
+  // a book is a regex over strings, not a worker round trip per page. A
+  // query the panel has moved past stops at its next page and answers
+  // `stale` (searchGen), which the panel ignores.
+  const searchGenRef = useRef(0);
   useEffect(() => {
     if (!searchRef) return;
     searchRef.current = pdfDoc ? async (re) => {
+      const gen = ++searchGenRef.current;
       const out = [];
+      const rev = ocrState.revision(ocrDocRef.current);
+      let texts = SEARCH_TEXT.get(pdfDoc);
+      if (texts?.rev !== rev) { texts = Object.assign(new Map(), { rev }); SEARCH_TEXT.set(pdfDoc, texts); }
       for (let p = 1; p <= pdfDoc.numPages && out.length < 200; p++) {
-        const page = await pdfDoc.getPage(p);
-        const vp = page.getViewport({ scale: 1 });
-        const tc = await page.getTextContent();
-        const items = tc.items;
-        // Page string: runs joined by their PDF line break or a space,
-        // each char tagged with its source run (-1 = synthetic filler).
-        const chars = runChars(items.map((it) => ({ text: it.str, hasEOL: it.hasEOL })), { fillSpaces: true });
-        const { norm, src } = normalizeChars(chars);
-        const pageStr = norm.join("");
+        let text = texts.get(p);
+        if (!text) {
+          const page = await pdfDoc.getPage(p);
+          const vp = page.getViewport({ scale: 1 });
+          // the text layer's words: a scan's OCR layer repaired (pdf/pageText.js)
+          const tc = await pageText(page);
+          // Telling a scan may have read the page's operator list, its
+          // pictures decoded with it: a page away from the view lets them go,
+          // as a translation job's segmenting does.
+          if (Math.abs(p - curPageRef.current) > 2) page.cleanup();
+          if (gen !== searchGenRef.current) return Object.assign([], { stale: true });
+          const items = tc.items;
+          // Page string: runs joined by their PDF line break or a space,
+          // each char tagged with its source run (-1 = synthetic filler).
+          const chars = runChars(items.map((it) => ({ text: it.str, hasEOL: it.hasEOL })));
+          const { norm, src } = normalizeChars(chars);
+          text = {
+            items, pageStr: norm.join(""), transform: vp.transform, width: vp.width, height: vp.height,
+            // The char tags as typed arrays: a book's worth stays small.
+            src: Int32Array.from(src), it: Int32Array.from(chars, (c) => c.it), off: Int32Array.from(chars, (c) => c.off),
+          };
+          texts.set(p, text);
+        }
+        const { items, pageStr } = text;
         const rx = new RegExp(re.source, re.flags.includes("g") ? re.flags : re.flags + "g");
         let m;
         while ((m = rx.exec(pageStr)) && out.length < 200) {
@@ -653,17 +990,19 @@ function PdfViewer({ url, viewportRef, citation = null, headerAction = null, hig
           // proportionally by char position; runs are single-line).
           const spans = new Map(); // run index -> [minOff, maxOff]
           for (let n = m.index; n < m.index + m[0].length; n++) {
-            const c = chars[src[n]];
-            if (c.it < 0) continue;
-            const s = spans.get(c.it);
-            if (s) { s[0] = Math.min(s[0], c.off); s[1] = Math.max(s[1], c.off); }
-            else spans.set(c.it, [c.off, c.off]);
+            const c = text.src[n];
+            const it = text.it[c];
+            if (it < 0) continue;
+            const off = text.off[c];
+            const s = spans.get(it);
+            if (s) { s[0] = Math.min(s[0], off); s[1] = Math.max(s[1], off); }
+            else spans.set(it, [off, off]);
           }
           const rects = [];
           for (const [ii, [o1, o2]] of spans) {
             const it = items[ii];
             const str = it.str || "";
-            const tx = pdfjsLib.Util.transform(vp.transform, it.transform);
+            const tx = pdfjsLib.Util.transform(text.transform, it.transform);
             const fh = Math.hypot(tx[2], tx[3]) || 10;
             const w = it.width || fh;
             const x1 = tx[4] + w * (o1 / str.length);
@@ -676,8 +1015,8 @@ function PdfViewer({ url, viewportRef, citation = null, headerAction = null, hig
             page: p,
             snippet: pageStr.slice(ctxStart, m.index + m[0].length + 60).trim().slice(0, 140),
             rects,
-            pageW: vp.width,
-            pageH: vp.height,
+            pageW: text.width,
+            pageH: text.height,
           });
         }
       }
@@ -690,33 +1029,24 @@ function PdfViewer({ url, viewportRef, citation = null, headerAction = null, hig
   // with the note — clicking the rectangle later re-crops it, rendered
   // offscreen straight from the document, so it works even while the page
   // isn't on screen (e.g. a click in the notes window before scrolling).
+  // Only from the document the viewer is asked to show: during a paper
+  // switch pdfDoc is still the previous paper's until the new one commits
+  // (it stays on screen meanwhile), and a crop taken then would be that
+  // paper's page — the caller retries once the new document is rendered.
+  const urlRef = useRef(url);
+  urlRef.current = url;
   useEffect(() => {
     if (!captureRef) return;
     captureRef.current = pdfDoc ? async (h) => {
-      const r = h?.position?.boundingRect;
-      const pn = r?.pageNumber || h?.position?.pageNumber;
+      const pos = h?.position;
+      const r = pos?.boundingRect;
+      const pn = pos?.pageNumber;
       if (!r || !pn) return null;
+      if (docUrlRef.current !== urlRef.current) return null;
       try {
-        const page = await pdfDoc.getPage(pn);
-        const vpBase = page.getViewport({ scale: 1 });
-        // Stored rect is page-relative at its capture-time render size — map
-        // to scale-1 page coordinates first.
-        const kx = vpBase.width / (r.width || vpBase.width);
-        const ky = vpBase.height / (r.height || vpBase.height);
-        const x1 = r.x1 * kx, y1 = r.y1 * ky;
-        const w = Math.max(1, (r.x2 - r.x1) * kx), hh = Math.max(1, (r.y2 - r.y1) * ky);
-        // Render sharp: at least 2×, more for small crops, capped so a
-        // full-page rectangle doesn't allocate a huge canvas.
-        const s = Math.min(4, Math.max(2, 1200 / w));
-        const out = document.createElement("canvas");
-        out.width = Math.round(w * s); out.height = Math.round(hh * s);
-        const ctx = out.getContext("2d");
-        // Pre-translate so the crop origin lands at the canvas origin — the
-        // render then clips to the canvas (same trick as the DPR transform in
-        // PdfPage).
-        ctx.setTransform(1, 0, 0, 1, -Math.round(x1 * s), -Math.round(y1 * s));
-        await page.render({ canvasContext: ctx, viewport: page.getViewport({ scale: s }) }).promise;
-        return out.toDataURL("image/png");
+        // The stored rect is page-relative at its capture-time render size
+        // (the position's width × height).
+        return await cropPage(await pdfDoc.getPage(pn), r, pos);
       } catch {
         return null;
       }
@@ -724,43 +1054,71 @@ function PdfViewer({ url, viewportRef, citation = null, headerAction = null, hig
     return () => { captureRef.current = null; };
   }, [pdfDoc, captureRef]);
   // Resolve scale: numeric value as-is, "page-width" computes a scale that
-  // fits the first page to the viewer width. Recomputed on viewer resize so
-  // it adapts to sidebar drags / phone rotation.
+  // fits the typical page (typicalPageIndex: the most common width, not
+  // page 1, which may be a cover of another size) to the viewer width, and
+  // while the pages run across, the whole page into the viewer (its height
+  // too). Recomputed on viewer resize so it adapts to sidebar drags / phone
+  // rotation.
   const [fitWidthScale, setFitWidthScale] = useState(1);
   const numericScale = parseFloat(pdfScaleValue);
   const isFitWidth = isNaN(numericScale);
   const scale = isFitWidth ? fitWidthScale : numericScale;
-  // Resync the wheel's compounding base to the committed scale — but not
-  // while a coalesced dispatch is still in flight: events that arrived since
-  // are compounded into the ref, and overwriting it here would drop them
-  // (measurably: a 6-notch train only zoomed ~3 notches' worth).
-  useEffect(() => {
-    if (!wheelRafRef.current) wheelScaleRef.current = scale;
-  }, [scale]);
+  // The scale for the code inside a page that needs it as a number (the
+  // raster, the text layer, the translation): the pages take none as a prop,
+  // they size with SCALE_VAR on the zoom layer. Set after the anchor effect
+  // below, so what it starts sees the anchored scroll.
+  const [pageScale] = useState(() => createPageScale(scale));
+  useEffect(() => () => pageScale.dispose(), [pageScale]);
+  // A zoom from elsewhere (the buttons, fit-width, a new document) is what the
+  // next gesture compounds on; sync() ignores it while a dispatch is in flight.
+  useEffect(() => { viewerZoomRef.current?.sync(scale); }, [scale]);
   useEffect(() => { onEffectiveScale?.(scale); }, [scale, onEffectiveScale]);
-  useEffect(() => {
+  // The scale that fits the typical page of `widths` to the viewer's width,
+  // or, across, the whole page (of `heights`) into the viewer; null while
+  // the viewer has no size. Across, the scroller keeps its horizontal
+  // scrollbar's room (overflow-x: scroll), so its height is the same with
+  // the pages in as in an empty viewer.
+  const fitScale = (widths, heights) => {
+    const i = typicalPageIndex(widths), v = viewerRef.current;
+    const naturalW = widths[i], containerW = v?.clientWidth;
+    if (!(naturalW > 0 && containerW > 0)) return null;
+    let fit = containerW / naturalW;
+    const naturalH = heights[i], containerH = v.clientHeight;
+    if (acrossRef.current && naturalH > 0 && containerH > 0) fit = Math.min(fit, containerH / naturalH);
+    return Math.max(ZOOM_MIN, fit);
+  };
+  // Before paint, so a document is never seen at the scale the one before
+  // it fitted.
+  useLayoutEffect(() => {
     if (!isFitWidth || !pdfDoc || !viewerRef.current) return;
-    // Page 1's width is in pageWidthsRef, measured before the doc was shown —
+    // The widths are in pageWidthsRef, measured before the doc was shown —
     // no async worker round trip per sidebar drag / rotation.
     const compute = () => {
-      const naturalW = pageWidthsRef.current[0];
-      const containerW = viewerRef.current?.clientWidth;
-      if (naturalW > 0 && containerW > 0) setFitWidthScale(Math.max(ZOOM_MIN, containerW / naturalW));
+      const fit = fitScale(pageWidthsRef.current, pageHeightsRef.current);
+      if (fit) setFitWidthScale(fit);
     };
     compute();
     const ro = new ResizeObserver(compute);
     ro.observe(viewerRef.current);
     return () => ro.disconnect();
-  }, [isFitWidth, pdfDoc, skeletonUrl]);
+  }, [isFitWidth, pdfDoc, skeletonUrl, across]);
 
   // Tell the host which document's pages are in the DOM. Layout effect on
   // purpose: it fires after the swap commit but BEFORE paint, so the host can
   // apply a restored scroll position and the user never sees the document at
   // the wrong offset.
+  // `scale`: what the boxes are laid out at, which a restored position is
+  // measured in.
   useLayoutEffect(() => {
     if (pdfDoc) {
       awaitingPaintRef.current = url;
-      onLoadState?.(url, { phase: "rendered" });
+      onLoadState?.(url, { phase: "rendered", scale });
+      // A page in view at the restored place shows what it showed when its
+      // document last left (pageRaster keepPixels): the reader has it
+      // already, and no "Rendering page…" rises. Without one the pill stays
+      // until a page paints, as for any document.
+      const v = viewerRef.current;
+      if (v && pagesInView(v, runSizes(), scale, across ? v.scrollLeft : v.scrollTop, across).some(showsKept)) onPagePainted();
     }
   }, [pdfDoc]);
 
@@ -770,6 +1128,7 @@ function PdfViewer({ url, viewportRef, citation = null, headerAction = null, hig
   // teardown on unmount: documents belong to DOC_CACHE, which is what makes
   // coming back to a paper instant.
   const displayedDocRef = useRef(null);
+  const docUrlRef = useRef(""); // the url pdfDoc belongs to (lags `url` during a load)
 
   // The three ways a document reaches the screen (docs/dev/pdf_loading.md).
   // Every commit lands heights, page tree and document in ONE render, so the
@@ -778,6 +1137,19 @@ function PdfViewer({ url, viewportRef, citation = null, headerAction = null, hig
   // lands on it (the host's "layout" phase), and when the real document
   // arrives it fills the same boxes — same keys, nothing remounts.
   const skeletonRef = useRef(null); // url whose skeleton is on screen, else null
+  // The document whose pages are on screen leaves them: what the pages the
+  // reader last saw show is kept for its return. Those pages are found in
+  // the layout the reader saw, at the scale the zoom anchor below last laid
+  // them out at and the scroll last seen, not in the DOM: a tab brings its
+  // zoom in the same commit as its url, so in that commit the leaving pages
+  // are already laid out at the next tab's zoom, under the old scroll. A
+  // skeleton on screen holds none of its.
+  const keepLeaving = () => {
+    if (!displayedDocRef.current || skeletonRef.current) return;
+    const runs = acrossRef.current;
+    keepPixels(displayedDocRef.current, pagesInView(viewerRef.current, runSizes(), prevScaleRef.current,
+      runs ? lastScrollLeftRef.current : lastScrollRef.current, runs));
+  };
   const commitLayout = (heights, widths, exact) => {
     heightsExactRef.current = exact;
     pageHeightsRef.current = heights;
@@ -787,6 +1159,7 @@ function PdfViewer({ url, viewportRef, citation = null, headerAction = null, hig
     setNumPages(heights.length);
   };
   const commitSkeleton = (url, { heights, widths }) => {
+    keepLeaving();
     skeletonRef.current = url;
     commitLayout(heights, widths, true);
     setDocSeq((s) => s + 1);
@@ -794,7 +1167,14 @@ function PdfViewer({ url, viewportRef, citation = null, headerAction = null, hig
     setSkeletonUrl(url);
   };
   const commitDoc = (url, doc, heights, widths, exact) => {
+    if (displayedDocRef.current !== doc) keepLeaving();
     displayedDocRef.current = doc;
+    docUrlRef.current = url;
+    // its recognized words asked for afresh on each open
+    const ocrId = fileIdRef.current || docIdOf(url) || "";
+    ocrState.register(doc, ocrId, url);
+    ocrDocRef.current = ocrId;
+    setOcrDoc(ocrId);
     commitLayout(heights, widths, exact);
     if (skeletonRef.current !== url) setDocSeq((s) => s + 1);
     skeletonRef.current = null;
@@ -805,15 +1185,39 @@ function PdfViewer({ url, viewportRef, citation = null, headerAction = null, hig
   // Skeleton boxes are in the DOM, pre-paint: the host applies its pending
   // scroll restore now, before a byte of the PDF has been parsed.
   useLayoutEffect(() => {
-    if (skeletonUrl) onLoadState?.(skeletonUrl, { phase: "layout" });
+    if (skeletonUrl) onLoadState?.(skeletonUrl, { phase: "layout", scale });
   }, [skeletonUrl]);
+  // The viewer going (its page's tab left for one without a PDF, the
+  // library) keeps what its pages show, as a document swap does. A layout
+  // cleanup: React runs it before it takes the viewer's boxes out.
+  useLayoutEffect(() => keepLeaving, []); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // A document parsed on an earlier visit goes on screen in the commit
+  // that asks for it, before paint and at the scale it is read at, so the
+  // viewer's first frame already holds its pages, and what they showed
+  // when it left.
+  useLayoutEffect(() => {
+    const live = url ? DOC_CACHE.get(url) : null;
+    if (!live || docUrlRef.current === url) return;
+    onLoadState?.(url, { phase: "open" });
+    onLoadState?.(url, { phase: "cached" });
+    const fit = isFitWidth && fitScale(live.widths, live.heights);
+    if (fit) setFitWidthScale(fit);
+    commitDoc(url, live.doc, live.heights, live.widths, true);
+  }, [url]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => (url ? showDoc(url) : undefined), [url]);
   useEffect(() => {
     if (!url) return;
-    let cancelled = false;
-    const report = (st) => { if (!cancelled) onLoadState?.(url, st); };
+    let cancelled = false, failed = false;
+    const report = (st) => {
+      if (st.phase === "error") failed = true;
+      if (!cancelled) onLoadState?.(url, st);
+    };
     (async () => {
       try {
+        // On screen already from the parsed-document cache (above).
+        if (docUrlRef.current === url && displayedDocRef.current === DOC_CACHE.get(url)?.doc) return;
         report({ phase: "open" });
         // A document parsed on an earlier visit is handed over as it is.
         const live = DOC_CACHE.get(url);
@@ -822,12 +1226,18 @@ function PdfViewer({ url, viewportRef, citation = null, headerAction = null, hig
           commitDoc(url, live.doc, live.heights, live.widths, true);
           return;
         }
+        // The engine, when the app has not loaded it ahead, travels with the
+        // manifest and the bytes; awaited just before pdf.js is called.
+        const engine = loadPdfEngine();
+        engine.catch(() => {});
         // The manifest and the bytes travel in parallel. On a cold open the
         // manifest alone lays the document out, while pdf.js is still
         // fetching; for an uncached upload it also decides the transport.
         const manifestP = fetchManifest(url);
         manifestP.then((m) => {
-          if (cancelled || displayedDocRef.current || skeletonRef.current) return;
+          // A late manifest must not replace a worker/download error with
+          // another "Preparing document" skeleton that can never finish.
+          if (cancelled || failed || displayedDocRef.current || skeletonRef.current) return;
           const lay = layoutFromManifest(m, { width: FALLBACK_W, height: FALLBACK_H });
           if (lay) commitSkeleton(url, lay);
         });
@@ -842,10 +1252,12 @@ function PdfViewer({ url, viewportRef, citation = null, headerAction = null, hig
           if (cancelled) return;
           openedByRange = chooseTransport({ url, bytes }) === "range";
           if (!openedByRange) {
-            data = await fetchPdfData(url, onLoadState, () => cancelled);
+            data = await fetchPdfData(url, (_url, st) => report(st), () => cancelled);
             if (!data || cancelled) return;
           }
         }
+        await engine;
+        if (cancelled) return;
         report({ phase: "parsing" });
         let doc;
         if (openedByRange) {
@@ -874,8 +1286,9 @@ function PdfViewer({ url, viewportRef, citation = null, headerAction = null, hig
           ({ heights, widths } = fromManifest);
         } else {
           // Measure the first pages (a worker round trip each) and estimate
-          // the rest from page 1, refined below. Kept small: this loop
-          // blocks first paint.
+          // the rest from the typical one among them — not page 1, which may
+          // be a cover of another size — refined below. Kept small: this
+          // loop blocks first paint.
           const measured = Math.min(n, EXACT);
           heights = []; widths = [];
           for (let i = 1; i <= measured; i++) {
@@ -886,7 +1299,8 @@ function PdfViewer({ url, viewportRef, citation = null, headerAction = null, hig
             } catch { heights.push(heights[0] || FALLBACK_H); widths.push(widths[0] || FALLBACK_W); }
             if (cancelled) { doc.destroy().catch(() => {}); return; }
           }
-          for (let i = heights.length; i < n; i++) { heights.push(heights[0] || FALLBACK_H); widths.push(widths[0] || FALLBACK_W); }
+          const typical = typicalPageIndex(widths);
+          for (let i = heights.length; i < n; i++) { heights.push(heights[typical] || FALLBACK_H); widths.push(widths[typical] || FALLBACK_W); }
         }
         const exact = !!fromManifest || n <= EXACT;
         commitDoc(url, doc, heights, widths, exact);
@@ -910,7 +1324,7 @@ function PdfViewer({ url, viewportRef, citation = null, headerAction = null, hig
         }
         heightsExactRef.current = true; // layout is final — the zoom settle loop can stand down
       } catch (e) {
-        if (!cancelled) onLoadState?.(url, { phase: "error", detail: e?.message || "failed to open the PDF" });
+        report({ phase: "error", detail: e?.message || t("failed to open the PDF") });
       }
     })();
     return () => {
@@ -928,7 +1342,7 @@ function PdfViewer({ url, viewportRef, citation = null, headerAction = null, hig
   // is defined after the "rendered" one, so it sees the restored value. Also
   // flag the swap for the anchor effect below.
   useLayoutEffect(() => {
-    docSwapPendingRef.current = true;
+    docSwapPendingRef.current = scale;
     // A settle loop from a zoom on the PREVIOUS document may still be alive
     // (its [scale] cleanup never fires when the swap keeps the scale, e.g.
     // both tabs at the same numeric zoom) — the swap's scrollHeight change
@@ -955,7 +1369,10 @@ function PdfViewer({ url, viewportRef, citation = null, headerAction = null, hig
   // scale — the only one known pre-paint — i.e. the ratio was applied to the
   // raw scrollTop, so its exact inverse is a TOP-of-viewport re-map
   // (anchor point 0,0), not a centered one. Anchoring the viewport center
-  // here is what made tab switches land hundreds of px off.
+  // here is what made tab switches land hundreds of px off. A document laid
+  // out at its own scale in the commit that brought it (one parsed before,
+  // committed at its fit) was never seen at the old one, and its restored
+  // position is measured at the new one: nothing to re-place.
   //
   // Layout effect + the scroll-tracked refs, on purpose: the page boxes
   // resize in this same commit, and when zooming out that shrinks the scroll
@@ -966,6 +1383,9 @@ function PdfViewer({ url, viewportRef, citation = null, headerAction = null, hig
   // paint means no visible jump at all.
   const prevScaleRef = useRef(scale);
   const anchorRafRef = useRef(0); // live settle-loop frame — cancelled on re-zoom AND on document swap
+  // A page the pages' turn to the other way lands on once its fit settles
+  // (the flow effect below), else 0.
+  const flowPageRef = useRef(0);
   useLayoutEffect(() => {
     const prev = prevScaleRef.current;
     prevScaleRef.current = scale;
@@ -973,64 +1393,66 @@ function PdfViewer({ url, viewportRef, citation = null, headerAction = null, hig
     zoomAnchorRef.current = null;
     const docSwap = docSwapPendingRef.current;
     docSwapPendingRef.current = false;
-    if (prev === scale || !viewerRef.current) return;
+    const flowPage = flowPageRef.current;
+    flowPageRef.current = 0;
+    if (prev === scale || docSwap === scale || !viewerRef.current) return;
     const v = viewerRef.current;
-    const heights = pageHeightsRef.current;
+    const heights = pageHeightsRef.current, widths = pageWidthsRef.current;
     if (heights.length === 0) return;
+    if (flowPage) { landOnPage(flowPage, scale); return; }
     const ax = docSwap ? 0 : anchor ? anchor.x : v.clientWidth / 2;
     const ay = docSwap ? 0 : anchor ? anchor.y : v.clientHeight / 2;
+    const runs = acrossRef.current;
 
-    // Find the page covering the anchor's content-y at the OLD scale. The
-    // anchor may sit in the fixed 8px gap below the page — that slice does
-    // NOT scale with the zoom, so it's kept separate (gapPx) instead of being
-    // folded into the page fraction.
-    const oldY = lastScrollRef.current + ay;
-    let acc = 0, anchorIdx = 0, fracInPage = 0, gapPx = 0;
-    for (let i = 0; i < heights.length; i++) {
-      const ph = (heights[i] || FALLBACK_H) * prev;
-      if (acc + ph + PAGE_GAP > oldY) {
-        anchorIdx = i;
-        fracInPage = Math.min(1, (oldY - acc) / ph);
-        gapPx = Math.max(0, oldY - acc - ph);
-        break;
-      }
-      acc += ph + PAGE_GAP;
-    }
+    // Along the run (pdf/pageLayout.js), the page covering the anchor at the
+    // OLD scale. The anchor may sit in the fixed 8px gap after the page —
+    // that slice does NOT scale with the zoom, so it's kept separate (gap)
+    // instead of being folded into the page fraction.
+    const sizes = runs ? widths : heights, fallback = runs ? FALLBACK_W : FALLBACK_H;
+    const { idx: anchorIdx, frac: fracInPage, gap: gapPx } = pageAt(sizes, prev,
+      runs ? lastScrollLeftRef.current + ax : lastScrollRef.current + ay, fallback);
 
-    // Content-x under the anchor, in base (scale-1) page coordinates. A page
-    // narrower than the viewport is centered by its auto margins; a wider one
-    // sits at x=0 — max(0, …) covers both layouts, before and after.
-    const clientW = v.clientWidth;
-    const pw = pageWidthsRef.current[anchorIdx] || FALLBACK_W;
-    const oldLeft = Math.max(0, (clientW - pw * prev) / 2);
-    const baseX = (lastScrollLeftRef.current + ax - oldLeft) / prev;
+    // Across the run, the content under the anchor, in base (scale-1) page
+    // coordinates. Down, a page narrower than the viewport is centered by
+    // its auto margins, or stands beside its comment margin; a wider one
+    // sits at x=0 — pageLeft covers the three layouts, before and after.
+    // Across, a page shorter than its line (the viewport, or the tallest
+    // page once that is taller) is centred in it, a taller one at y=0.
+    const clientW = v.clientWidth, clientH = v.clientHeight;
+    const pw = widths[anchorIdx] || FALLBACK_W, ph = heights[anchorIdx] || FALLBACK_H;
+    const tallest = runs ? tallestOf(heights) : 0;
+    const crossAt = (k) => (runs ? crossStart(Math.max(clientH, tallest * k), ph * k) : pageLeft(clientW, pw * k, withMarginRef.current));
+    const baseCross = ((runs ? lastScrollRef.current + ay : lastScrollLeftRef.current + ax) - crossAt(prev)) / prev;
 
     const place = () => {
-      v.scrollTop = pageTopAt(heights, anchorIdx, scale)
-        + fracInPage * (heights[anchorIdx] || FALLBACK_H) * scale + gapPx - ay;
-      const newLeft = Math.max(0, (clientW - pw * scale) / 2);
-      v.scrollLeft = newLeft + baseX * scale - ax;
+      const along = pageStartAt(sizes, anchorIdx, scale, fallback) + fracInPage * (sizes[anchorIdx] || fallback) * scale + gapPx;
+      const cross = crossAt(scale) + baseCross * scale;
+      if (runs) { v.scrollLeft = along - ax; v.scrollTop = cross - ay; }
+      else { v.scrollTop = along - ay; v.scrollLeft = cross - ax; }
       lastScrollRef.current = v.scrollTop;
       lastScrollLeftRef.current = v.scrollLeft;
     };
     place();
     if (heightsExactRef.current) return; // every height is measured — nothing can shift, skip the settle loop
-    // Safety net: estimated heights (long docs) can still refine right after
-    // a zoom and shift the layout — re-place while scrollHeight settles. The
-    // cleanup cancel is load-bearing: without it, each step of a continuous
-    // Ctrl+scroll leaves this loop alive, and the NEXT step's layout change
-    // trips the stale loop into re-placing old-scale coordinates over the
-    // fresh ones — the zoom visibly slides off the anchor.
+    // Safety net: estimated sizes (long docs) can still refine right after
+    // a zoom and shift the layout — re-place while the scroll extent
+    // settles. The cleanup cancel is load-bearing: without it, each step of
+    // a continuous Ctrl+scroll leaves this loop alive, and the NEXT step's
+    // layout change trips the stale loop into re-placing old-scale
+    // coordinates over the fresh ones — the zoom visibly slides off the
+    // anchor.
     let tries = 0;
-    let lastSH = v.scrollHeight;
+    const extent = () => `${viewerRef.current.scrollWidth}x${viewerRef.current.scrollHeight}`;
+    let lastExtent = extent();
     const tick = () => {
       if (!viewerRef.current) return;
-      if (viewerRef.current.scrollHeight !== lastSH) { lastSH = viewerRef.current.scrollHeight; place(); }
+      if (extent() !== lastExtent) { lastExtent = extent(); place(); }
       if (tries++ < 30) anchorRafRef.current = requestAnimationFrame(tick);
     };
     anchorRafRef.current = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(anchorRafRef.current);
   }, [scale]);
+  useLayoutEffect(() => { pageScale.set(scale); }, [scale, pageScale]);
 
   // Pre-compute every page's natural height. The values feed both the jump
   // math and the per-page placeholder height below — having every page's
@@ -1041,34 +1463,93 @@ function PdfViewer({ url, viewportRef, citation = null, headerAction = null, hig
   const [pageHeights, setPageHeights] = useState([]);
   const [pageWidths, setPageWidths] = useState([]);
 
+  // A page's left edge beside its comment margin at this zoom, or null when
+  // it has no room for the column (comments/marginLayout.js), as pages that
+  // run across never have.
+  const pageMargin = (pn) => (across ? null : besideMargin(viewerW, (pageWidths[pn - 1] || 0) * scale));
+  // The pages' margins stack as one column: each page's top, and where the
+  // cards of the pages above end (comments/marginSlot.jsx).
+  const [marginStack] = useState(createMarginStack);
+  const pageTops = useMemo(() => {
+    if (!withMargin) return [];
+    const out = [];
+    for (let i = 0, y = 0; i < numPages; i++) { out.push(y); y += (pageHeights[i] || FALLBACK_H) * scale + PAGE_GAP; }
+    return out;
+  }, [withMargin, numPages, pageHeights, scale]);
+  const marginPageOf = (id) => (displayedUrl === url ? (anchors || []).find((a) => a.id === id)?.position?.pageNumber || 0 : 0);
+  // App asks, as it opens an anchor's thread, whether it opens as a card.
+  if (marginRef) marginRef.current = (id) => !!commentMargin && !!marginPageOf(id) && pageMargin(marginPageOf(id)) != null;
+  useEffect(() => () => { if (marginRef) marginRef.current = null; }, [marginRef]);
+  // The active card's page lost its room (a zoom, a narrower pane): App
+  // shows its thread in the popover instead.
+  const targetPage = marginTarget ? marginPageOf(marginTarget.blockId) : 0;
+  const targetRoom = !targetPage || pageMargin(targetPage) != null;
+  // Its highlight is drawn stronger while it has a card (a thread resolved
+  // meanwhile takes the card away); an ink group's emphasis is the ink
+  // layer's flash.
+  const targetHl = targetPage ? hlsByPage.get(targetPage)?.find((h) => h.id === marginTarget.blockId) : null;
+  const activeHl = targetHl && (marginTarget.compose || (targetHl.threadCount || 0) > 0) ? targetHl.id : null;
+  const lostRef = useRef(onMarginLost);
+  lostRef.current = onMarginLost;
+  useEffect(() => { if (marginTarget && !targetRoom) lostRef.current?.(); }, [marginTarget, targetRoom]);
+
+  // Where a jump to `position` (its page, and a place on it: its
+  // boundingRect, or `box` in page points) puts the scroller while its pages
+  // are laid out at `k`, `offset` px of context before the place: its
+  // {top} down, its {left, top} across. Worked out from the cached sizes
+  // (accurate even for unrendered pages), the pages at scale 1, the frame a
+  // box's points are in.
+  const jumpTarget = (position, box, offset, k) => {
+    const v = viewerRef.current, pn = position.pageNumber, r = position.boundingRect;
+    const heights = pageHeightsRef.current, widths = pageWidthsRef.current;
+    const curH = (heights[pn - 1] || FALLBACK_H) * k, curW = (widths[pn - 1] || FALLBACK_W) * k;
+    const spotY = box ? (box.y || 0) * k : r ? r.y1 * curH / (position.height || 1) : 0;
+    if (!acrossRef.current) return { top: pageStartAt(heights, pn - 1, k, FALLBACK_H) + spotY - offset };
+    // Across, a page the view holds whole stands in its middle; a wider one
+    // shows its place `offset` in from the view's left edge. Down the page,
+    // the place `offset` under the view's top, as down.
+    const start = pageStartAt(widths, pn - 1, k, FALLBACK_W);
+    const spotX = box ? (box.x || 0) * k : r ? r.x1 * curW / (position.width || 1) : 0;
+    return {
+      left: curW <= v.clientWidth ? start - (v.clientWidth - curW) / 2 : start + spotX - offset,
+      top: crossStart(Math.max(v.clientHeight, tallestOf(heights) * k), curH) + spotY - offset,
+    };
+  };
+  // Puts the scroller on page `pn`'s start at once (laid out at `k`), and the
+  // scroll refs with it: what the zoom anchor reads before the scroll event.
+  const landOnPage = (pn, k) => {
+    const v = viewerRef.current, to = jumpTarget({ pageNumber: pn }, null, 0, k);
+    if (to.left != null) v.scrollLeft = to.left;
+    v.scrollTop = to.top;
+    lastScrollRef.current = v.scrollTop;
+    lastScrollLeftRef.current = v.scrollLeft;
+  };
+
   // Scroll to exact highlight position. Long jumps snap instantly — smooth
   // scrolling across many pages is what made find-next feel sluggish.
   const scrollToPositionRef = useRef(null);
   useEffect(() => {
-    scrollToPositionRef.current = async ({ position, behavior, offset }) => {
-      const pn = position?.pageNumber || position?.boundingRect?.pageNumber;
+    scrollToPositionRef.current = async ({ position, box, behavior, offset }) => {
+      const pn = position?.pageNumber;
       if (!pn || !viewerRef.current || !pdfDoc) return;
-      const r = position?.boundingRect;
       const heights = pageHeightsRef.current;
 
-      // Lazy-compute missing page heights up to target page
+      // Lazy-compute missing page sizes up to target page
+      const widths = pageWidthsRef.current;
       for (let i = heights.length; i < pn; i++) {
         try {
-          const page = await pdfDoc.getPage(i + 1);
-          heights[i] = page.getViewport({ scale: 1 }).height;
-        } catch (e) {
+          const vp = (await pdfDoc.getPage(i + 1)).getViewport({ scale: 1 });
+          heights[i] = vp.height;
+          widths[i] = vp.width;
+        } catch {
           heights[i] = FALLBACK_H;
+          widths[i] = FALLBACK_W;
         }
       }
 
-      // Compute page-top from cached heights (accurate even for unrendered pages)
-      const pageTop = pageTopAt(heights, pn - 1, scale);
-      const curH = (heights[pn - 1] || FALLBACK_H) * scale;
-      const storedH = r?.height || 1;
-      const highlightY = r ? r.y1 * curH / storedH : 0;
-      const targetTop = pageTop + highlightY - (offset ?? 80);
-      const dist = Math.abs(targetTop - viewerRef.current.scrollTop);
-      viewerRef.current.scrollTo({ top: targetTop, behavior: behavior || (dist > 1500 ? "auto" : "smooth") });
+      const v = viewerRef.current, to = jumpTarget(position, box, offset ?? 80, scale);
+      const dist = Math.hypot(to.top - v.scrollTop, (to.left ?? v.scrollLeft) - v.scrollLeft);
+      v.scrollTo({ ...to, behavior: behavior || (dist > 1500 ? "auto" : "smooth") });
 
       // Force-render target page if not yet visible
       const pageEl = viewerRef.current.querySelector(`[data-page="${pn}"]`);
@@ -1080,70 +1561,76 @@ function PdfViewer({ url, viewportRef, citation = null, headerAction = null, hig
     if (scrollRef) scrollRef.current = scrollToPositionRef.current;
   }, [scrollRef, scale, pdfDoc]);
 
-  // Native handwriting jump: the recorded page events drive the view during
-  // Replay, so the audio clock decides where we are — one frame's delay keeps
-  // the scroll off the audio callback's critical path.
-  useEffect(() => {
-    if (replay?.page && replay.page <= numPages) {
-      const frame = requestAnimationFrame(() => scrollToPositionRef.current?.({ position: { pageNumber: replay.page }, offset: 0 }));
-      return () => cancelAnimationFrame(frame);
-    }
-  }, [replay?.page, numPages, pdfDoc]);
+  // The review card of a dashed or hollow highlight (HighlightReview.jsx):
+  // opened by hovering or tapping its rectangles (PdfPage), by its Previous
+  // and Next and its steps, from the Document menu (reviewRef), which
+  // scroll to the highlight first (to `position` when given: a discarded
+  // one, drawn no more, where it stood; an undo puts it back there), and by
+  // App after a move started from it (`done`, the step, which the card
+  // records; no scroll: the selection is in sight). A place past the last
+  // page (a lost one from a page the PDF no longer has) is not scrolled to:
+  // its card stands in the viewer. Another page or file closes it and
+  // starts the card's walk afresh (the steps taken on cards). With
+  // `follow` (Previous, Next, the advance after a decision, the Document
+  // menu) and on a tap, the notes panel follows it (onReviewFollow).
+  const followRef = useRef(null);
+  followRef.current = onReviewFollow || null;
+  const { card: reviewCard, steps: reviewSteps, review, drawn: reviewDrawn } = useHighlightReview(followRef);
+  const openReview = (id, { done = null, scroll = true, position = null, walked = "", follow = false } = {}) => {
+    if (displayedUrl !== url) return;
+    const h = (highlights || []).find((x) => x.id === id) || null;
+    if (done) review.record(id, done, h);
+    const to = position || h?.position;
+    if (!to) return;
+    if (scroll && !pastLastPage(to, numPages)) scrollToPositionRef.current?.({ position: to });
+    review.open(id, { walked });
+    if (follow) onReviewFollow?.(id);
+  };
+  if (reviewRef) reviewRef.current = openReview;
+  useEffect(() => () => { if (reviewRef) reviewRef.current = null; }, [reviewRef]);
+  useEffect(() => { review.reset(); }, [url, fileId, pageId, review]);
+  // The highlights a card moved or placed on its closest match, waiting
+  // for its Accept (waitingForAccept), told to App (onReviewWaiting), whose
+  // Document menu counts them with the review queue: none once the walk
+  // starts afresh, or once this viewer is gone.
+  const waitingKey = displayedUrl === url && reviewSteps.size
+    ? JSON.stringify(waitingForAccept(reviewList(highlights, reviewSteps, reviewPosition))) : "[]";
+  const waitingRef = useRef(null);
+  waitingRef.current = onReviewWaiting || null;
+  useEffect(() => { waitingRef.current?.(JSON.parse(waitingKey)); }, [waitingKey]);
+  useEffect(() => () => waitingRef.current?.([]), []);
+  // A lost highlight's closest match, outlined on its page while its card
+  // shows it (Show), which scrolls there.
+  const ghostOf = reviewCard?.ghost && displayedUrl === url ? (highlights || []).find((x) => x.id === reviewCard.id) : null;
+  const reviewGhost = useMemo(() => {
+    const c = ghostOf?.position?.lost ? closestPlace(ghostOf.position) : null;
+    return c ? { id: ghostOf.id, color: ghostOf.color, ...c.position } : null;
+  }, [ghostOf]);
+  const showClosest = (id) => {
+    const h = displayedUrl === url ? (highlights || []).find((x) => x.id === id) : null;
+    const c = h ? closestPlace(h.position) : null;
+    if (!c) return;
+    scrollToPositionRef.current?.({ position: c.position });
+    review.ghost(id);
+  };
 
-  // Clicking a native ink block's marker/card asks for its strokes, not just
-  // its page: scroll to the block's bounds through the SAME crop/rotation
-  // affine transform the ink layer draws with, then outline them briefly. The
-  // nonce makes a repeat click on the same block flash again.
-  const [flashingInk, setFlashingInk] = useState(null);
-  const nativeInkBlocksRef = useRef(nativeInkBlocks);
-  nativeInkBlocksRef.current = nativeInkBlocks;
-  useEffect(() => {
-    setFlashingInk(null);
-    if (!inkJumpRequest || !pdfDoc) return;
-    const block = nativeInkBlocksRef.current.find((b) => b.id === inkJumpRequest.id);
-    const pageNumber = block?.properties?.pdf_page;
-    if (!pageNumber || pageNumber > pdfDoc.numPages) return;
-    let cancelled = false, timer;
-    (async () => {
-      try {
-        const page = await pdfDoc.getPage(pageNumber);
-        if (cancelled) return;
-        const position = inkJumpPosition(block, page.getViewport({ scale: 1 }));
-        if (position) await scrollToPositionRef.current?.({ position, behavior: "auto", offset: 100 });
-        if (cancelled) return;
-        // At a zoom where the strokes extend past the edge, centre them
-        // horizontally as well.
-        const container = viewerRef.current, rectangle = position?.boundingRect;
-        const element = container?.querySelector(`[data-page="${pageNumber}"]`);
-        if (container && element && rectangle) {
-          const pageBox = element.getBoundingClientRect(), viewBox = container.getBoundingClientRect();
-          const left = pageBox.left + rectangle.x1 / rectangle.width * pageBox.width;
-          const right = pageBox.left + rectangle.x2 / rectangle.width * pageBox.width;
-          if (left < viewBox.left + 16 || right > viewBox.right - 16) {
-            const delta = right - left > viewBox.width - 32
-              ? left - viewBox.left - 16
-              : (left + right - viewBox.left - viewBox.right) / 2;
-            container.scrollLeft += delta;
-          }
-        }
-        setFlashingInk({ id: block.id, nonce: inkJumpRequest.nonce });
-        timer = setTimeout(() => setFlashingInk(null), 1800);
-      } catch { /* the load/retry state already reports unavailable pages */ }
-    })();
-    return () => { cancelled = true; clearTimeout(timer); };
-  }, [inkJumpRequest, pdfDoc]);
-
-  // Wait for this document, then mount only the cited page. Matching happens
-  // after its actual text layer has rendered, including on zoom changes.
+  // Wait for this document, scroll to the cited page and ask the server
+  // where the quote stands (pdfCitation.js): the active citation is then the
+  // place found, on the page it names (the cited one or one beside it), and
+  // only that page is mounted for it.
   const [activeCitation, setActiveCitation] = useState(null);
   useEffect(() => {
-    let cancelled = false;
     setActiveCitation(null);
-    if (citation && pdfDoc && displayedUrl === url && citation.page <= pdfDoc.numPages) {
-      Promise.resolve(scrollToPositionRef.current?.({ position: { pageNumber: citation.page }, behavior: "auto" }))
-        .then(() => { if (!cancelled) setActiveCitation(citation); });
-    }
-    return () => { cancelled = true; };
+    if (!citation || !pdfDoc || displayedUrl !== url || citation.page > pdfDoc.numPages) return;
+    const ctl = new AbortController();
+    const shown = Promise.resolve(scrollToPositionRef.current?.({ position: { pageNumber: citation.page }, behavior: "auto" }));
+    const found = citation.quote ? locateCitation(citation, { signal: ctl.signal }) : null;
+    Promise.all([shown, found]).then(([, place]) => {
+      if (ctl.signal.aborted) return;
+      const page = place?.page >= 1 && place.page <= pdfDoc.numPages ? place.page : citation.page;
+      setActiveCitation({ ...citation, page, place });
+    });
+    return () => ctl.abort();
   }, [citation, pdfDoc, displayedUrl, url]);
   useEffect(() => {
     if (!activeCitation) return;
@@ -1170,28 +1657,40 @@ function PdfViewer({ url, viewportRef, citation = null, headerAction = null, hig
 
   // Current-page widget (top-right): tracks scrolling, and typing a number
   // jumps. The "current" page is the one covering a point a third of the way
-  // down the viewport — closer to "the page I'm reading" than the strict top
-  // edge, which flips the counter while the previous page still fills most of
-  // the screen. setState bails out when the value is unchanged, so scroll
-  // events don't re-render.
+  // down the viewport (across it, while the pages run across) — closer to
+  // "the page I'm reading" than the strict top edge, which flips the counter
+  // while the previous page still fills most of the screen. setState bails
+  // out when the value is unchanged, so scroll events don't re-render.
   const [curPage, setCurPage] = useState(1);
   const [pageInput, setPageInput] = useState(null); // non-null while the box is being edited
   const syncCurPage = () => {
     const v = viewerRef.current;
     if (!v || !numPages) return;
-    const heights = pageHeightsRef.current;
-    const y = v.scrollTop + v.clientHeight / 3;
-    let acc = 0, pn = numPages;
-    for (let i = 0; i < numPages; i++) {
-      acc += (heights[i] || FALLBACK_H) * scale + PAGE_GAP;
-      if (acc > y) { pn = i + 1; break; }
-    }
-    setCurPage(pn);
+    const runs = acrossRef.current;
+    const at = runs ? v.scrollLeft + v.clientWidth / 3 : v.scrollTop + v.clientHeight / 3;
+    setCurPage(Math.min(numPages, pageAt(runSizes(), scale, at, runs ? FALLBACK_W : FALLBACK_H).idx + 1));
   };
+  // The pages turned the other way (Settings → Reading › PDFs › Page
+  // direction): the page being read is the one in view again, laid out the
+  // new way before paint. At a fit, the fit of the new way (a whole page
+  // across, the width down) comes in the commit after, which this one's
+  // fit effect asks for: that page waits in flowPageRef for it, and the
+  // zoom anchor lands on it there instead of holding the view's middle.
+  const flowRef = useRef(across);
+  useLayoutEffect(() => {
+    if (flowRef.current === across) return;
+    flowRef.current = across;
+    if (!viewerRef.current || !numPages) return;
+    const fit = isFitWidth ? fitScale(pageWidthsRef.current, pageHeightsRef.current) : null;
+    flowPageRef.current = fit && fit !== scale ? curPage : 0;
+    landOnPage(curPage, scale);
+  }, [across]); // eslint-disable-line react-hooks/exhaustive-deps
   // Resync outside of scroll events: document swaps (a restore to the same
-  // scrollTop fires no scroll event), zoom changes, and height refinement on
-  // long documents can all move the page under the reference point.
-  useEffect(() => { syncCurPage(); }, [docSeq, scale, numPages, pageHeights]);
+  // scrollTop fires no scroll event), zoom changes, a turn of the pages and
+  // height refinement on long documents can all move the page under the
+  // reference point. Before paint, after the restore, so a document comes
+  // back with its own number.
+  useLayoutEffect(() => { syncCurPage(); }, [docSeq, scale, numPages, pageHeights, across]);
   const jumpToPage = (pn) => {
     if (!numPages || !Number.isFinite(pn)) return;
     const p = Math.max(1, Math.min(numPages, pn));
@@ -1201,221 +1700,248 @@ function PdfViewer({ url, viewportRef, citation = null, headerAction = null, hig
   };
 
   // --- Translation engine ----------------------------------------------------
-  // One queue for the whole document, driven from the host's toolbar button.
-  // A producer segments queued pages in order and feeds ONE flat list of
-  // small chunks; N workers (Settings → parallel requests) start on the
-  // first chunk while later pages are still segmenting, and stream across
-  // page boundaries — the parallel slots never idle at page ends. Each chunk
-  // is retried once; the server additionally salvages miscounted batches per
-  // paragraph. State per page sits in transMap; PdfPage only *renders* its
-  // entry. Halting flips job.aborted: finished chunks keep their text.
-  const CHUNK_PARAS = 6, CHUNK_CHARS = 1200;
-  const [transMap, setTransMap] = useState(() => new Map()); // pageNo -> {key, paras, texts, done}
-  const [transShown, setTransShown] = useState(true); // show/hide applies to ALL pages at once
-  const [transStatus, setTransStatus] = useState({ running: false, progress: 0, label: "" });
-  const transJobRef = useRef(null); // {aborted} while a job runs
-  const parasCacheRef = useRef(new Map()); // pageNo -> segmented paragraph blocks
-  const transMapRef = useRef(transMap);
-  transMapRef.current = transMap;
+  // One job at a time per document, driven from the host's toolbar button:
+  // pdf/translateJob.js segments, plans and requests the pages (N workers,
+  // Settings → parallel requests) and hands back each page's entry, its
+  // results by block index. pdf/translateState.js keeps them per document
+  // with its show/hide, its job and the job's status, so a job runs on when
+  // the viewer goes (the host follows it there) and a document comes back
+  // translated; a re-run asks only for what is missing. PdfPage only
+  // *renders* its page's entry (pdf/TransOverlay.jsx). The document is the
+  // one whose page boxes are on screen.
+  const transUrl = displayedUrl;
+  const transUrlRef = useRef(transUrl);
+  transUrlRef.current = transUrl;
+  // transMap: pageNo -> {key, paras, texts, done, queued, busy, partial,
+  // failed}; transShown: show/hide, for ALL pages at once; the view's
+  // `status` is the job's (translateJob.js onStatus).
+  const transView = useSyncExternalStore(translateState.subscribe, () => translateState.snapshot(transUrl));
+  const { entries: transMap, shown: transShown } = transView;
+  useEffect(() => { translateState.touch(transUrl); }, [transUrl]);
   const translateKeyRef = useRef(translateKey);
   translateKeyRef.current = translateKey;
-  const translateParallelRef = useRef(3);
-  translateParallelRef.current = Math.min(32, Math.max(1, translateParallel || 3));
+  // {url, pageId, stored, file}: the page being translated, the PDF it
+  // shows, whether that PDF is stored on the server (else the request
+  // carries the document's opening text for the paper's brief) and its
+  // file. It names the document on screen only once that is the page's
+  // (translateState.scopeOf).
+  const translateScopeRef = useRef(translateScope);
+  translateScopeRef.current = translateScope;
+  const translateParallelRef = useRef(translateParallel);
+  translateParallelRef.current = translateParallel;
   const curPageRef = useRef(1);
   curPageRef.current = curPage;
   const numPagesRef = useRef(0);
   numPagesRef.current = numPages;
 
-  // Everything the host's button needs to know, pushed on every change.
-  // `pages` counts only pages with visible translated text under the CURRENT
-  // language/model key — entries from a previous key don't render, and
-  // counting them would leave the button a dead show/hide toggle after a
-  // settings switch instead of translating afresh.
+  // What the host's button needs to know (translateState.buttonState), pushed
+  // when some of it changed: a streamed partial changes none of it, and the
+  // host re-renders on a push. `url`: the document all this is about (the one
+  // on screen, which lags the `url` prop while the next one loads), so the
+  // host's controls that name a document name this one.
+  const lastButtonRef = useRef(null);
   useEffect(() => {
-    let pages = 0;
-    for (const e of transMap.values()) {
-      if (e.key === translateKey && e.texts.some(Boolean)) pages += 1;
-    }
-    cbRef.current.onTranslateState?.({ ...transStatus, shown: transShown, pages });
-  }, [transStatus, transShown, transMap, translateKey]);
+    const next = { ...translateState.buttonState(transView, translateKey, curPage, numPages), url: transUrl };
+    const last = lastButtonRef.current;
+    if (last && Object.keys(next).every((k) => next[k] === last[k])) return;
+    lastButtonRef.current = next;
+    cbRef.current.onTranslateState?.(next);
+  }, [transView, translateKey, curPage, numPages, transUrl]);
 
-  // A document swap invalidates geometry and translations wholesale.
+  // The papers this browser last left showing their translation (the host's
+  // translateRecall, pdf/translateRecall.js), by the file the server keeps it
+  // under: a document whose translation shows under the key is remembered
+  // under it, one the reader shows in the original is let go. A document with
+  // nothing shown yet (opening, before its seed lands) changes nothing. Only
+  // a translation the workspace keeps can come back (`translateKeeps`: Keep
+  // translations is on and the account may write the workspace; a viewer's
+  // stays in its own memory, which the lookup never reads), so no other is
+  // remembered; Show original still lets an earlier one go.
+  const translateRecallRef = useRef(translateRecall);
+  translateRecallRef.current = translateRecall;
+  const transFile = translateState.scopeOf(transUrl, translateScope).file;
+  const transShowing = useMemo(() => transShown && translateState.buttonState(transView, translateKey, 0).pages > 0,
+    [transView, transShown, translateKey]);
   useEffect(() => {
-    haltTransJob();
-    parasCacheRef.current = new Map();
-    setTransMap(new Map());
-    setTransShown(true);
-    setTransStatus({ running: false, progress: 0, label: "" });
-  }, [docSeq]);
-  useEffect(() => () => haltTransJob(), []);
+    if (!translateRecall || !transFile) return;
+    if (transShowing) {
+      if (translateKeeps) translateRecall.remember(transFile, translateKey);
+    } else if (!transShown) translateRecall.forget(transFile);
+  }, [translateRecall, transFile, translateKey, transShowing, transShown, translateKeeps]);
 
-  async function ensureParas(pn) {
-    const cache = parasCacheRef.current;
-    if (cache.has(pn)) return cache.get(pn);
+  // `pages` of the document on screen seeded from its kept translations
+  // (translateState.seedPages, POST /api/translations/lookup, no model call),
+  // only when this browser last left it showing its translation under the key
+  // the host gives now, or one naming the same model through another
+  // connection (translateRecall.sameModel): a paper never translated here asks
+  // nothing, and a colleague's translation of it is not shown uninvited. Not
+  // in a share view, nor for a page whose PDF the server keeps nothing of.
+  // Resolves once the seeds under way have ended.
+  function seedTrans(pages) {
+    const url = transUrlRef.current, key = translateKeyRef.current;
     const doc = displayedDocRef.current;
-    if (!doc) return [];
-    const page = await doc.getPage(pn);
-    const vp = page.getViewport({ scale: 1 });
-    const tc = await page.getTextContent();
-    const runs = tc.items.map((it) => {
-      const tx = pdfjsLib.Util.transform(vp.transform, it.transform);
-      const h = Math.hypot(tx[2], tx[3]) || 10;
-      return { str: it.str || "", x: tx[4], y: tx[5], w: it.width || h, h, font: it.fontName || "" };
+    const lookup = cbRef.current.onTranslateLookup;
+    const { pageId, file } = translateState.scopeOf(url, translateScopeRef.current);
+    if (!doc || !lookup || !cbRef.current.onTranslate || docUrlRef.current !== url || !pageId || !file
+      || !sameModel(translateRecallRef.current?.keyOf(file), key)) return Promise.resolve();
+    return translateState.seedPages(url, {
+      doc, key, pages, lookup: (texts, signal) => lookup({ pageId, texts }, signal),
+      near: (pn) => transUrlRef.current === url && Math.abs(pn - curPageRef.current) <= 2,
     });
-    const paras = segmentPage(runs);
-    cache.set(pn, paras);
-    return paras;
+  }
+  // The page being read and those beside it, as the reader moves; the rest
+  // only for an export (translateCtl.seedAll).
+  const transRunning = transView.status.running;
+  useEffect(() => {
+    if (!pdfDoc || transRunning) return;
+    const id = setTimeout(() => seedTrans([curPage, curPage + 1, curPage - 1]), SEED_REST_MS);
+    return () => clearTimeout(id);
+  }, [pdfDoc, transUrl, translateKey, transFile, curPage, transRunning, translateRecall, ocrRev]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // A formula token's span on any page of the document: a token the model
+  // moved across a page join points into the other page's block.
+  const transSpan = useCallback((pn, i, k) => translateState.span(transUrl, pn, i, k), [transUrl]);
+
+  // A job over `pages` of the document on screen, once pdf.js has it (not
+  // while a skeleton stands in for it). It keeps the chunk and brief
+  // requests it starts with, so its replies are in the language and from the
+  // model its entries are kept under, and it pins the document in DOC_CACHE
+  // so it can segment pages after the viewer has gone. Pages near the one
+  // being read keep the decoded images their segmentation brought in; the
+  // rest let them go. A document its last job lets go leaves the cache
+  // when the cache is past its size. `references`: the job translates the
+  // reference lists too. `focus` ({pn, i}): the job asks for that block's
+  // paragraph alone, afresh (a paragraph's menu). The last job asked for on
+  // each document is kept, for "Try again" after it failed; `whole`: it was
+  // "Translate whole document", which asks again for every page not done.
+  const lastJobRef = useRef(new Map());
+  function runTransJob(pages, label, references = false, focus = null, whole = false) {
+    const url = transUrlRef.current;
+    const doc = displayedDocRef.current;
+    const translate = cbRef.current.onTranslate;
+    if (!doc || !translate || docUrlRef.current !== url) return;
+    lastJobRef.current.set(url, { pages, label, references, focus, whole });
+    translateState.startJob(url, {
+      doc, pages, label, key: translateKeyRef.current, parallel: translateParallelRef.current, references, translate,
+      focus, fresh: !!focus,
+      brief: cbRef.current.onTranslateBrief || null,
+      scope: translateScopeRef.current,
+      near: (pn) => transUrlRef.current === url && Math.abs(pn - curPageRef.current) <= 2,
+      released: trimDocs,
+    });
   }
 
-  // Halting a job: flip `aborted` AND abort the controller — the controller
-  // cancels the in-flight fetches, so the job unwinds (and the button frees
-  // up for the next job) immediately instead of waiting out slow requests.
-  const haltTransJob = () => {
-    const j = transJobRef.current;
-    if (j) { j.aborted = true; j.ctl.abort(); }
-  };
-
-  async function runTransJob(pages, label) {
-    if (transJobRef.current || !pages.length) return;
-    const job = { aborted: false, ctl: new AbortController() };
-    transJobRef.current = job;
-    const key = translateKeyRef.current;
-    setTransShown(true);
-    setTransStatus({ running: true, progress: 0, label });
-    const setPageTrans = (pn, entry) =>
-      setTransMap((prev) => { const m = new Map(prev); m.set(pn, entry); return m; });
-    // Producer/consumer: the producer segments pages in queue order and
-    // appends chunks; workers pick them up immediately, so the first request
-    // is in flight while later pages are still segmenting. Idle workers wait
-    // on `wake` with a short timeout backstop — the timeout (not an event)
-    // is what lets them notice an abort or a failure, so halting can stay a
-    // plain `job.aborted = true` everywhere.
-    const queue = [];
-    const pageState = new Map(); // pn -> {paras, out, remaining}
-    let totalChars = 0, doneChars = 0, failed = false, segDone = false;
-    let wake = null;
-    const notify = () => { const w = wake; wake = null; w?.(); };
-    const producer = async () => {
-      for (const pn of pages) {
-        if (job.aborted || failed) break;
-        let paras = [];
-        try { paras = await ensureParas(pn); } catch {}
-        const texts = paras.filter((p) => p.translate).map((p) => p.text);
-        if (!texts.length) {
-          setPageTrans(pn, { key, paras, texts: [], done: true });
-          continue;
-        }
-        // busy: translate-indices whose request is in flight (the page
-        // shimmers those lines); partial: text streamed so far per index
-        // (typed onto the page ahead of the final text).
-        const st = { paras, out: new Array(texts.length).fill(undefined), remaining: 0,
-                     busy: new Set(), partial: {} };
-        pageState.set(pn, st);
-        setPageTrans(pn, { key, paras, texts: [], done: false, queued: true });
-        let start = 0, chars = 0;
-        for (let i = 0; i < texts.length; i++) {
-          chars += texts[i].length;
-          totalChars += texts[i].length;
-          if (i + 1 - start >= CHUNK_PARAS || chars >= CHUNK_CHARS || i === texts.length - 1) {
-            queue.push({ pn, off: start, texts: texts.slice(start, i + 1) });
-            st.remaining += 1;
-            start = i + 1;
-            chars = 0;
-          }
-        }
-        notify();
-      }
-      segDone = true;
-      notify();
-    };
-    const worker = async () => {
-      while (!job.aborted && !failed) {
-        const c = queue.shift();
-        if (!c) {
-          if (segDone) return;
-          await new Promise((resolve) => {
-            const prev = wake;
-            wake = () => { prev?.(); resolve(); };
-            setTimeout(resolve, 200);
-          });
-          continue;
-        }
-        let res = null;
-        const st = pageState.get(c.pn);
-        const paint = (done) => setPageTrans(c.pn, {
-          key, paras: st.paras, texts: st.out.slice(), done, queued: !done,
-          busy: new Set(st.busy), partial: { ...st.partial },
-        });
-        for (let j = 0; j < c.texts.length; j++) st.busy.add(c.off + j);
-        paint(false);
-        const onPartial = (j, text) => {
-          if (job.aborted) return;
-          st.partial[c.off + j] = text;
-          paint(false);
-        };
-        // One client-side retry per chunk (transient network/provider blips);
-        // the server separately salvages miscounted model replies.
-        for (let attempt = 0; attempt < 2 && !res && !job.aborted; attempt++) {
-          res = await Promise.resolve(cbRef.current.onTranslate?.(c.texts, job.ctl.signal, onPartial)).catch(() => null);
-        }
-        for (let j = 0; j < c.texts.length; j++) { st.busy.delete(c.off + j); delete st.partial[c.off + j]; }
-        if (job.aborted) return;
-        if (!res) { failed = true; return; }
-        res.forEach((t, j) => { st.out[c.off + j] = t; });
-        st.remaining -= 1;
-        paint(st.remaining === 0);
-        doneChars += c.texts.reduce((n, t) => n + t.length, 0);
-        // While segmentation is still running the denominator is a lower
-        // bound, so cap displayed progress until the total is final.
-        const p = totalChars ? doneChars / totalChars : 1;
-        setTransStatus({ running: true, label, progress: segDone ? p : Math.min(p, 0.95) });
-      }
-    };
-    await Promise.all(
-      [producer()].concat(Array.from({ length: translateParallelRef.current }, worker)));
-    transJobRef.current = null;
-    // Job over (finished, halted or failed): nothing is queued or in flight
-    // any more — drop the working indicators, keep whatever was translated.
-    setTransMap((prev) => {
-      const m = new Map(prev);
-      for (const [pn, e] of m) {
-        if (e.queued || e.busy?.size || (e.partial && Object.keys(e.partial).length)) {
-          m.set(pn, { ...e, queued: false, busy: null, partial: null });
-        }
-      }
-      return m;
-    });
-    setTransStatus({ running: false, label, progress: totalChars ? doneChars / totalChars : 1 });
+  // The page being read paints first, then outward by distance (forward
+  // before backward at equal distance) — a whole-document job never keeps the
+  // reader waiting on page 1.
+  function nearestFirst(pages) {
+    const cur = curPageRef.current;
+    return pages.sort((a, b) =>
+      (Math.abs(a - cur) - Math.abs(b - cur))
+      || ((a < cur ? 1 : 0) - (b < cur ? 1 : 0))
+      || (a - b));
   }
 
-  // Imperative surface for the host's toolbar button + its menu.
+  // Imperative surface for the host's toolbar button + its menu, on the
+  // document on screen. Halting a job aborts its requests in flight, so it
+  // unwinds (and the button frees up for the next job) at once instead of
+  // waiting out slow requests.
   useEffect(() => {
     if (!translateCtlRef) return;
     translateCtlRef.current = {
-      running: () => !!transJobRef.current,
-      halt: haltTransJob,
-      setShown: setTransShown,
+      halt: () => translateState.halt(transUrlRef.current),
+      setShown: (shown) => translateState.setShown(transUrlRef.current, shown),
       translatePage: () => runTransJob([curPageRef.current], `p.${curPageRef.current}`),
       translateDoc: () => {
         const key = translateKeyRef.current;
-        const cur = curPageRef.current;
+        const done = translateState.entries(transUrlRef.current);
         const pages = [];
         for (let p = 1; p <= numPagesRef.current; p++) {
-          const e = transMapRef.current.get(p);
+          const e = done.get(p);
           if (!(e && e.done && e.key === key)) pages.push(p);
         }
-        // The page being read paints first, then outward by distance
-        // (forward before backward at equal distance) — a whole-document job
-        // never keeps the reader waiting on page 1.
-        pages.sort((a, b) =>
-          (Math.abs(a - cur) - Math.abs(b - cur))
-          || ((a < cur ? 1 : 0) - (b < cur ? 1 : 0))
-          || (a - b));
-        runTransJob(pages, "document");
+        runTransJob(nearestFirst(pages), "document", false, null, true);
       },
+      // The pages whose reference lists stayed original, translated now.
+      translateReferences: () => {
+        const pages = translateState.pagesLeft(transUrlRef.current, translateKeyRef.current);
+        runTransJob(nearestFirst(pages), pages.length === 1 ? `p.${pages[0]}` : "document", true);
+      },
+      // The pages with paragraphs that jobs under the current language and
+      // model could not translate (both pages of one that a page break
+      // cut), and those the last job could not read: asked for again,
+      // nothing else.
+      retryUntranslated: () => {
+        const key = translateKeyRef.current;
+        const { entries, status } = translateState.snapshot(transUrlRef.current);
+        const failed = [...entries].filter(([, e]) => e.key === key && e.failed?.size).map(([p]) => p);
+        const pages = [...new Set([...failed, ...(status.unread || [])])].sort((a, b) => a - b);
+        runTransJob(pages, pages.length === 1 ? `p.${pages[0]}` : "document", translateState.referencesFailed(transUrlRef.current, key));
+      },
+      // The last job asked for on the document on screen, again: one that
+      // stopped, or a paragraph's that could not be translated: its pages,
+      // with its references and focus, where a page done already asks for
+      // nothing. "Translate whole document" asks again for every page not done.
+      rerun: () => {
+        const last = lastJobRef.current.get(transUrlRef.current);
+        if (!last) return;
+        if (last.whole) translateCtlRef.current?.translateDoc();
+        else runTransJob(last.pages, last.label, last.references, last.focus);
+      },
+      // A paragraph's menu (onParagraphContext), on the document `url` it was
+      // opened on: the paragraph of block `i` on page `pn` asked for again,
+      // alone and afresh (Translate again, Translate this paragraph), and its
+      // blocks (`unit`) shown in the original here or translated again.
+      translateUnit: (url, pn, i) => {
+        if (url === transUrlRef.current) runTransJob([pn], `p.${pn}`, false, { pn, i });
+      },
+      setOriginal: (url, unit, on) => {
+        if (url === transUrlRef.current) translateState.setOriginal(url, translateKeyRef.current, unit, on);
+      },
+      // Before an export of the document `url`: every page seeded, so a paper
+      // shown from its kept translations is written whole, not only where the
+      // reader went (seedTrans: nothing for a paper not shown so).
+      seedAll: (url) => (url === transUrlRef.current
+        ? seedTrans(Array.from({ length: numPagesRef.current }, (_, k) => k + 1)) : Promise.resolve()),
     };
     return () => { translateCtlRef.current = null; };
-  });
+  }, [translateCtlRef]);
+
+  // A translated paragraph's menu, for block `i` of page `pn`, at (`x`, `y`)
+  // in the viewport: what it says of the paragraph (transSelect.js
+  // paragraphMenu) goes to the host, with the paragraph's unit, whether a job
+  // runs (its rows that ask for one wait for it) and, when the selection lies
+  // in the paragraph, what of it Copy takes: the translation as selected, and
+  // the original of the blocks it stands for (or the original as selected,
+  // from the text layer). `peek`: the original is peeked at (Alt), so nothing
+  // is shown in the original by the menu. `highlight`: the id of a highlight
+  // on the paragraph, under the press (`at`, pt on the page) or else the
+  // first, whose rows the menu carries, since its rects over the translation
+  // take no pointer (PdfPage). Only a page that shows its translation under
+  // the viewer's key has one.
+  const openParaMenu = useCallback(({ pn, i, x, y, at = null }) => {
+    const url = transUrlRef.current, key = translateKeyRef.current;
+    const entry = translateState.entries(url).get(pn);
+    if (!entry || entry.key !== key || !hasMenu(entry.paras[i])) return;
+    const size = { width: pageWidthsRef.current[pn - 1] || FALLBACK_W, height: pageHeightsRef.current[pn - 1] || FALLBACK_H };
+    const highlight = highlightOn(hlsPrevRef.current.get(pn) || [], entry.paras, i, at?.x, at?.y, size);
+    const unit = translateState.unitOf(url, pn, i, key);
+    const entryOf = (q) => {
+      const e = translateState.entries(url).get(q);
+      return e?.key === key ? e : null;
+    };
+    const about = paragraphMenu(unit, entryOf, (q, b, k) => translateState.span(url, q, b, k), (q) => translateState.blocks(url, q));
+    const sel = window.getSelection();
+    const said = sel?.toString().trim();
+    const on = said ? selectionOnPage(sel, url, key) : null;
+    const selection = on && on.pn === pn && on.blocks.some((b) => unit.some((t) => t.pn === pn && t.i === b))
+      ? (on.translated ? { translation: said, source: blocksQuote(on.entry.paras, on.blocks).text } : { source: said })
+      : null;
+    cbRef.current.onParagraphContext?.({
+      ...about, x, y, url, pn, i, unit, running: !!translateState.snapshot(url).status.running, peek: transPeekRef.current,
+      translation: selection?.translation ?? about.translation, source: selection?.source ?? about.source, highlight,
+    });
+  }, []);
 
   // In-PDF link annotations: internal destinations jump within the document.
   async function goToDest(dest) {
@@ -1434,11 +1960,7 @@ function PdfViewer({ url, viewportRef, citation = null, headerAction = null, hig
       const rawY = kind === "XYZ" ? d[3] : (kind === "FitH" || kind === "FitBH") ? d[2] : null;
       if (typeof rawY === "number") destY = Math.max(0, vp.height - rawY);
       scrollToPositionRef.current?.({
-        position: {
-          pageNumber: pn,
-          boundingRect: { x1: 0, y1: destY, x2: 0, y2: destY, width: vp.width, height: vp.height, pageNumber: pn },
-          rects: [],
-        },
+        position: { pageNumber: pn, width: vp.width, height: vp.height, boundingRect: { x1: 0, y1: destY, x2: 0, y2: destY } },
       });
     } catch {}
   }
@@ -1471,26 +1993,21 @@ function PdfViewer({ url, viewportRef, citation = null, headerAction = null, hig
     return () => document.removeEventListener("mousedown", onDown);
   }, [outlineOpen]);
 
-  // Text selection for highlight creation
+  // Text selection for highlight creation. The popup keeps where the viewer
+  // stood when it opened (`scroll`, [left, top]), for the scroll that closes
+  // it (onScroll below).
   const [selPopup, setSelPopup] = useState(null);
-  // Whether this session has ever seen a real touch — a ref, not an effect
-  // local: the selection effect re-registers on every render (its callback
-  // prop is a fresh closure each time), which would keep clearing a local.
-  const touchSeenRef = useRef(false);
-  useEffect(() => {
-    function onTouchStart() { touchSeenRef.current = true; }
-    document.addEventListener("touchstart", onTouchStart, { passive: true });
-    return () => document.removeEventListener("touchstart", onTouchStart);
-  }, []);
+  const viewerScroll = () => (viewerRef.current ? [viewerRef.current.scrollLeft, viewerRef.current.scrollTop] : null);
 
-  // Ctrl held (when annotating is allowed) → crosshair over the pages: the
-  // cue that dragging now draws an area note instead of selecting text.
+  // The area key (Ctrl, ⌘ on a Mac, by default) held when annotating is
+  // allowed → crosshair over the pages: the cue that dragging now draws an
+  // area note instead of selecting text.
   const canAnnotate = !!onSelectionFinished;
   const [areaCursor, setAreaCursor] = useState(false);
   useEffect(() => {
     if (!canAnnotate) return;
-    const kd = (e) => { if (e.key === "Control") setAreaCursor(true); };
-    const ku = (e) => { if (e.key === "Control") setAreaCursor(false); };
+    const kd = (e) => { if (isHeldKey(e, areaKey)) setAreaCursor(true); };
+    const ku = (e) => { if (isHeldKey(e, areaKey)) setAreaCursor(false); };
     const off = () => setAreaCursor(false);
     window.addEventListener("keydown", kd);
     window.addEventListener("keyup", ku);
@@ -1501,23 +2018,51 @@ function PdfViewer({ url, viewportRef, citation = null, headerAction = null, hig
       window.removeEventListener("blur", off);
       setAreaCursor(false);
     };
-  }, [canAnnotate]);
+  }, [canAnnotate, areaKey]);
 
   // A finished Ctrl+drag on a page: hold the rect (drawn by that page while
   // the popup is up) and offer the same color tip as a text selection. The
-  // drawn region also acts as a chat selection — its snapshot goes to the
-  // host right away (like text selections attach on mouseup), whether or not
-  // a note is then created.
-  const onAreaSelected = useCallback(({ image, ...sel }) => {
-    setSelPopup({ kind: "area", ...sel });
-    if (image) cbRef.current.onAreaSelection?.(image);
+  // drawn region also acts as a chat selection — its page and box go to the
+  // host as soon as it is drawn (the server renders the region), like text
+  // selections attach on mouseup, whether or not a
+  // note is then created. In move mode (App's highlight waiting for a new
+  // place) the region is only that place and goes nowhere else.
+  const moveModeRef = useRef(moveMode);
+  moveModeRef.current = moveMode;
+  // The highlighter's colour and the confirm it skips the popup with, for
+  // the selection listeners below, which subscribe once.
+  const highlighterRef = useRef(highlighter);
+  highlighterRef.current = highlighter;
+  const confirmRef = useRef(null);
+  confirmRef.current = confirmSelection;
+  const onAreaSelected = useCallback((sel) => {
+    if (extendIdRef.current) return; // a box is no passage to add
+    setSelPopup({ kind: "area", ...sel, scroll: viewerScroll() });
+    // The region goes to the chat as its page and box (chat/chatPictures.js
+    // regionPicture); the server draws it from the document.
+    if (!moveModeRef.current) cbRef.current.onAreaSelection?.(sel);
+  }, []);
+  // A pen's press on a page (PdfPage penDrag) clears what a mouse's would,
+  // since it sends no mousedown and moves no focus: an open note would keep
+  // the keyboard up and write its own selection over the pen's. Its drag
+  // over the text goes to the selection listeners below.
+  const penSelectRef = useRef(null);
+  const onPenSelect = useCallback((e) => penSelectRef.current?.(e), []);
+  const onPenPress = useCallback(() => {
+    setSelPopup(null);
+    setOutlineOpen(false);
+    document.activeElement?.blur?.();
+    window.getSelection()?.removeAllRanges();
   }, []);
 
   // Dismiss the color popup when the user mouses down anywhere outside it
   // (without that, removing the textarea/Cancel leaves no way to back out).
+  // The primary button only: a right press keeps the selection for the menu
+  // its contextmenu opens.
   useEffect(() => {
     if (!selPopup) return;
     function onDown(e) {
+      if (e.button !== 0) return;
       const popup = document.querySelector(".plainTip");
       if (popup && popup.contains(e.target)) return;
       setSelPopup(null);
@@ -1527,163 +2072,364 @@ function PdfViewer({ url, viewportRef, citation = null, headerAction = null, hig
     return () => document.removeEventListener("mousedown", onDown);
   }, [selPopup]);
 
+  // Subscribed once while annotating is allowed: the callback is a fresh
+  // closure on every App render, and re-subscribing on it would drop the
+  // pending selectionchange timer below.
   useEffect(() => {
-    if (!onSelectionFinished) return;
-    function onMouseUp() {
-      setTimeout(syncSelPopup, 10);
+    if (!canAnnotate) return;
+    // A mouse selection's popup opens where the button was released, when
+    // that is near the selection (pdf/selectionTip.js), once the mouse moves
+    // on from there (MOVE_TO_SHOW): a double or triple click never has it
+    // jump between its presses, and the text stays bare until the hand
+    // moves. A selection with no release of the mouse by it (a finger's, a
+    // pen's, which may not hover, a script's) has it at once. A press
+    // inside the popup (Translate, the translation's header and copy button
+    // keep it open) leaves it where it is: rebuilt from that release, it
+    // would move.
+    const waiter = tipWaiter((tip) => {
+      // Placed on the screen: a scroll since then would leave it over other
+      // text. And the text selection it is for may be gone (a key).
+      const at = viewerScroll();
+      if (at && tip.scroll && (Math.abs(at[0] - tip.scroll[0]) >= 1 || Math.abs(at[1] - tip.scroll[1]) >= 1)) return;
+      if (tip.kind !== "made" && !window.getSelection()?.toString().trim()) return;
+      setSelPopup(tip);
+    });
+    function showTip(tip) {
+      if (tip.point && lastPointer() === "mouse") waiter.wait(tip);
+      else setSelPopup(tip);
     }
-    function syncSelPopup() {
+    function onMouseMove(e) { if (!e.buttons) waiter.move(e.clientX, e.clientY); }
+    // A right press opens a menu (the paragraph's, a highlight's, the
+    // browser's) and keeps the selection, whose Copy rows read it: the popup
+    // goes, and does not come back, since it would cover the menu's first rows
+    // (it lies above every menu) at a place the menu has made stale.
+    function onMouseDown(e) {
+      waiter.press();
+      if (e.button === 2 && !document.querySelector(".plainTip")?.contains(e.target)) setSelPopup(null);
+    }
+    // The primary button's release alone ends a selection.
+    function onMouseUp(e) {
+      if (e.button !== 0) return;
+      if (document.querySelector(".plainTip")?.contains(e.target)) return;
+      const point = { x: e.clientX, y: e.clientY };
+      setTimeout(() => syncSelPopup(point), 10);
+    }
+    // `point`: where a mouse was released; `released`: a release of the
+    // mouse or the pen ended the selection.
+    function syncSelPopup(point = null, released = !!point) {
       // "No text selected" must not dismiss an area popup — the drag that
-      // created it ends in a mouseup with an empty selection by design.
-      const keepArea = (p) => (p && p.kind === "area" ? p : null);
+      // created it ends in a mouseup with an empty selection by design — nor
+      // the bar of a highlight the highlighter made, which took the selection.
+      const keepArea = (p) => (p && (p.kind === "area" || p.kind === "made") ? p : null);
+      waiter.drop();
       const sel = window.getSelection();
+      // A click or selection inside the popup (its translation text) moves
+      // the document selection there — the popup stays, with the snapshot
+      // of the PDF selection it was opened for.
+      if (sel?.anchorNode && document.querySelector(".plainTip")?.contains(sel.anchorNode)) return;
       if (!sel || !sel.toString().trim()) { setSelPopup(keepArea); return; }
       const range = sel.getRangeAt(0);
       if (!range) { setSelPopup(keepArea); return; }
+      // A selection with an end in translated text stands for the blocks it
+      // touches (transSelect.js); any other is the text layer's own.
+      const translated = inTranslation(sel.anchorNode) || inTranslation(sel.focusNode);
+      const found = translated ? translatedSelection(sel) : layerSelection(range, sel.toString().trim());
+      if (!found) { setSelPopup(keepArea); return; }
+      // Snapshot the page's offset/size NOW: the confirm click may come after
+      // a scroll or zoom, when re-measuring the page would no longer agree
+      // with these viewport-space selection rects.
+      const { pageEl, text, lineRects, copy = null } = found;
+      const pageNumber = parseInt(pageEl.dataset.page, 10);
+      const r = found.rect || (lineRects.length ? unionRect(lineRects) : null);
+      if (!text || !pageNumber || !r) return;
+      const pageRect = pageEl.getBoundingClientRect();
+      const pageW = pageRect.width || pageEl.offsetWidth || 1;
+      const pageH = pageRect.height || pageEl.offsetHeight || 1;
+      const rect = { top: r.top, left: r.left, width: r.width, bottom: r.bottom };
+      // What the reader sees selected, which the popup hangs from: over a
+      // translation the reflowed text's rects, not the original lines kept
+      // (the first part of a paragraph a column break cut lies in the other
+      // column).
+      const seen = found.shown ? { top: found.shown.top, left: found.shown.left, width: found.shown.width, bottom: found.shown.bottom } : rect;
+      // On a page that shows its translation, the paragraph whose menu the
+      // popup's ⋯ opens: the one the selection starts in (transSelect.js).
+      const on = found.on || (cbRef.current.onParagraphContext ? selectionOnPage(sel, transUrlRef.current, translateKeyRef.current) : null);
+      const para = on && [on.from, ...on.blocks].find((b) => b >= 0 && hasMenu(on.entry.paras[b]));
+      // A passage for the highlight waiting for one: whether it reads first,
+      // measured now, while the text layer and the rects agree.
+      const waiting = extendIdRef.current ? shownHighlight(extendIdRef.current) : null;
+      const first = waiting?.pn === pageNumber
+        ? readsBefore(pageEl.querySelector(".textLayer"), lineRects, viewportRects(pageEl, waiting.h.position)) : null;
+      const snap = {
+        text, rect, point: nearRelease(point, seen), lineRects, pageNumber,
+        pageLeft: pageRect.left, pageTop: pageRect.top, pageW, pageH, scroll: viewerScroll(),
+        ...(found.shown ? { shown: seen } : null),
+        ...(translated ? { translated: true, copy } : null),
+        ...(para != null ? { para: { pn: on.pn, i: para } } : null),
+        ...(extendIdRef.current ? { first } : null),
+      };
+      // A selection in a translation stands for whole blocks, so one over a
+      // paragraph highlighted from it before is that highlight: its bar, as
+      // the highlighter's for a highlight it made, and no second one.
+      const had = found.same && !moveModeRef.current && !extendIdRef.current ? found.same : null;
+      if (had) {
+        if (released && highlighterRef.current) window.getSelection()?.removeAllRanges();
+        if (cbRef.current.onHighlightAction) showTip({ ...snap, kind: "made", id: had });
+        else if (released && highlighterRef.current) setSelPopup(null);
+        else showTip(snap);
+        return;
+      }
+      // The highlighter: a release of the mouse or the pen ends the
+      // selection, which is highlighted then; the highlight it made gets
+      // a bar of its own ("made": its colour, comment, link), shown as
+      // the popup would be. A tap after a finger's selection also sends a
+      // mouseup; that one still gets the popup.
+      if (released && highlighterRef.current && !moveModeRef.current && !extendIdRef.current && (!point || lastPointer() !== "touch")) {
+        const id = confirmRef.current(snap, "", null, { highlighter: true });
+        if (id && cbRef.current.onHighlightAction) showTip({ ...snap, kind: "made", id });
+        return;
+      }
+      showTip(snap);
+    }
+    // A selection of the text layer's: {pageEl, text, lineRects, rect}, rects
+    // in viewport px, one per line. pdf.js's text layer has many spans per
+    // line and getClientRects() gives one rect per span, so those that share
+    // a line merge, unless a column's gutter lies between them
+    // (noteAnchor.js COLUMN_GAP): a selection from the foot of one column
+    // into the top of the next covers the two parts, not the gutter and the
+    // lines beside them that share their height. A span standing down under
+    // a translation (.transMasked) is not selected, but the range still has
+    // its rects: they go, so a drag between two blocks left original over a
+    // translated one between them highlights those two alone.
+    function layerSelection(range, text) {
       const node = range.startContainer;
-      const textEl = node?.nodeType === 3 ? node.parentElement?.closest?.(".textLayer") : node?.closest?.(".textLayer");
-      if (!textEl) return;
-      const pageEl = textEl.closest?.("[data-page]");
-      const pageNumber = pageEl ? parseInt(pageEl.dataset.page, 10) : null;
-      const text = sel.toString().trim();
-      if (text && pageNumber) {
-        const r = range.getBoundingClientRect();
-        // Per-line rects so multi-line highlights don't render as one big block.
-        // pdf.js text layer has many spans per line — getClientRects() returns one
-        // rect per span, so merge those that share a line into one rect per line.
-        const raw = Array.from(range.getClientRects())
-          .filter(cr => cr.width > 1 && cr.height > 1)
-          .map(cr => ({ top: cr.top, left: cr.left, right: cr.right, bottom: cr.bottom }))
-          .sort((a, b) => a.top - b.top || a.left - b.left);
-        const lineRects = [];
-        for (const cr of raw) {
-          const last = lineRects[lineRects.length - 1];
-          if (last) {
-            const overlap = Math.min(last.bottom, cr.bottom) - Math.max(last.top, cr.top);
-            const minH = Math.min(last.bottom - last.top, cr.bottom - cr.top);
-            if (overlap >= minH * 0.5) {
-              last.left = Math.min(last.left, cr.left);
-              last.right = Math.max(last.right, cr.right);
-              last.top = Math.min(last.top, cr.top);
-              last.bottom = Math.max(last.bottom, cr.bottom);
-              continue;
-            }
-          }
+      const textEl = (node?.nodeType === 3 ? node.parentElement : node)?.closest?.(".textLayer");
+      const pageEl = textEl?.closest?.("[data-page]");
+      if (!pageEl) return null;
+      const masked = Array.from(textEl.querySelectorAll(".transMasked"))
+        .filter((s) => range.intersectsNode(s)).map((s) => s.getBoundingClientRect());
+      const under = (cr) => {
+        const x = (cr.left + cr.right) / 2, y = (cr.top + cr.bottom) / 2;
+        return masked.some((m) => x >= m.left && x <= m.right && y >= m.top && y <= m.bottom);
+      };
+      const raw = Array.from(range.getClientRects())
+        .filter(cr => cr.width > 1 && cr.height > 1 && !under(cr))
+        .map(cr => ({ top: cr.top, left: cr.left, right: cr.right, bottom: cr.bottom }))
+        .sort((a, b) => a.top - b.top || a.left - b.left);
+      const lineRects = [];
+      for (const cr of raw) {
+        const line = lineRects.find((l) => {
+          const overlap = Math.min(l.bottom, cr.bottom) - Math.max(l.top, cr.top);
+          const minH = Math.min(l.bottom - l.top, cr.bottom - cr.top);
+          return overlap >= minH * 0.5 && Math.max(cr.left - l.right, l.left - cr.right) <= minH * COLUMN_GAP;
+        });
+        if (line) {
+          line.left = Math.min(line.left, cr.left);
+          line.right = Math.max(line.right, cr.right);
+          line.top = Math.min(line.top, cr.top);
+          line.bottom = Math.max(line.bottom, cr.bottom);
+        } else {
           lineRects.push({ ...cr });
         }
-        // Snapshot the page's offset/size NOW: the confirm click may come after
-        // a scroll or zoom, when re-measuring the page would no longer agree
-        // with these viewport-space selection rects.
-        const pageRect = pageEl.getBoundingClientRect();
-        const pageW = parseFloat(pageEl.style.width) || pageEl.offsetWidth || 1;
-        const pageH = parseFloat(pageEl.style.height) || pageEl.offsetHeight || 1;
-        setSelPopup({
-          text, rect: { top: r.top, left: r.left, width: r.width, bottom: r.bottom }, lineRects, pageNumber,
-          pageLeft: pageRect.left, pageTop: pageRect.top, pageW, pageH,
-        });
       }
+      return { pageEl, text, lineRects, rect: masked.length ? null : range.getBoundingClientRect() };
+    }
+    // A selection with an end in translated text, on the page its anchor is
+    // on: the whole blocks from the block under one end to the block under
+    // the other (an end in the original's text, a block left original, is
+    // its block), with every part of a paragraph a column break cut
+    // (transSelect.js). Its rects are those blocks' ORIGINAL lines and its
+    // text their original text, so a highlight made from it lies where they
+    // are with the paper's own words, the translation hidden or not; the
+    // reflowed translation's rects would mean nothing then. `copy`: what was
+    // selected as it reads, the translation. An end on another page takes
+    // this page as far as its body text goes that way (selectionOnPage).
+    // `shown`: the rect round what is seen selected, which the popup hangs
+    // from. `same`: the id of a highlight on the page that lies on exactly
+    // these lines, made from such a selection before (transSelect.js
+    // sameHighlight).
+    function translatedSelection(sel) {
+      const on = selectionOnPage(sel, transUrlRef.current, translateKeyRef.current);
+      if (!on?.blocks.length) return null;
+      const { pageEl, pn, entry, blocks } = on;
+      const { rects, text } = blocksQuote(entry.paras, blocks);
+      const pageRect = pageEl.getBoundingClientRect();
+      const ptW = Number(pageEl.dataset.ptWidth) || 1;
+      const k = pageRect.width / ptW;
+      const lineRects = rects.map((q) => ({
+        left: pageRect.left + q.x1 * k, top: pageRect.top + q.y1 * k, right: pageRect.left + q.x2 * k, bottom: pageRect.top + q.y2 * k,
+      }));
+      const drawn = drawnRects(sel.getRangeAt(0));
+      const size = { width: ptW, height: pageRect.height / k };
+      return {
+        pageEl, text, lineRects, copy: sel.toString().trim(), on,
+        shown: drawn.length ? unionRect(drawn) : null,
+        same: sameHighlight(hlsPrevRef.current.get(pn) || [], rects, size),
+      };
+    }
+    // The iPad app's own edit menu (Copy, Look Up, Translate, …) opens where
+    // the popup does and covers it: under a host that can turn it off
+    // (`editMenu`), it is off while the selection is the PDF's text, and on
+    // again once the selection is anything else (a note's, none). Said on
+    // every change, not after the popup's wait, so the menu is off before
+    // it would open; the popup carries Copy in its place.
+    const hostMenu = Boolean(nativeHost()?.editMenu);
+    let menuOff = false;
+    function syncHostMenu() {
+      const off = inTextLayer(window.getSelection());
+      if (!hostMenu || off === menuOff) return;
+      menuOff = off;
+      postToHost({ type: "editMenu", shown: !off }).catch(() => {});
     }
     // iPadOS/iOS never fires mouseup for a long-press selection or for a drag
     // of the selection handles, so touch devices would never get the highlight
     // popup. selectionchange does fire — debounced, since it fires on every
-    // pixel of a handle drag — and only once a touch has been seen, so mouse
-    // drags keep committing on mouseup (where the modifier key is known).
+    // pixel of a handle drag — and only after a press that was not the
+    // mouse's, so mouse drags keep committing on mouseup (where the modifier
+    // key is known), and a pen's drag on its lift.
     let selTimer = null;
     function onSelectionChange() {
-      if (!touchSeenRef.current) return;
+      syncHostMenu();
+      if (lastPointer() === "mouse") return;
       clearTimeout(selTimer);
-      selTimer = setTimeout(syncSelPopup, 350);
+      if (!penSelecting()) selTimer = setTimeout(() => syncSelPopup(), 350);
     }
+    // A scroll closes the popup (the viewer's onScroll), and a touch scroll
+    // keeps the selection: the popup opens again where it is once the
+    // scroll stops, as the system's menu does, which may be off.
+    const scroller = viewerRef.current;
+    function onScroll() {
+      if (lastPointer() === "mouse" || penSelecting() || !inTextLayer(window.getSelection())) return;
+      clearTimeout(selTimer);
+      selTimer = setTimeout(() => syncSelPopup(), 350);
+    }
+    // A pen's drag over the text: the chat hears of the selection as at a
+    // mouse's release, and the popup or the highlighter takes it, or the
+    // popup alone from a drag the system cancelled.
+    penSelectRef.current = (e) => beginPenSelect(e, scroller, (released) => {
+      cbRef.current.onPenSelection?.();
+      syncSelPopup(null, released);
+    });
     document.addEventListener("mouseup", onMouseUp);
+    document.addEventListener("mousemove", onMouseMove, { passive: true });
+    document.addEventListener("mousedown", onMouseDown, true);
     document.addEventListener("selectionchange", onSelectionChange);
+    scroller?.addEventListener("scroll", onScroll, { passive: true });
     return () => {
       clearTimeout(selTimer);
+      penSelectRef.current = null;
       document.removeEventListener("mouseup", onMouseUp);
+      document.removeEventListener("mousemove", onMouseMove);
+      document.removeEventListener("mousedown", onMouseDown, true);
       document.removeEventListener("selectionchange", onSelectionChange);
+      scroller?.removeEventListener("scroll", onScroll);
+      if (menuOff) postToHost({ type: "editMenu", shown: true }).catch(() => {});
     };
-  }, [onSelectionFinished]);
+  }, [canAnnotate]);
 
-  function handleSelConfirm(commentText, color, extra) {
-    if (!selPopup) return;
-    if (selPopup.kind === "area") {
+  // The zoom window: on a page of this document only, with the pdf.js page
+  // it draws from once that has loaded. As the window moves, the scroller
+  // keeps its box on the page in view (revealDelta: only as far as it must).
+  const zoom = ink.zoom && pdfDoc && onZoomChange && ink.zoom.page >= 1 && ink.zoom.page <= numPages ? ink.zoom : null;
+  const [zoomPage, setZoomPage] = useState(null); // {doc, n, page}
+  useEffect(() => {
+    if (!zoom || (zoomPage?.doc === pdfDoc && zoomPage.n === zoom.page)) return undefined;
+    let cancelled = false;
+    pdfDoc.getPage(zoom.page).then((page) => { if (!cancelled) setZoomPage({ doc: pdfDoc, n: zoom.page, page }); }, () => {});
+    return () => { cancelled = true; };
+  }, [pdfDoc, zoom?.page]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const root = viewerRef.current, width = zoom && pageWidthsRef.current[zoom.page - 1];
+    const wrap = width && root?.querySelector(`.pdfPageWrap[data-page="${zoom.page}"]`);
+    if (!wrap) return;
+    const r = wrap.getBoundingClientRect(), k = r.width / width, v = root.getBoundingClientRect();
+    const { dx, dy } = revealDelta(
+      { left: r.left + zoom.x * k, top: r.top + zoom.y * k, right: r.left + (zoom.x + zoom.w) * k, bottom: r.top + (zoom.y + zoom.h) * k },
+      { left: v.left + root.clientLeft, top: v.top + root.clientTop, right: v.left + root.clientLeft + root.clientWidth,
+        bottom: v.top + root.clientTop + root.clientHeight });
+    if (dx || dy) root.scrollBy({ left: dx, top: dy });
+  }, [zoom?.page, zoom?.x, zoom?.y, zoom?.w, zoom?.h]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // A selection to onSelectionFinished: the popup's (`sel` its state), or
+  // the one the highlighter takes without it. A text selection returns
+  // what onSelectionFinished does: the id of the highlight made, if one was.
+  function confirmSelection(sel, commentText, color, extra) {
+    if (sel.kind === "area") {
       // Rect is already page-relative at capture-time render size. area: true
       // rides inside the position, so it flows through block storage,
       // rendering, and PDF export (/Square) without extra plumbing.
-      const { pageNumber, rect, width, height } = selPopup;
-      const r = { ...rect, width, height, pageNumber };
-      const position = { pageNumber, boundingRect: r, rects: [r], area: true };
-      onSelectionFinished(position, { text: "" }, () => setSelPopup(null), { color, commentText, ...(extra || {}) });
+      const { pageNumber, rect, width, height } = sel;
+      const position = { pageNumber, width, height, boundingRect: { ...rect }, rects: [{ ...rect }], area: true };
+      onSelectionFinished(position, "", () => setSelPopup(null), { color, commentText, ...(extra || {}) });
       return;
     }
-    const r = selPopup.rect;
+    const r = sel.rect;
     // Use the page offset/size snapshotted with the selection — the current
     // page position may have drifted (scroll/zoom) since the rects were taken.
-    const curW = selPopup.pageW, curH = selPopup.pageH;
-    const px = selPopup.pageLeft, py = selPopup.pageTop;
+    const curW = sel.pageW, curH = sel.pageH;
+    const px = sel.pageLeft, py = sel.pageTop;
     const x1 = r.left - px, y1 = r.top - py;
     const x2 = r.left + r.width - px, y2 = r.bottom - py;
-    const lineRects = (selPopup.lineRects && selPopup.lineRects.length)
-      ? selPopup.lineRects.map(lr => ({
-          x1: lr.left - px, y1: lr.top - py,
-          x2: lr.right - px, y2: lr.bottom - py,
-          width: curW, height: curH, pageNumber: selPopup.pageNumber,
-        }))
-      : [{ x1, y1, x2, y2, width: curW, height: curH, pageNumber: selPopup.pageNumber }];
-    const position = {
-      pageNumber: selPopup.pageNumber,
-      boundingRect: { x1, y1, x2, y2, width: curW, height: curH, pageNumber: selPopup.pageNumber },
-      rects: lineRects,
-    };
-    const content = { text: selPopup.text };
-    onSelectionFinished(position, content, () => { window.getSelection()?.removeAllRanges(); setSelPopup(null); }, { color, commentText, ...(extra || {}) });
+    const lineRects = (sel.lineRects && sel.lineRects.length)
+      ? sel.lineRects.map(lr => ({ x1: lr.left - px, y1: lr.top - py, x2: lr.right - px, y2: lr.bottom - py }))
+      : [{ x1, y1, x2, y2 }];
+    // The page size once: every rect is in its frame (shared/model/blockModel.js).
+    const position = { pageNumber: sel.pageNumber, width: curW, height: curH, boundingRect: { x1, y1, x2, y2 }, rects: lineRects };
+    return onSelectionFinished(position, sel.text, () => { window.getSelection()?.removeAllRanges(); setSelPopup(null); },
+      { color, commentText, ...("first" in sel ? { first: sel.first } : null), ...(extra || {}) });
+  }
+  function handleSelConfirm(commentText, color, extra) {
+    if (selPopup) confirmSelection(selPopup, commentText, color, extra);
+  }
+  // The bar over a highlight the highlighter made acts on that highlight.
+  const made = selPopup?.kind === "made" ? selPopup.id : null;
+  // its look, which the bar's swatches keep the style of and Save look keeps
+  const madeHl = made ? highlights.find((h) => h.id === made) : null;
+  const madeLook = madeHl ? { style: madeHl.style || "highlight", color: madeHl.color } : null;
+  function madeAction(action, value) {
+    setSelPopup(null);
+    cbRef.current.onHighlightAction?.(made, action, value);
   }
 
   return (
     <div style={{ position: "relative", height: "100%" }}>
       {outline ? (
-        <div className="pdfCtlBox pdfOutlineBox">
+        <div className="pdfCtlBox pdfOutlineBox" data-guide="viewer.outline">
           <button
             className={outlineOpen ? "modeActive" : ""}
             onClick={() => setOutlineOpen((o) => !o)}
-            title={outlineOpen ? "Hide table of contents" : "Table of contents"}
-            aria-label="Toggle table of contents"
+            title={outlineOpen ? t("Hide table of contents") : t("Table of contents")}
+            aria-label={t("Toggle table of contents")}
             type="button"
           >
-            <OutlineIcon size={15} />
+            <OutlineIcon size={16} />
           </button>
         </div>
       ) : null}
-      {numPages > 0 || headerAction ? (
-        // One top-right row: the host's own action (the iPad's native handoff
-        // button) and the current-page widget share it, so on a narrow or
-        // portrait viewport they wrap instead of overlapping.
-        <div className="pdfTopRightControls">
-          {headerAction}
-          {numPages > 0 ? (
-            <div className="pdfPageWidget" title="Type a page number and press Enter to jump">
-              <input
-                type="text"
-                inputMode="numeric"
-                value={pageInput ?? String(curPage)}
-                style={{ width: `${Math.max(1, (pageInput ?? String(curPage)).length)}ch` }}
-                onFocus={(e) => { setPageInput(String(curPage)); e.target.select(); }}
-                onChange={(e) => setPageInput(e.target.value.replace(/[^0-9]/g, ""))}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") {
-                    jumpToPage(parseInt(pageInput, 10));
-                    e.currentTarget.blur();
-                    e.stopPropagation();
-                  } else if (e.key === "Escape") {
-                    e.currentTarget.blur();
-                    e.stopPropagation();
-                  }
-                }}
-                onBlur={() => setPageInput(null)}
-                aria-label="Current page"
-              />
-              <span className="pdfPageTotal">/ {numPages}</span>
-            </div>
-          ) : null}
+      {numPages > 0 ? (
+        <div className="pdfPageWidget" title={t("Type a page number and press Enter to jump")}>
+          <input
+            type="text"
+            inputMode="numeric"
+            value={pageInput ?? String(curPage)}
+            style={{ width: `${Math.max(1, (pageInput ?? String(curPage)).length)}ch` }}
+            onFocus={(e) => { setPageInput(String(curPage)); e.target.select(); }}
+            onChange={(e) => setPageInput(e.target.value.replace(/[^0-9]/g, ""))}
+            onKeyDown={(e) => {
+              if (composing(e)) return;
+              if (e.key === "Enter") {
+                jumpToPage(parseInt(pageInput, 10));
+                e.currentTarget.blur();
+                e.stopPropagation();
+              } else if (e.key === "Escape") {
+                e.currentTarget.blur();
+                e.stopPropagation();
+              }
+            }}
+            onBlur={() => setPageInput(null)}
+            aria-label={t("Current page")}
+          />
+          <span className="pdfPageTotal">/ {numPages}</span>
         </div>
       ) : null}
       {outline && outlineOpen ? (
@@ -1694,72 +2440,137 @@ function PdfViewer({ url, viewportRef, citation = null, headerAction = null, hig
         </div>
       ) : null}
       {/* overflow-anchor off: the browser's own scroll anchoring would fight
-          the zoom re-placement above with adjustments of its own. */}
-      <div ref={viewerRef} data-guide="pdf.viewer" className={"pdfViewer" + (areaCursor || areaMode ? " areaCursor" : "") + (areaMode ? " areaMode" : "") + (darkPage ? " pdfDark" : "") + (transPeek ? " transPeek" : "") + (inkTool ? " inkArmed" : "") + (inkTool && !inkPenOnly ? " inkTouchDraw" : "") + (inkTool?.tool === "select" ? " inkSelect" : "")}
-        style={{ height: "100%", overflowY: "auto", overflowX: "auto", overflowAnchor: "none" }}
+          the zoom re-placement above with adjustments of its own. The
+          scrollbar's room stays reserved while nothing scrolls, so the
+          pages are as wide with the scrollbar as without it: the fit-width
+          worked out in an empty viewer (a document back from DOC_CACHE is
+          committed before its pages are in) is the fit its pages keep. A
+          scrollbar arriving with them would fit them a second time, which
+          the zoom anchor re-places about the viewport's centre, and each
+          return to the tab would land a few px higher. */}
+      <div ref={viewerRef} data-guide="pdf.viewer" data-flow={across ? ACROSS : undefined}
+        className={"pdfViewer" + (across ? " pdfAcross" : "") + (areaCursor || areaMode ? " areaCursor" : "") + (areaMode ? " areaMode" : "") + (darkPage ? " pdfDark" : "") + (transPeek ? " transPeek" : "") + armedClasses(tools) + (ink.tool?.tool === "select" ? " inkSelect" : "") + (moveMode ? " pdfMoving" : "")}
+        // Across, the horizontal scrollbar's room is kept too, so the fit
+        // of a whole page into the viewer is the same with the pages in.
+        style={{ height: zoom ? `calc(100% - ${zoomHeight}px)` : "100%", overflowY: "auto", overflowX: across ? "scroll" : "auto", overflowAnchor: "none", scrollbarGutter: "stable",
+          // the selection in the colour the highlighter will give it (app.css)
+          ...(highlighter && !moveMode ? { "--selection-color": highlighter } : null) }}
         onScroll={(e) => {
           lastScrollRef.current = e.currentTarget.scrollTop;
           lastScrollLeftRef.current = e.currentTarget.scrollLeft;
           syncCurPage();
+          // The tip is placed on the screen, not on the page, so a scroll
+          // would leave it over other text; and a touch scroll sends none of
+          // the mousedown that otherwise closes it. A scroll event that
+          // leaves the viewer where it stood when the tip opened (one a
+          // re-layout of the pages sends) moves nothing under it.
+          const at = selPopup?.scroll, el = e.currentTarget;
+          if (selPopup && (!at || Math.abs(el.scrollLeft - at[0]) >= 1 || Math.abs(el.scrollTop - at[1]) >= 1)) setSelPopup(null);
         }}>
       {/* pdfZoomLayer: the pinch preview's transform target — spans the full
-          scroll content so transform-origin 0 0 coincides with content (0,0) */}
-      <div ref={zoomLayerRef} className="pdfZoomLayer">
+          scroll content so transform-origin 0 0 coincides with content (0,0).
+          It carries the committed zoom (SCALE_VAR), which the page boxes
+          size with, so a zoom re-lays-out the pages without rendering them. */}
+      <div ref={zoomLayerRef} className="pdfZoomLayer" style={{ [SCALE_VAR]: String(scale) }}>
+      <CommentMarginContext.Provider value={commentMargin}>
+      <MarginStackContext.Provider value={marginStack}>
       {Array.from({ length: numPages }, (_, i) => (
-        <PdfPage key={`${docSeq}-${i + 1}`} pageNumber={i + 1} pdfDoc={pdfDoc} scale={scale}
-          highlights={hlsByPage.get(i + 1) || EMPTY_MARKS} onJump={stableCbs.onJump} onHighlightJump={stableCbs.onHighlightJump}
-          onLinkHighlight={stableCbs.onLinkHighlight} onHighlightContext={stableCbs.onHighlightContext}
+        <PdfPage key={`${docSeq}-${i + 1}`} pageNumber={i + 1} pdfDoc={pdfDoc} zoom={pageScale} textRev={ocrState.pageRevision(ocrDoc, i + 1)}
+          baseWidth={pageWidths[i] || 0} baseHeight={pageHeights[i] || 0} across={across}
+          marginLeft={withMargin ? pageMargin(i + 1) : null} pageTop={pageTops[i] || 0} marginScale={withMargin ? scale : 0}
+          activeHl={targetPage === i + 1 ? activeHl : null}
+          extendId={extendId && hlsByPage.get(i + 1)?.some((h) => h.id === extendId) ? extendId : ""}
+          highlights={hlsByPage.get(i + 1) || EMPTY_MARKS} anchors={anchorsByPage.get(i + 1) || EMPTY_MARKS} onJump={stableCbs.onJump}
+          // what a highlight, a link highlight or an outside link does on a
+          // press, only when this viewer was told: else none, and the press
+          // goes on to the page (a tab group's view, PagePane)
+          onHighlightJump={onHighlightJump ? stableCbs.onHighlightJump : undefined}
+          flashId={flashHighlightId && hlsByPage.get(i + 1)?.some((h) => h.id === flashHighlightId) ? flashHighlightId : null}
+          onLinkHighlight={onLinkHighlight ? stableCbs.onLinkHighlight : undefined} onHighlightContext={stableCbs.onHighlightContext}
+          onHighlightThread={stableCbs.onHighlightThread} onReview={review}
+          reviewGhost={reviewGhost?.pageNumber === i + 1 ? reviewGhost : null}
           citation={displayedUrl === url && activeCitation?.page === i + 1 ? activeCitation : null}
           readOnly={!onSelectionFinished} forceRender={forcePages.has(i + 1) || activeCitation?.page === i + 1}
           hideEmbeddedAnnots={!!hideEmbeddedAnnots}
-          areaMode={canAnnotate ? !!areaMode : false}
-          onAreaSelected={canAnnotate ? onAreaSelected : undefined}
+          areaMode={canAnnotate ? !!areaMode : false} areaKey={areaKey}
+          onAreaSelected={canAnnotate ? onAreaSelected : undefined} onPenPress={onPenPress} onPenSelect={onPenSelect}
           pendingArea={selPopup?.kind === "area" && selPopup.pageNumber === i + 1 ? selPopup : null}
-          reservedHeight={pageHeights[i] ? pageHeights[i] * scale : null}
-          reservedWidth={pageWidths[i] ? pageWidths[i] * scale : null}
           findMarks={marksByPage.get(i + 1) || EMPTY_MARKS}
           trans={transMap.get(i + 1) || null}
           transKey={translateKey}
           transShown={transShown}
+          transSpan={transSpan}
+          onParaMenu={onParagraphContext && onTranslate ? openParaMenu : null}
           onInternalLink={goToDestStable}
-          onExternalLink={stableCbs.onExternalLink}
+          onExternalLink={onExternalLink ? stableCbs.onExternalLink : undefined}
           onLinkContext={stableCbs.onLinkContext}
           onPainted={onPagePainted}
-          inkBlocks={inkByPage.get(i + 1) || EMPTY_MARKS}
-          inkTool={inkTool}
-          inkPenTool={inkPenTool}
-          inkPenOnly={inkPenOnly}
-          inkPressure={inkPressure}
-          inkEraserMode={inkEraserMode}
-          inkEraserSize={inkEraserSize}
-          inkLassoMode={inkLassoMode}
-          inkSelection={inkSelection && inkSelection.page === i + 1 ? inkSelection : null}
-          inkFlash={inkFlash && inkByPage.get(i + 1)?.some((b) => b.id === inkFlash.id) ? inkFlash : null}
-          onInkStroke={onInkStroke ? stableCbs.onInkStroke : undefined}
-          onInkErase={onInkErase ? stableCbs.onInkErase : undefined}
-          onInkErasePartial={onInkErasePartial ? stableCbs.onInkErasePartial : undefined}
-          onInkSelect={onInkSelect ? stableCbs.onInkSelect : undefined}
-          onInkAction={onInkAction ? stableCbs.onInkAction : undefined}
-          onInkMoveSelection={onInkMoveSelection ? stableCbs.onInkMoveSelection : undefined}
-          onInkJump={onInkJump ? stableCbs.onInkJump : undefined}
-          nativeInkBlocks={nativeInkByPage.get(i + 1) || EMPTY_MARKS}
-          nativeInkPreviews={nativeInkPreviews}
-          replay={replay}
-          flashingInk={flashingInk}
-          onReplaySeek={onReplaySeek}
+          toolArmed={!!ink.tool || text.armed}
+          // same document guard as the highlights
+          marks={(displayedUrl === url && marks.get(i + 1)) || NO_MARKS}
         />
       ))}
+      </MarginStackContext.Provider>
+      </CommentMarginContext.Provider>
       </div>
       {selPopup && onSelectionFinished && (
-        <div style={{
-          position: "fixed", zIndex: 9999,
-          top: selPopup.kind === "area" ? selPopup.tip.top : selPopup.rect.bottom + 8,
-          left: selPopup.kind === "area" ? selPopup.tip.left : selPopup.rect.left,
-        }}>
-          <PlainTip onConfirm={handleSelConfirm} onLink={() => handleSelConfirm("", null, { link: true })} />
-        </div>
+        <TipFrame anchor={tipAnchor(selPopup)}>
+          {/* keyed by the selection: a new one starts with no translation */}
+          <PlainTip key={selPopup.kind === "area" ? "area" : made ? `made:${made}` : selPopup.text} recolor={!!made}
+            area={selPopup.kind === "area"} own={made ? madeLook : null}
+            onSave={made ? () => madeAction("save", madeLook) : null} onRemove={made ? () => madeAction("remove") : null}
+            onDismiss={() => { if (!made) window.getSelection()?.removeAllRanges(); setSelPopup(null); }}
+            // on the bar over a highlight: a swatch its colour alone, a highlighter its look
+            onConfirm={made ? (_, color, extra) => madeAction("mark", { color, style: extra?.style }) : handleSelConfirm}
+            // a style pressed on the highlighter's highlight restyles it, the bar staying for a colour
+            onRestyle={made ? (style) => cbRef.current.onHighlightAction?.(made, "style", style) : null}
+            onLink={made ? () => madeAction("link") : () => handleSelConfirm("", null, { link: true })}
+            onComment={selComment ? (made ? () => madeAction("comment") : (color) => handleSelConfirm("", color, { comment: true })) : null}
+            onMove={moveMode ? () => handleSelConfirm("", null) : null}
+            onExtend={extendId && !moveMode ? () => handleSelConfirm("", null) : null}
+            // the system's Copy, where the host turns its menu off for this popup:
+            // what was selected, the translation's words over a translation
+            copy={nativeHost()?.editMenu && selPopup.kind !== "area" ? (selPopup.copy ?? selPopup.text) : null}
+            // the paragraph menu, on a page that shows its translation
+            menu={selPopup.para && !moveMode && !extendId && onParagraphContext && onTranslate
+              ? (e) => openParaMenu({ ...selPopup.para, x: e.clientX, y: e.clientY }) : null}
+            // a selection that places a moved highlight is not read, so not
+            // translated; nor is one in a translation, which is translated already
+            translate={!moveMode && !extendId && selTranslate && selPopup.kind !== "area" && !selPopup.translated && selPopup.text && onTranslate ? {
+              text: selPopup.text, auto: selTranslate === "auto", langLabel: translateLangLabel, lang: langOfKey(translateKey),
+              // A quick one-off text: the paper's brief rides along when it is
+              // made already, never waited for. The page is the selected
+              // document's, none while the next one loads.
+              // The settings' own request: a paper shown under another key
+              // (App's paperKey) does not change what a selection asks.
+              // A selection of a scan's OCR layer says so (its page's text
+              // layer was read, so pdf/pageText.js knows the page).
+              run: async (texts, signal, onPartial) => {
+                const page = await pdfDoc?.getPage(selPopup.pageNumber).catch(() => null);
+                return (cbRef.current.onTranslateSelection || cbRef.current.onTranslate)?.(texts, signal, onPartial,
+                  { pageId: translateState.scopeOf(transUrlRef.current, translateScopeRef.current).pageId, waitBrief: false,
+                    ocr: knownScan(page) === true });
+              },
+              // the workspace's glossary, for a writer of it
+              addTerm: onAddTerm,
+            } : null} />
+        </TipFrame>
       )}
       </div>
+      <HighlightReview card={reviewCard} steps={reviewSteps} review={review} drawn={reviewDrawn}
+        highlights={displayedUrl === url ? highlights : null} positionOf={reviewPosition} noteOf={reviewNote}
+        viewerRef={viewerRef} darkPage={darkPage} fileId={fileId} pageCount={displayedUrl === url ? numPages : 0}
+        onAccept={onAcceptHighlight} onPlace={onPlaceHighlight}
+        onMove={onMoveHighlight} onDiscard={onDiscardHighlight} discardOf={discardOf}
+        onUndo={onUndoReview} onOpen={openReview} onShow={showClosest} />
+      {zoom ? (
+        <ZoomWindow zoom={zoom} size={{ width: pageWidths[zoom.page - 1] || FALLBACK_W, height: pageHeights[zoom.page - 1] || FALLBACK_H }}
+          page={zoomPage?.doc === pdfDoc && zoomPage.n === zoom.page ? zoomPage.page : null}
+          marks={(displayedUrl === url && marks.get(zoom.page)) || NO_MARKS}
+          height={zoomHeight} onHeight={(px) => onZoomHeight?.(px)} onChange={onZoomChange} onClose={() => onZoomChange(() => null)}
+          annotationMode={pdfjsLib ? (hideEmbeddedAnnots ? pdfjsLib.AnnotationMode.DISABLE : pdfjsLib.AnnotationMode.ENABLE) : undefined}
+          isCancel={(err) => !!pdfjsLib && err instanceof pdfjsLib.RenderingCancelledException} dark={darkPage} />
+      ) : null}
     </div>
   );
 }
@@ -1775,12 +2586,12 @@ function OutlineNode({ item, depth, onDest, onUrl }) {
       <div className="pdfOutlineRow">
         {kids.length ? (
           <button
-            className={"pdfOutlineChevron" + (open ? " open" : "")}
+            className="pdfOutlineChevron"
             onClick={() => setOpen((o) => !o)}
-            aria-label={open ? "Collapse section" : "Expand section"}
+            aria-label={open ? t("Collapse section") : t("Expand section")}
             type="button"
           >
-            <ChevronRightIcon size={10} strokeWidth={2.5} />
+            <Chevron open={open} dir="right" size={10} />
           </button>
         ) : (
           <span className="pdfOutlineChevron" />
@@ -1796,366 +2607,306 @@ function OutlineNode({ item, depth, onDest, onUrl }) {
           {item.title}
         </span>
       </div>
-      {open && kids.length ? (
-        <div className="pdfOutlineKids">
-          {kids.map((k, i) => (
-            <OutlineNode key={i} item={k} depth={depth + 1} onDest={onDest} onUrl={onUrl} />
-          ))}
-        </div>
+      {kids.length ? (
+        <Collapse open={open}>
+          <div className="pdfOutlineKids">
+            {kids.map((k, i) => (
+              <OutlineNode key={i} item={k} depth={depth + 1} onDest={onDest} onUrl={onUrl} />
+            ))}
+          </div>
+        </Collapse>
       ) : null}
     </div>
   );
 }
 
-// Speech-bubble badge on a highlight that carries a typed note. The hover
-// tooltip renders the note's markdown + KaTeX — a native title attribute is
-// plain-text only. Portaled to <body> with fixed coordinates so the pinch
-// transform on .pdfZoomLayer (an ancestor transform makes position:fixed
-// resolve against it, not the viewport) can never misplace it.
-// .pdfNoteTip's CSS max-width is min(NOTE_TIP_W, 100vw - 2·VIEWPORT_PAD) —
-// keep these in sync with app.css.
-const NOTE_TIP_W = 520;
-const VIEWPORT_PAD = 8;
-function NoteBadge({ hlId, text, style, onClick, onContextMenu }) {
-  const [tip, setTip] = useState(null);
-  const btnRef = useRef(null);
-  const tipRef = useRef(null);
-  const timerRef = useRef(0);
-  // Whether the press that is being handled came from a finger/pen. Touch has
-  // no hover, so a tap opens the tip instead of jumping to the note — the
-  // notes panel it would jump to isn't even on screen in the phone layout.
-  const touchRef = useRef(false);
-  const place = () => {
-    const r = btnRef.current?.getBoundingClientRect();
-    if (!r) return;
-    const below = r.top < window.innerHeight * 0.45;
-    // Clamp so the tip's max width fits: .pdfNoteTip caps at NOTE_TIP_W px
-    // (app.css) plus VIEWPORT_PAD of breathing room on each side.
-    setTip({
-      left: Math.max(VIEWPORT_PAD, Math.min(r.left - 12, window.innerWidth - NOTE_TIP_W - 2 * VIEWPORT_PAD)),
-      ...(below ? { top: r.bottom + 6 } : { bottom: window.innerHeight - r.top + 6 }),
-    });
-  };
-  const show = () => {
-    if (touchRef.current) return; // a tap fires compatibility mouse events too
-    clearTimeout(timerRef.current);
-    timerRef.current = setTimeout(place, 120);
-  };
-  // Hide on a short delay so the pointer can cross the gap into the tip;
-  // entering the tip cancels it — the tip scrolls, so it must survive hover.
-  const hide = () => { clearTimeout(timerRef.current); timerRef.current = setTimeout(() => setTip(null), 200); };
-  const hideNow = () => { clearTimeout(timerRef.current); setTip(null); };
-  const hold = () => clearTimeout(timerRef.current);
-  useEffect(() => () => clearTimeout(timerRef.current), []);
-  // Tapped-open tip: no pointer leaves a touch screen, so it closes on the
-  // next tap outside it (or on the badge again).
-  useEffect(() => {
-    if (!tip || !touchRef.current) return;
-    const away = (e) => {
-      if (tipRef.current?.contains(e.target) || btnRef.current?.contains(e.target)) return;
-      hideNow();
-    };
-    document.addEventListener("pointerdown", away, true);
-    return () => document.removeEventListener("pointerdown", away, true);
-  }, [tip]);
-  return (
-    <>
-      <span className="pdfNoteAnchor" style={style}>
-        <button ref={btnRef} type="button" className="pdfNoteBadge" data-hl-id={hlId} aria-label="Show highlight note"
-          onPointerDown={(e) => { touchRef.current = e.pointerType !== "mouse"; }}
-          onMouseEnter={show} onMouseLeave={hide}
-          onClick={(e) => {
-            if (touchRef.current) { e.stopPropagation(); clearTimeout(timerRef.current); if (tip) setTip(null); else place(); return; }
-            hideNow(); onClick(e);
-          }}
-          onContextMenu={(e) => { hideNow(); onContextMenu(e); }}
-        >
-          <MessageSquareIcon size={10} strokeWidth={2.2} />
-        </button>
-      </span>
-      {tip ? createPortal(
-        <div ref={tipRef} className="pdfNoteTip" style={tip} onMouseEnter={hold} onMouseLeave={hide}>
-          {text ? <ChatMarkdown text={text} /> : "This highlight has a note"}
-        </div>,
-        document.body
-      ) : null}
-    </>
-  );
-}
-
-// One translated paragraph. Two independent layers inside the block box:
-// masks that cover EXACTLY the original text lines (per-line rects, so a
-// figure the paragraph wraps around is never painted over), and the
-// translated text with an inline background behind each rendered line
-// (box-decoration-break: clone) — so text and mask stay readable even where
-// the browser's line breaks don't coincide with the original's. The text is
-// drawn at the original font size, shrunk in steps until it fits the box —
-// the page layout never reflows. The measured shrink loop runs a handful of
-// synchronous reflows per block; pages have tens of blocks, which is fine.
-function TransPara({ box, lines, baseSize, text, streaming }) {
-  const ref = useRef(null); // the text container (the fit-measured element)
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    let size = baseSize;
-    el.style.fontSize = size + "px";
-    let guard = 0;
-    while (guard++ < 24 && size > 6
-        && (el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1)) {
-      size *= 0.93;
-      el.style.fontSize = size + "px";
-    }
-  }, [text, baseSize, box.width, box.height]);
-  return (
-    <div className={"pdfTransPara" + (streaming ? " streaming" : " landed")}
-      style={{ left: box.left, top: box.top, width: box.width, height: box.height }}>
-      {lines.map((l, i) => (
-        <div key={i} className="pdfTransMask" style={{ left: l.left, top: l.top, width: l.width, height: l.height }} />
-      ))}
-      <div ref={ref} className="pdfTransText" style={{ fontSize: baseSize }}>
-        <span>{text}</span>
-      </div>
-    </div>
-  );
-}
-
-// The working indicator over a paragraph whose translation has not arrived:
-// its original lines stay readable under a faint accent wash — shimmering
-// while the request is in flight, still while it is only queued.
-function TransPending({ lines, busy }) {
-  return (
-    <div className={"pdfTransPending" + (busy ? " busy" : "")}>
-      {lines.map((l, i) => (
-        <div key={i} className="pdfTransPendingLine" style={{ left: l.left, top: l.top, width: l.width, height: l.height }} />
-      ))}
-    </div>
-  );
-}
-
-const PdfPage = React.memo(function PdfPage({ citation, pageNumber, pdfDoc, scale, highlights, onJump, onHighlightJump, onLinkHighlight, onHighlightContext, readOnly, forceRender, reservedHeight, reservedWidth, findMarks, onInternalLink, onExternalLink, onLinkContext, onPainted, onAreaSelected, pendingArea, areaMode, hideEmbeddedAnnots, trans, transKey, transShown, inkBlocks = EMPTY_MARKS, inkTool, inkPenTool, inkPenOnly, inkPressure, inkEraserMode, inkEraserSize, inkLassoMode, inkSelection, inkFlash, onInkStroke, onInkErase, onInkErasePartial, onInkSelect, onInkAction, onInkMoveSelection, onInkJump, nativeInkBlocks = EMPTY_MARKS, nativeInkPreviews = null, replay = null, flashingInk = null, onReplaySeek }) {
+// marginLeft: the page's left edge beside its comment margin, or null for
+// none (centred, with the badge and the popover); pageTop: the page's top,
+// px from the first page's top, where its margin's column goes on from the
+// pages above; marginScale: the zoom, beside a margin only (0 otherwise:
+// a page outside margin mode takes no scale, so a zoom does not render it);
+// activeHl: the highlight whose card is the active one, drawn stronger.
+// extendId: the page's highlight waiting for another passage (PdfViewer's
+// extendId), drawn stronger too; it and the page's link regions let the
+// pointer through, so the text under them can be selected.
+// anchors: the page's comment anchors, which its margin's cards stand beside.
+// zoom: the viewer's pageScale store; baseWidth × baseHeight: the page's
+// size at scale 1 as the viewer knows it, until pdf.js measures it.
+// across: the pages run across, side by side (pdf/pageLayout.js).
+// textRev: the revision of the words the server recognized on this page
+// (pdf/ocrState.js pageRevision), under which its text layer is built.
+const PdfPage = React.memo(function PdfPage({ citation, pageNumber, pdfDoc, zoom, textRev = 0, highlights, anchors, flashId, onJump, onHighlightJump, onLinkHighlight, onHighlightContext, onHighlightThread, onReview, reviewGhost = null, readOnly, forceRender, baseWidth = 0, baseHeight = 0, findMarks, onInternalLink, onExternalLink, onLinkContext, onPainted, onAreaSelected, onPenPress, onPenSelect, pendingArea, areaMode, areaKey, hideEmbeddedAnnots, trans, transKey, transShown, transSpan, onParaMenu = null, toolArmed, marks, across = false, marginLeft = null, pageTop = 0, marginScale = 0, activeHl = null, extendId = "" }) {
   const wrapRef = useRef(null);
-  const canvasRef = useRef(null);
+  const baseRef = useRef(null);
+  const detailRef = useRef(null);
+  const rasterRef = useRef(null);
   const textRef = useRef(null);
-  const pageRef = useRef(null);
-  const linksForRef = useRef(null); // page whose link annotations are already in `links`
+  const textScaleRef = useRef(0); // the scale the text layer's spans were last measured at
+  // The highlight made last, when it is on this page: the guide's highlight
+  // tour points at it (guide/recent.js).
+  const recentHl = useRecentIn("highlight", highlights);
   const [pageSize, setPageSize] = useState(null);
-  const [textReady, setTextReady] = useState(null);
-  const [visible, setVisible] = useState(false);
+  const [loaded, setLoaded] = useState(null); // {doc, page}: the pdf.js page, once this one has come near the view
+  const page = loaded?.doc === pdfDoc ? loaded.page : null;
+  const [paintedPage, setPaintedPage] = useState(null); // the pdf.js page whose first pixels have landed
+  const [basePaints, setBasePaints] = useState(0); // counts the whole-page bitmap's paints (pageRaster onBase)
+  const [textReady, setTextReady] = useState(null); // {page, layer, boxes}: the built pdf.js text layer
+  const [visible, assumeVisible] = useWithin(wrapRef, RENDER_MARGIN, pageNumber); // inside the look-ahead: rendered
   const renderVisible = visible || forceRender;
+  // Highlights, find marks and link boxes are drawn only inside the
+  // look-ahead too. Each is a positioned element, which Blink gives its own
+  // paint layer, and every hit test, layout and pre-paint walks all of them:
+  // a book with highlights on every page paid that on each wheel notch
+  // (docs/dev/pdf_loading.md, "High zoom and touch scrolling").
+  const overlays = renderVisible;
+  // A lost highlight's closest match outlined here (below): its review
+  // card anchors to the outline once it is drawn, this page rendering
+  // after Show scrolled to it.
+  const ghostDrawn = overlays && !!reviewGhost;
+  useEffect(() => { if (ghostDrawn) onReview?.drawn?.(); }, [ghostDrawn, reviewGhost, onReview]);
   const [links, setLinks] = useState([]); // link annotations, rects at scale 1
-  // Translation entry for this page (from the viewer's engine) — display
-  // only; the queue and all fetching live in PdfViewer.
+  // The settled zoom (pdf/pageScale.js), heard inside the look-ahead only:
+  // there the text layer is re-measured at it and a translation laid out at
+  // it, once the zoom stops. A live change is no new snapshot, so a wheel
+  // train does not render the page at all. Away from the view nothing here
+  // needs it; the page reads it afresh when it comes back.
+  const restOf = useCallback((fn) => (renderVisible ? zoom.subscribe(fn) : () => {}), [zoom, renderVisible]);
+  const rest = useSyncExternalStore(restOf, zoom.rest);
+  const onPaintedRef = useRef(onPainted);
+  onPaintedRef.current = onPainted;
+  // Translation entry for this page (from pdf/translateState.js) — display
+  // only; the queue and all fetching live in pdf/translateJob.js.
   const transEntry = trans && trans.key === transKey ? trans : null;
 
-  useEffect(() => {
-    const el = wrapRef.current;
-    if (!el) return;
-    const obs = new IntersectionObserver((entries) => {
-      setVisible(entries[0].isIntersecting);
-    }, { root: el.closest(".pdfViewer"), rootMargin: "900px" });
-    obs.observe(el);
-    return () => obs.disconnect();
-  }, [pageNumber]);
+  // Farther out, up to KEEP_MARGIN, a page keeps the pixels it has (on a
+  // desktop; pdf/pageRaster.js trims them to a memory budget) and draws
+  // nothing new, so a scroll back over read pages redraws nothing.
+  const [nearby, assumeNearby] = useWithin(wrapRef, KEEP_MARGIN, pageNumber);
+  const kept = nearby || renderVisible;
 
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    return () => { canvas.width = 0; canvas.height = 0; };
+  // Far from the view (FAR_MARGIN past it) a page gives up its text layer
+  // too; a long read would otherwise leave every visited page's spans in
+  // the DOM. It is rebuilt after the page's next paint. A page rendered on
+  // request (a jump, the cited page) is never far.
+  const far = !useWithin(wrapRef, FAR_MARGIN, pageNumber, true)[0] && !forceRender;
+
+  // The page's canvases belong to the raster (pdf/pageRaster.js). This
+  // component only tells it which page, at what zoom, and whether the page is
+  // near enough to the view to hold pixels at all. Installed before paint,
+  // so a page coming back starts, in its first frame, from what it showed
+  // when its document left the viewer (pageRaster keepPixels); its own
+  // first paint replaces that. Such a page was in view as it left, so it
+  // counts as in view before that frame too: its highlights, badges and
+  // margin cards come with its pixels, not a frame after them, when the
+  // observer first reports (it takes over from there).
+  useLayoutEffect(() => {
+    const raster = installPageRaster({
+      wrap: wrapRef.current, base: baseRef.current, detail: detailRef.current,
+      onPainted: (p) => { setPaintedPage(p); onPaintedRef.current?.(); },
+      // The translated view's formula crops redraw from the new pixels: this
+      // page's own, and (by the event) crops of its formulas on another page.
+      onBase: () => {
+        setBasePaints((n) => n + 1);
+        wrapRef.current?.dispatchEvent(new Event("pdfbasepaint"));
+      },
+      // instanceof, not err.name — minification renames the class
+      isCancel: (err) => err instanceof pdfjsLib.RenderingCancelledException,
+    });
+    rasterRef.current = raster;
+    return () => raster.dispose();
   }, []);
+  useLayoutEffect(() => {
+    const kept = pdfDoc ? takePixels(pdfDoc, pageNumber) : null;
+    if (!kept) return;
+    rasterRef.current.prime(kept);
+    assumeVisible();
+    assumeNearby();
+  }, [pdfDoc, pageNumber]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The pdf.js page and its size, once this page first comes near the view.
+  useEffect(() => {
+    if (!pdfDoc || !renderVisible || page) return;
+    let cancelled = false;
+    pdfDoc.getPage(pageNumber).then((p) => {
+      if (cancelled) return;
+      // Base (scale-1) size — the box is that at the layer's zoom, so it
+      // resizes in the same frame as a zoom change instead of keeping its
+      // old size until the async redraw completes.
+      const vpBase = p.getViewport({ scale: 1 });
+      setPageSize({ width: vpBase.width, height: vpBase.height });
+      setLoaded({ doc: pdfDoc, page: p });
+    }).catch((e) => {
+      // A cancelled run rejects mid-await (doc swapped, transport
+      // destroyed) — that's teardown, not an error worth logging.
+      if (!cancelled) console.error("PdfPage render error:", e);
+    });
+    return () => { cancelled = true; };
+  }, [pdfDoc, pageNumber, renderVisible, page]);
 
   useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!pdfDoc || !renderVisible) {
-      // Keep page geometry/text/overlays, but release distant raster backing
-      // stores. Otherwise a long reading session retains every visited page.
-      canvas.width = 0; canvas.height = 0;
+    // A page away from the view keeps its geometry, text and overlays but
+    // releases its raster backing stores. Otherwise a long reading session
+    // retains every visited page. Its operator list and decoded images go
+    // too (page.cleanup: pdf.js keeps them per page, a scanned page's
+    // decoded bitmap among them); the next render asks the worker again.
+    if (!page || !kept) {
+      rasterRef.current.show(null);
+      if (page) page.cleanup();
       return;
     }
-    let cancelled = false;
-    let task = null;
-    let textTask = null;
-    setTextReady(null);
-    // Render privately: resizing the visible canvas clears its paper and
-    // exposes incomplete paints during rapid zoom changes.
-    const nextCanvas = document.createElement("canvas");
-    (async () => {
-      try {
-        const page = await pdfDoc.getPage(pageNumber);
-        if (cancelled || !wrapRef.current) return;
-        pageRef.current = page;
-        const vp = page.getViewport({ scale });
-        const vpBase = page.getViewport({ scale: 1 });
-        // Base (scale-1) size — render multiplies by the CURRENT scale, so the
-        // page box resizes in the same commit as a zoom change instead of
-        // keeping its old size until this async re-render completes.
-        setPageSize({ width: vpBase.width, height: vpBase.height });
+    if (!renderVisible) return; // kept: holds what it has, nothing new is drawn
+    // At the live zoom, heard from the store: a zoom does not render the
+    // page, and the raster keeps its own settle.
+    const draw = () => rasterRef.current.show(page, {
+      scale: zoom.get(),
+      // DISABLE keeps embedded markup annotations (e.g. highlights burned in
+      // by a Gamma export, or SumatraPDF/Acrobat ones) out of the canvas so
+      // they don't stack under Gamma's own overlay after an import. Link
+      // regions are unaffected — they're DOM overlays from getAnnotations().
+      annotationMode: hideEmbeddedAnnots ? pdfjsLib.AnnotationMode.DISABLE : pdfjsLib.AnnotationMode.ENABLE,
+      pinned: !!forceRender,
+    });
+    draw();
+    return zoom.subscribe(draw);
+  }, [page, zoom, renderVisible, kept, hideEmbeddedAnnots, forceRender]);
 
-        // Supersample normal zooms, but cap area AND dimensions on all devices
-        // (including iPads that identify as Macs). CSS geometry stays exact.
-        const size = canvasSize(vp.width, vp.height, Math.min(3, Math.max(2, window.devicePixelRatio || 1)));
-        nextCanvas.width = size.width; nextCanvas.height = size.height;
-        const ctx = nextCanvas.getContext("2d");
-        if (!ctx) throw new Error("PDF canvas allocation failed");
-        ctx.setTransform(size.width / vp.width, 0, 0, size.height / vp.height, 0, 0);
-        // DISABLE keeps embedded markup annotations (e.g. highlights burned in
-        // by a Gamma export, or SumatraPDF/Acrobat ones) out of the canvas so
-        // they don't stack under Gamma's own overlay after an import. Link
-        // regions are unaffected — they're DOM overlays from getAnnotations().
-        task = page.render({
-          canvasContext: ctx, viewport: vp,
-          annotationMode: hideEmbeddedAnnots ? pdfjsLib.AnnotationMode.DISABLE : pdfjsLib.AnnotationMode.ENABLE,
-        });
-        try {
-          await task.promise;
-        } catch (err) {
-          // instanceof, not err.name — minification renames the class
-          if (err instanceof pdfjsLib.RenderingCancelledException) return;
-          throw err;
-        }
-        if (cancelled) return;
-        canvas.width = 0; canvas.height = size.height; canvas.width = size.width;
-        canvas.getContext("2d").drawImage(nextCanvas, 0, 0);
-        nextCanvas.width = 0; nextCanvas.height = 0;
-        onPainted?.();
-
-        const textL = textRef.current;
+  // The text layer and the link boxes: built once per page, after its first
+  // pixels, and kept when the page scrolls away or the zoom changes. The
+  // layer is laid out at scale 1 (pdf.js sizes it, under --scale-factor 1)
+  // and scaled by CSS: once built it takes the zoom (SCALE_VAR), so a zoom
+  // has nothing to rebuild or render. Inline, so it also overrides
+  // pdf_viewer.css's rotation transforms. Until then it is pdf.js's inset 0
+  // and fills the box, and 300 empty layers restyle nothing on a zoom. Only
+  // a page far from the view drops it (`far`), to be built again after its
+  // next paint; nothing else writes its size or transform. A page whose
+  // text changed (`textRev`: the server recognized its words) builds it
+  // again; the old one stays until the new words are in.
+  useEffect(() => {
+    if (far) {
+      const textL = textRef.current;
+      if (textL) {
         textL.innerHTML = "";
-        textL.style.width = vpBase.width + "px";
-        textL.style.height = vpBase.height + "px";
-        textL.style.transform = `scale(${scale})`;
-        const tc = await page.getTextContent();
+        for (const key of ["width", "height", "transform", SCALE_VAR]) textL.style.removeProperty(key);
+        textL.removeAttribute("data-main-rotation");
+      }
+      setTextReady(null);
+      setPaintedPage(null);
+      return;
+    }
+    if (!page || paintedPage !== page) return;
+    let cancelled = false;
+    let layer = null;
+    // Built once the scroller rests. Measuring and laying out a page's spans
+    // takes the main thread for a frame or two, which a wheel glide (JS-driven,
+    // shared/lib/smoothWheel.js) spends standing still; during a fast scroll
+    // the pages passing by would be built for nothing (docs/research/pdf-wheel-spin.md).
+    const rested = afterScrollRest(wrapRef.current?.closest(".pdfViewer"), TEXT_REST_MS, async () => {
+      try {
+        const vpBase = page.getViewport({ scale: 1 });
+        const textL = textRef.current;
+        // A scan's invisible OCR layer comes repaired: one band a printed
+        // line, its words tiling it (pdf/pageText.js, pdf/scanText.js).
+        const tc = await pageText(page);
         if (cancelled) return;
-        textTask = new pdfjsLib.TextLayer({ textContentSource: tc, container: textL, viewport: vp });
-        await textTask.render();
+        textL.innerHTML = "";
+        // pdf.js sizes each span (scaleX) from a canvas measure in the PDF's
+        // own language, but the spans would inherit <html lang> — the
+        // interface language. Under zh-CN a generic `serif` then renders as
+        // SimSun against a Times measure, every span ~25% too wide, and new
+        // highlights, selections and search marks with it. An empty lang
+        // resolves differently on a canvas and on an element, so "en".
+        textL.lang = tc.lang || "en";
+        const measuredAt = zoom.get();
+        layer = new pdfjsLib.TextLayer({ textContentSource: tc, container: textL, viewport: page.getViewport({ scale: measuredAt }) });
+        textL.style.setProperty(SCALE_VAR, "inherit");
+        textL.style.transform = `scale(var(${SCALE_VAR}))`;
+        await layer.render();
         if (cancelled) return;
-        setTextReady({ scale, pdfDoc, runs: citationRuns(tc.items, textTask.textDivs) });
+        textScaleRef.current = measuredAt;
+        setTextReady({ page, layer, boxes: textRuns(tc.items.filter((it) => typeof it.str === "string"), vpBase.transform) });
 
         // Link annotations (in-PDF references + external URLs), stored at
-        // scale 1 and multiplied in JSX — so they only need computing once per
-        // page, not again on every zoom re-render.
-        if (linksForRef.current !== page) {
-          const annots = await page.getAnnotations();
-          if (cancelled) return;
-          linksForRef.current = page;
-          setLinks(annots
-            .filter((a) => a.subtype === "Link" && (a.url || a.dest))
-            .map((a) => {
-              const r = vpBase.convertToViewportRectangle(a.rect);
-              return {
-                left: Math.min(r[0], r[2]), top: Math.min(r[1], r[3]),
-                w: Math.abs(r[2] - r[0]), h: Math.abs(r[3] - r[1]),
-                url: a.url || null, dest: a.dest || null,
-              };
-            }));
-        }
+        // scale 1 and placed in JSX as fractions of the box.
+        const annots = await page.getAnnotations();
+        if (cancelled) return;
+        setLinks(annots
+          .filter((a) => a.subtype === "Link" && (a.url || a.dest))
+          .map((a) => {
+            const r = vpBase.convertToViewportRectangle(a.rect);
+            return {
+              left: Math.min(r[0], r[2]), top: Math.min(r[1], r[3]),
+              w: Math.abs(r[2] - r[0]), h: Math.abs(r[3] - r[1]),
+              url: a.url || null, dest: a.dest || null,
+            };
+          }));
       } catch (e) {
-        // A cancelled run rejects mid-await (doc swapped, transport
-        // destroyed) — that's teardown, not an error worth logging.
         if (!cancelled) console.error("PdfPage render error:", e);
-      } finally {
-        nextCanvas.width = 0; nextCanvas.height = 0;
       }
-    })();
-    return () => { cancelled = true; task?.cancel(); textTask?.cancel(); };
-  }, [pdfDoc, pageNumber, scale, renderVisible, hideEmbeddedAnnots]);
+    });
+    return () => { cancelled = true; rested(); layer?.cancel(); };
+  }, [page, paintedPage, far, textRev]);
 
-  // The box the page occupies: pdf.js's measure once it has rendered, else
-  // the reserved size from the manifest skeleton (exact too), else nothing
-  // yet. Overlays scale into it, so highlights and ink are placed right on a
-  // skeleton page as well.
-  const curW = pageSize ? pageSize.width * scale : (reservedWidth || 1);
-  const curH = pageSize ? pageSize.height * scale : (reservedHeight || 1);
-  const baseW = pageSize ? pageSize.width : (reservedWidth ? reservedWidth / scale : undefined);
-  const baseH = pageSize ? pageSize.height : (reservedHeight ? reservedHeight / scale : undefined);
+  // Once a zoom settles (`rest`) the spans are re-measured at the new size,
+  // which is what pdf.js's own viewer does in place of a rebuild: the
+  // selection and the spans survive. Not while a zoom
+  // still runs (a layer built mid-train measured at the live scale): the
+  // settled value is on its way, and with it this effect.
+  useEffect(() => {
+    const layer = textReady?.page === page ? textReady.layer : null;
+    if (!layer || !renderVisible || textScaleRef.current === rest || rest !== zoom.get()) return;
+    layer.update({ viewport: page.getViewport({ scale: rest }) });
+    textScaleRef.current = rest;
+  }, [page, zoom, rest, renderVisible, textReady]);
 
-  // Rectangle drag (screenshot-style area note): Ctrl+drag with a mouse, or
-  // any drag while the phone's rectangle mode (areaMode) is on. Pointer
-  // events cover mouse and touch with one path; document-level move/up
-  // listeners so the drag survives leaving the page box; rects are clamped
-  // to it. Tiny drags are clicks — ignored, so Ctrl+click on highlights
-  // (additive chat quote) keeps working.
+  // The page at scale 1: pdf.js's measure once it has loaded, else the
+  // viewer's (from the manifest skeleton, exact too, or measured), else
+  // nothing yet. The box is that at the layer's zoom (SCALE_VAR), and the
+  // overlays are fractions of the box, so a zoom resizes and places them
+  // all without a render, on a skeleton page as well.
+  const baseW = pageSize ? pageSize.width : (baseWidth > 0 ? baseWidth : undefined);
+  const baseH = pageSize ? pageSize.height : (baseHeight > 0 ? baseHeight : undefined);
+  const pctX = (v, of = baseW) => `${(v / (of || 1)) * 100}%`;
+  const pctY = (v, of = baseH) => `${(v / (of || 1)) * 100}%`;
+
+  // Rectangle drag (screenshot-style area note): a mouse drag with the area
+  // key held alone (Ctrl, ⌘ on a Mac, by default: areaKey), or any drag
+  // while the rectangle mode (areaMode) is on. The pointer's part is the
+  // one region drag the picture's view shares (shared/ui/regionDrag.js):
+  // the rect clamped to the page box, a second finger cancelling, tiny
+  // drags clicks — ignored, so Ctrl+click on highlights (additive chat
+  // quote) keeps working.
   const [marquee, setMarquee] = useState(null); // live drag rect, current-render px
   function beginAreaDrag(e) {
     if (readOnly || !onAreaSelected) return;
-    if (e.button !== 0) return;
-    const viaCtrl = e.pointerType === "mouse" && e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey;
-    if (!areaMode && !viaCtrl) return;
+    if (e.target.closest?.(".commentMargin")) return; // a comment card beside the page
+    const viaKey = e.pointerType === "mouse" && heldAlone(e, areaKey);
+    if (!areaMode && !viaKey) return;
     const wrap = wrapRef.current;
     if (!wrap) return;
-    e.preventDefault(); // keep the text layer from starting a selection
-    const pointerId = e.pointerId;
-    const box = wrap.getBoundingClientRect();
-    const sx = e.clientX, sy = e.clientY;
-    const clamp = (v, max) => Math.max(0, Math.min(max, v));
-    const toRect = (cx, cy) => ({
-      x1: clamp(Math.min(sx, cx) - box.left, box.width),
-      y1: clamp(Math.min(sy, cy) - box.top, box.height),
-      x2: clamp(Math.max(sx, cx) - box.left, box.width),
-      y2: clamp(Math.max(sy, cy) - box.top, box.height),
-    });
-    const detach = () => {
-      cancelAnimationFrame(moveRaf);
-      document.removeEventListener("pointermove", onMove);
-      document.removeEventListener("pointerup", onUp, true);
-      document.removeEventListener("pointercancel", onCancel);
-    };
-    // High-rate pointers outpace frames, and each setMarquee re-renders the
-    // whole page (highlight rects, link boxes) — coalesce to one per frame.
-    let moveRaf = 0, moveX = 0, moveY = 0;
-    function onMove(ev) {
-      if (ev.pointerId !== pointerId) return;
-      moveX = ev.clientX;
-      moveY = ev.clientY;
-      if (moveRaf) return;
-      moveRaf = requestAnimationFrame(() => {
-        moveRaf = 0;
-        setMarquee(toRect(moveX, moveY));
-      });
-    }
-    function onCancel(ev) {
-      if (ev.pointerId !== pointerId) return;
-      detach();
-      setMarquee(null);
-    }
-    function onUp(ev) {
-      if (ev.pointerId !== pointerId) return;
-      detach();
-      setMarquee(null);
-      const r = toRect(ev.clientX, ev.clientY);
-      if (r.x2 - r.x1 < 6 || r.y2 - r.y1 < 6) return;
-      // Swallow the click this drag would otherwise deliver to whatever sits
-      // under the mouse (highlight overlays, link boxes). The timeout clears
-      // the trap if no click follows (drag released outside the window).
-      const swallow = (ce) => { ce.stopPropagation(); ce.preventDefault(); };
-      document.addEventListener("click", swallow, { capture: true, once: true });
-      setTimeout(() => document.removeEventListener("click", swallow, { capture: true }), 0);
-      // Crop the region out of the rendered canvas (backing resolution, so
-      // the snapshot stays sharp) — it doubles as a chat attachment.
-      let image = null;
-      const canvas = canvasRef.current;
-      if (canvas && canvas.width) {
-        try {
-          const kx = canvas.width / box.width, ky = canvas.height / box.height;
-          const w = Math.round((r.x2 - r.x1) * kx), h = Math.round((r.y2 - r.y1) * ky);
-          const out = document.createElement("canvas");
-          out.width = w; out.height = h;
-          out.getContext("2d").drawImage(canvas, Math.round(r.x1 * kx), Math.round(r.y1 * ky), w, h, 0, 0, w, h);
-          image = out.toDataURL("image/png");
-        } catch { /* tainted/zero canvas — note creation still works */ }
-      }
-      onAreaSelected({
+    beginRegionDrag(e, {
+      box: () => wrap.getBoundingClientRect(),
+      onMove: setMarquee,
+      // The region doubles as a chat attachment: its page and box go along,
+      // and the server draws it from the document (with the handwriting on
+      // it when asked) — nothing is captured off the screen.
+      onDone: (r, box) => onAreaSelected({
         pageNumber, rect: r, width: box.width, height: box.height,
         tip: { left: box.left + r.x1, top: box.top + r.y2 + 8 },
-        image,
-      });
-    }
-    document.addEventListener("pointermove", onMove);
-    document.addEventListener("pointerup", onUp, true);
-    document.addEventListener("pointercancel", onCancel);
+      }),
+    });
+  }
+  // A pen with no ink tool armed does what a mouse does on the page. Its
+  // press comes from its ink layer (InkLayer.jsx onPenDrag), which holds the
+  // touch for the drag, never the wrap's: the rectangle in rectangle mode,
+  // else the text (pdf/penSelect.js). What takes a press of its own keeps it.
+  function penDrag(e) {
+    onPenPress();
+    if (e.target.closest?.(".textBox, .pagePicture, .pdfNoteAnchor")) return;
+    if (areaMode) beginAreaDrag(e);
+    else onPenSelect(e);
   }
 
-  // Whether translated text is on screen: gates the overlay and flips the
-  // wrap class that makes the translation selectable instead of the
-  // (invisible) original.
+  // Whether translated text is on screen: gates the overlay.
   const transPartials = transEntry?.partial && Object.keys(transEntry.partial).length > 0;
   const transActive = transShown && !!transEntry && (transEntry.texts.some(Boolean) || !!transPartials);
   // Translation still arriving for this page: the overlay also renders the
@@ -2163,109 +2914,136 @@ const PdfPage = React.memo(function PdfPage({ citation, pageNumber, pdfDoc, scal
   // text exists.
   const transWorking = transShown && !!transEntry && !transEntry.done
     && (transEntry.queued || transEntry.busy?.size > 0);
+  // A paragraph a job could not translate: the overlay marks it.
+  const transFailed = transShown && !!transEntry?.failed?.size;
+  // A translated paragraph's menu (PdfViewer's openParaMenu): one handler for
+  // the page, after a highlight's, a link's or a note's own menu (they call
+  // preventDefault) and only where the translation shows, for the block under
+  // the pointer, its overlay's (data-block) or, where the overlay draws
+  // nothing over it (waiting, failed, left original, shown in the original,
+  // peeked at), the block whose lines hold the point. A mouse's right-click
+  // only: a finger's hold is the system's selection, whose popup has a ⋯ for
+  // this (docs/dev/ui-design.md, "The PDF viewer"). Elsewhere the browser's
+  // own menu stays.
+  const onTransMenu = (e) => {
+    if (e.defaultPrevented || !onParaMenu || !transShown || !transEntry || toolArmed || areaMode) return;
+    if (lastPointer() !== "mouse" || e.target.closest?.(".textBox, .pagePicture")) return;
+    const el = e.target.closest?.("[data-block]");
+    const r = wrapRef.current.getBoundingClientRect();
+    const k = r.width / (baseW || 1);
+    const at = { x: (e.clientX - r.left) / k, y: (e.clientY - r.top) / k };
+    let i = el && wrapRef.current.contains(el) ? Number(el.dataset.block) : -1;
+    if (i < 0) i = menuBlockAt(transEntry, at.x, at.y);
+    if (i < 0) return;
+    e.preventDefault();
+    onParaMenu({ pn: pageNumber, i, x: e.clientX, y: e.clientY, at });
+  };
+  const onFailedMenu = useCallback((i, x, y) => onParaMenu?.({ pn: pageNumber, i, x, y }), [onParaMenu, pageNumber]);
+  // The original stands down only under what the overlay masks: where no
+  // translation is drawn (a reference list left original, text in a figure, a
+  // paragraph still waiting) it stays selectable. Per block, so text streaming
+  // into a block already masked touches no span.
+  // `masked` is the list as a string, a dependency that changes only with it.
+  const masked = transActive || transWorking ? maskedBlocks(transEntry).join() : "";
+  const maskedList = useMemo(() => (masked ? masked.split(",").map(Number) : []), [masked]);
+  useLayoutEffect(() => {
+    if (textReady?.page !== page) return;
+    const under = masked ? maskedRuns(textReady.boxes, transEntry.paras, maskedList) : null;
+    textReady.layer.textDivs.forEach((div, k) => div.classList.toggle("transMasked", !!under?.has(k)));
+  }, [masked, textReady, page]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Link boxes and find marks are the original's, where its words are. Over
+  // a translation those words have moved: a link box there would take a
+  // click or a drag's start meant for the translated text, so it goes (the
+  // citation marker in the translation is plain text), and a find hit there
+  // marks the paragraph that holds it (transSelect.js).
+  const maskedParas = transEntry?.paras;
+  const shownLinks = useMemo(() => (masked ? linksOff(links, maskedParas, maskedList) : links),
+    [links, masked, maskedList, maskedParas]);
+  const shownMarks = useMemo(() => (masked ? marksOver(findMarks, maskedParas, maskedList) : findMarks),
+    [findMarks, masked, maskedList, maskedParas]);
+  // Highlights stay where the original's words are, but a rect over a block
+  // with its translation drawn takes no pointer: it would take the right-click
+  // (the paragraph's menu, which carries the highlight's rows), the drag that
+  // selects the translation and the press of the pen. Elsewhere on the page it
+  // is a highlight as any.
+  const onTranslation = useMemo(() => (masked ? onBlocks(maskedParas, maskedList) : null),
+    [masked, maskedList, maskedParas]);
 
   return (
-    <div ref={wrapRef} data-page={pageNumber} data-guide="pdf.page" className={"pdfPageWrap" + (transActive ? " transShown" : "")}
-      onPointerDown={beginAreaDrag}
+    <div ref={wrapRef} data-page={pageNumber} data-pt-width={baseW} data-guide="pdf.page" className="pdfPageWrap"
+      data-base-w={baseW || undefined}
+      onPointerDown={(e) => { if (e.pointerType !== "pen") beginAreaDrag(e); }}
+      onContextMenu={onTransMenu}
       style={{
-        margin: `0 auto ${PAGE_GAP}px`, position: "relative", background: "#fff",
-        width: pageSize || reservedWidth ? curW : undefined,
-        height: pageSize || reservedHeight ? curH : undefined,
-        minHeight: pageSize || reservedHeight ? undefined : 200,
+        // down, centred under one another (or beside the comment margin);
+        // across, side by side, the line centring them (app.css .pdfAcross)
+        margin: across ? `0 ${PAGE_GAP}px 0 0` : marginLeft != null ? `0 0 ${PAGE_GAP}px ${marginLeft}px` : `0 auto ${PAGE_GAP}px`, position: "relative", background: "#fff",
+        width: baseW ? scaledPx(baseW) : undefined,
+        height: baseH ? scaledPx(baseH) : undefined,
+        minHeight: baseH ? undefined : 200,
+        minWidth: baseW || !across ? undefined : 200,
       }}>
-      {/* 100% of the wrapper: on a zoom change the old bitmap stretches to the
-          new size immediately (blurry for a moment) instead of sitting at its
-          old size in a resized box until the sharp re-render lands. */}
-      <canvas ref={canvasRef} className="pdfPageCanvas" style={{ display: "block", width: "100%", height: "100%" }} />
-      {/* Translated view: masks + refills sit between the canvas and the text
-          layer, so selecting the (invisible) original text still paints its
-          selection highlight on top of the overlay. pointer-events: none —
-          highlighting, links and search always act on the original. */}
-      {transActive || transWorking ? (
-        <div className="pdfTransLayer">
-          {(() => {
-            let ti = -1;
-            return transEntry.paras.map((p, i) => {
-              if (!p.translate) return null;
-              ti += 1;
-              const final = transEntry.texts[ti];
-              const partial = final ? null : transEntry.partial?.[ti];
-              const text = final || partial;
-              const pad = 1.5;
-              const lns = p.lines || [];
-              const box = {
-                left: p.x1 * scale - pad, top: p.y1 * scale - pad,
-                width: (p.x2 - p.x1) * scale + 2 * pad, height: (p.y2 - p.y1) * scale + 2 * pad,
-              };
-              const lines = lns.map((l, j) => {
-                // Fill the inter-line leading too: the original's line
-                // pitch exceeds the glyph-box height, and slivers of the
-                // original text otherwise peek through between masks.
-                const next = lns[j + 1];
-                const bottom = next && next.y1 - l.y2 < p.size * 1.2 ? next.y1 : l.y2;
-                return {
-                  left: (l.x1 - p.x1) * scale, top: (l.y1 - p.y1) * scale,
-                  width: (l.x2 - l.x1) * scale + 2 * pad,
-                  height: (bottom - l.y1) * scale + 2 * pad,
-                };
-              });
-              if (!text || text === p.text) {
-                // Nothing to show yet: the original stays visible, washed
-                // while its translation is queued or in flight.
-                if (!final && transWorking && (transEntry.busy?.has(ti) || transEntry.queued)) {
-                  return (
-                    <div key={i} className="pdfTransPara" style={box}>
-                      <TransPending lines={lines} busy={transEntry.busy?.has(ti)} />
-                    </div>
-                  );
-                }
-                return null;
-              }
-              return (
-                <TransPara key={i} box={box} lines={lines}
-                  baseSize={p.size * scale} text={text} streaming={!final} />
-              );
-            });
-          })()}
-        </div>
+      {/* The page's bitmaps, drawn by the raster: the whole page and, at high
+          zoom, a sharp one over the part in view. Both are sized in percent
+          of the page box: on a zoom change the old bitmaps stretch to the new
+          size immediately (blurry for a moment) instead of sitting at their
+          old size in a resized box until the sharp redraw lands. */}
+      <div className="pdfPageCanvas">
+        <canvas ref={baseRef} />
+        <canvas ref={detailRef} className="pdfDetailCanvas" />
+      </div>
+      {/* Translated view: masks + refills, drawn inside the look-ahead as the
+          other overlays are, over the text layer (z-index 1 to its 0) and
+          under the highlights, find marks and link boxes. Its translated text
+          takes the pointer and the selection where it is drawn, and the text
+          layer's spans under the masks stand down (.transMasked, app.css);
+          elsewhere the layer lets the pointer through to the original. A
+          selection in it stands for the original's blocks (syncSelPopup).
+          Laid out at its own reference scale; one transform carries it to
+          the zoom layer's SCALE_VAR. */}
+      {overlays && (transActive || transWorking || transFailed) && baseW && baseH ? (
+        <TransLayer key={transEntry.key} entry={transEntry} page={pageNumber} width={baseW} height={baseH}
+          working={transWorking} spanOf={transSpan} basePaints={basePaints} still={readOnly || toolArmed}
+          onMenu={onParaMenu ? onFailedMenu : null} />
       ) : null}
+      {/* No text selection on a read-only page, nor while a tool is armed: the tool takes the pointer. */}
+      {/* The page at scale 1, scaled up to the page box. Its size and
+          transform are the build's (above), never written here: an empty
+          layer fills the box (pdf_viewer.css, inset: 0), and a built one is
+          pdf.js's size under scale(SCALE_VAR). */}
       <div ref={textRef} className="textLayer" data-guide="pdf.textLayer" style={{
-        userSelect: readOnly || inkTool ? "none" : "text", WebkitUserSelect: readOnly || inkTool ? "none" : "text",
+        userSelect: readOnly || toolArmed ? "none" : "text", WebkitUserSelect: readOnly || toolArmed ? "none" : "text",
       }} />
-      <PdfCitationOverlay citation={citation} wrapRef={wrapRef}
-        ready={textReady?.scale === scale && textReady?.pdfDoc === pdfDoc ? textReady : null} />
-      {inkBlocks.length || onInkStroke ? (
-        <InkLayer pageNumber={pageNumber} wrapRef={wrapRef}
-          width={baseW} height={baseH}
-          blocks={inkBlocks} tool={onInkStroke ? inkTool : null} penTool={onInkStroke ? inkPenTool : null}
-          penOnly={inkPenOnly} pressure={inkPressure} eraserMode={inkEraserMode} eraserSize={inkEraserSize} lassoMode={inkLassoMode} selection={inkSelection} flash={inkFlash}
-          onStroke={onInkStroke} onErase={onInkErase} onErasePartial={onInkErasePartial}
-          onSelect={onInkSelect} onAction={onInkAction} onMoveSelection={onInkMoveSelection} onJump={onInkJump} />
-      ) : null}
-      {links.map((l, i) => (
+      <PdfCitationOverlay citation={citation} wrapRef={wrapRef} />
+      {overlays && shownLinks.map((l, i) => (
         <div
           key={`lnk-${i}`}
           className="pdfLinkBox"
-          title={l.url || "Jump to reference"}
+          title={l.url || t("Jump to reference")}
           style={{
-            left: l.left * scale,
-            top: l.top * scale,
-            width: Math.max(4, l.w * scale),
-            height: Math.max(4, l.h * scale),
+            left: pctX(l.left),
+            top: pctY(l.top),
+            width: `max(4px, ${pctX(l.w)})`,
+            height: `max(4px, ${pctY(l.h)})`,
           }}
           onClick={(e) => {
+            // A viewer told nothing of outside links (a tab group's read
+            // view) lets the press through to the page it is over.
+            if (l.url && !onExternalLink) return;
             e.stopPropagation();
-            if (l.url) onExternalLink?.(l.url);
+            if (l.url) onExternalLink(l.url);
             else onInternalLink?.(l.dest);
           }}
-          onContextMenu={l.url ? (e) => {
+          {...menuPress(l.url ? (e) => {
             e.preventDefault();
             e.stopPropagation();
             onLinkContext?.(l.url);
-          } : undefined}
+          } : null)}
         />
       ))}
-      {(findMarks || []).map((m, i) => (
+      {/* A hit in a translated paragraph marks the paragraph: an outline,
+          since a wash over a whole paragraph says nothing of where. */}
+      {overlays && (shownMarks || []).map((m, i) => (
         <div
           key={`find-${i}`}
           className="pdfFindMark"
@@ -2273,108 +3051,166 @@ const PdfPage = React.memo(function PdfPage({ citation, pageNumber, pdfDoc, scal
             position: "absolute",
             zIndex: 3,
             pointerEvents: "none",
-            left: m.rect.x1 * scale,
-            top: m.rect.y1 * scale,
-            width: Math.max(2, (m.rect.x2 - m.rect.x1) * scale),
-            height: Math.max(2, (m.rect.y2 - m.rect.y1) * scale),
-            background: m.active ? "rgba(255, 140, 0, 0.45)" : "rgba(255, 220, 0, 0.30)",
-            outline: m.active ? "2px solid rgba(255, 120, 0, 0.9)" : "none",
+            left: pctX(m.rect.x1),
+            top: pctY(m.rect.y1),
+            width: `max(2px, ${pctX(m.rect.x2 - m.rect.x1)})`,
+            height: `max(2px, ${pctY(m.rect.y2 - m.rect.y1)})`,
+            background: m.block ? "none" : m.active ? "rgba(255, 140, 0, 0.45)" : "rgba(255, 220, 0, 0.30)",
+            outline: m.active ? "2px solid rgba(255, 120, 0, 0.9)" : m.block ? "2px solid rgba(255, 200, 0, 0.8)" : "none",
             borderRadius: 2,
             mixBlendMode: "multiply",
           }}
         />
       ))}
-      {/* Native handwriting (native/ReplayInkLayer.jsx). With a loaded
-          per-stroke derivative the layer draws the strokes themselves — full
-          PNGs for finished ones, a progressive mask for the one in progress,
-          nothing for future ones; during Replay `replay` is set and a click on
-          a timed stroke seeks the audio. Without one, the block's whole-block
-          preview PNG is placed through the same affine transform. */}
-      {pageSize && nativeInkBlocks.map((block) => {
-        const viewport = pageRef.current?.getViewport({ scale });
-        const manifest = (replay?.assets ?? nativeInkPreviews)?.[block.id]?.data;
-        if (manifest) {
-          return <ReplayInkLayer key={block.id} block={block} data={manifest} viewport={viewport}
-            replay={replay} onSeek={onReplaySeek} />;
-        }
-        const ink = pdfInkPlacement(block, viewport);
-        if (!ink) return null;
-        return (
-          <img key={block.id} src={assetUrl(ink.url)} alt="" aria-hidden="true"
-            data-ink-block-id={block.id} draggable={false}
-            style={{
-              position: "absolute", left: 0, top: 0, width: ink.width, height: ink.height,
-              maxWidth: "none", transformOrigin: "0 0", transform: `matrix(${ink.matrix.join(",")})`,
-              pointerEvents: "none", userSelect: "none", zIndex: 3,
-            }} />
-        );
-      })}
-      {pageSize && nativeInkBlocks.filter((block) => block.id === flashingInk?.id).map((block) => {
-        const ink = pdfInkPlacement(block, pageRef.current?.getViewport({ scale }));
-        return ink ? (
-          <div key={`${block.id}-${flashingInk.nonce}`} className="inkJumpFlash" data-ink-jump-target={block.id}
-            style={{
-              position: "absolute", left: 0, top: 0, width: ink.width, height: ink.height,
-              transformOrigin: "0 0", transform: `matrix(${ink.matrix.join(",")})`,
-              pointerEvents: "none", zIndex: 5,
-            }} />
-        ) : null;
-      })}
-      {highlights.map(h => {
-        const rects = h.position?.rects || (h.position?.boundingRect ? [h.position.boundingRect] : []);
-        const storedW = h.position?.boundingRect?.width || rects[0]?.width || 1;
-        const storedH = h.position?.boundingRect?.height || rects[0]?.height || 1;
+      {overlays && highlights.map(h => {
+        const rects = h.position.rects;
+        const storedW = h.position.width || 1;
+        const storedH = h.position.height || 1;
         const isLink = !!h.linkTarget;
+        // A passage with comments and no note reads as Notion's commented
+        // text: a lighter wash under a 2px line in a strong tone of its
+        // colour (--hl-dark-line, which a flipped page also draws).
+        const commented = !isLink && commentOnlyHighlight(h);
+        // Its threads as cards in the margin beside the page (they leave
+        // the badge), and the active card's highlight drawn stronger.
+        const carded = marginLeft != null && (h.threadCount || 0) > 0;
+        const active = activeHl === h.id || extendId === h.id;
+        // waiting for another passage: the text under it may be part of it
+        const through = !!extendId && (extendId === h.id || isLink);
+        const strong = "color-mix(in srgb, var(--hl-line, var(--hl-dark-line)) 35%, var(--hl))";
         // Area notes (Ctrl+drag rectangles) draw as an outline with a faint
         // wash — a solid multiply fill would tint the figure underneath.
         const isArea = !!h.position?.area;
-        const color = h.color || "rgba(255,226,143,0.65)";
+        // After the PDF was replaced (docs/dev/highlight_relocation.md): a
+        // highlight whose text the new file does not have is drawn hollow
+        // where it was, a dashed line and no fill, whatever else it is; one
+        // to check (approx) keeps its look under a dashed edge: an area's
+        // border, a passage's outline in the line tone of its colour (an
+        // outline, so a commented or link passage keeps its underline,
+        // which is a border). The dash always rides inside a shorthand:
+        // React rewrites only the style keys that change, so a shorthand
+        // rewritten beside an unchanged border-style would reset the dash
+        // to solid. The class pdfHlLost has no style; the browser tests
+        // find a lost one by it.
+        const lost = !!h.position?.lost;
+        const approx = placedToCheck(h.position);
+        const edge = approx ? "dashed" : "solid";
+        // One to check, or a lost one, is to review: its rectangles alone
+        // listen for the pointer, which opens its review card
+        // (HighlightReview.jsx) — what it matched or that it was not found,
+        // where it was, Accept, its closest match, Move… — so they carry no
+        // title of their own.
+        const reviewable = (approx || lost) && !!onReview;
+        const color = h.color;
+        // A passage marked by a line (h.style: an underline, a wavy one, a
+        // strikethrough; shared/model/markStyle.js) draws it in --hl-mark,
+        // its colour's line tone, by its data-hl-style (app.css), and no
+        // wash: a faint one while it is the active card's, or hovered. A
+        // link region, a lost highlight and an area keep their own looks.
+        const line = !isLink && !lost && isLineStyle(h.style) ? h.style : "";
+        // The colour rides in --hl (the border in --hl-line, defaulting to
+        // it) beside its dark-page variant in --hl-dark / --hl-dark-line:
+        // a flipped page (Flip page colors, Gamma Dark) draws those instead
+        // (app.css), whatever app the colour came from.
+        // Right-click, or a finger held on it: colour, link, copy as reference.
+        // The menu takes the place of a review card, shown or on its way.
+        const openMenu = (e) => {
+          e.preventDefault();
+          if (reviewable) onReview.close();
+          onHighlightContext?.({ id: h.id, x: e.clientX, y: e.clientY });
+        };
         const elements = [];
-        for (const r of rects) {
-          elements.push(<div key={h.id + "-" + r.x1 + "-" + r.y1} data-hl-id={h.id} style={{
-            position: "absolute", zIndex: 2, cursor: "pointer",
-            left: r.x1 * curW / storedW, top: r.y1 * curH / storedH,
-            width: Math.max(1, (r.x2 - r.x1) * curW / storedW),
-            height: Math.max(1, (r.y2 - r.y1) * curH / storedH),
+        for (const [ri, r] of rects.entries()) {
+          // over a translation drawn: the original's place, taking no pointer
+          const passive = !!onTranslation && !!baseW && !!baseH
+            && onTranslation(((r.x1 + r.x2) / 2) * baseW / storedW, ((r.y1 + r.y2) / 2) * baseH / storedH);
+          elements.push(<div key={h.id + "-" + r.x1 + "-" + r.y1} data-hl-id={h.id} data-hl-style={line || undefined}
+            data-guide={ri === 0 ? "pdf.highlight" : undefined}
+            data-guide-recent={ri === 0 && recentHl === h.id ? "" : undefined}
+            className={[flashId === h.id ? "pdfHlFlash" : "", lost ? "pdfHlLost" : ""].filter(Boolean).join(" ") || undefined}
+            style={{
+            position: "absolute", zIndex: 2, ...(passive || through ? { pointerEvents: "none" } : { cursor: "pointer" }),
+            left: pctX(r.x1, storedW), top: pctY(r.y1, storedH),
+            width: `max(1px, ${pctX(r.x2 - r.x1, storedW)})`,
+            height: `max(1px, ${pctY(r.y2 - r.y1, storedH)})`,
             mixBlendMode: "multiply",
-            ...(isArea ? {
+            "--hl": color,
+            "--hl-dark": darkPageColor(color),
+            "--hl-dark-line": darkPageLine(color),
+            ...(line ? { "--hl-mark": lineColor(color) } : null),
+            ...(lost ? {
+              boxSizing: "border-box", borderRadius: 2, background: "transparent",
+              border: "2px dashed var(--hl-line, var(--hl-dark-line))",
+            } : isArea ? {
               boxSizing: "border-box", borderRadius: 3,
-              border: `2px solid ${color}`,
-              background: `color-mix(in srgb, ${color} 25%, transparent)`,
-            } : { background: color }),
-            ...(isLink ? (isArea
-              ? { border: "2px solid rgba(70, 130, 255, 0.9)" }
+              border: `2px ${edge} var(--hl-line, var(--hl))`,
+              background: `color-mix(in srgb, var(--hl) ${active ? 50 : 25}%, transparent)`,
+            } : line ? (active ? { backgroundColor: "color-mix(in srgb, var(--hl) 45%, transparent)" } : null) : commented ? {
+              background: active ? strong : "color-mix(in srgb, var(--hl) 55%, transparent)",
+              borderBottom: "2px solid var(--hl-line, var(--hl-dark-line))", borderRadius: 1,
+            } : { background: active ? strong : "var(--hl)" }),
+            ...(commented && isArea && !lost ? { border: `2px ${edge} var(--hl-line, var(--hl-dark-line))` } : {}),
+            ...(isLink && !lost ? (isArea
+              ? { border: `2px ${edge} rgba(70, 130, 255, 0.9)` }
               : { borderBottom: "2px solid rgba(70, 130, 255, 0.9)", borderRadius: 1 }) : {}),
-          }} title={isLink ? (h.linkTarget.pageId ? "Open linked paper" : h.linkTarget.url) : (h.comment?.text || "")}
+            ...(approx && !isArea ? { outline: "1px dashed var(--hl-line, var(--hl-dark-line))" } : {}),
+          }} title={isLink ? (h.linkTarget.pageId ? t("Open linked paper") : h.linkTarget.url)
+            : reviewable ? undefined : highlightTitle(h)}
+            {...(reviewable ? { onMouseEnter: () => onReview.hover(h.id, true), onMouseLeave: () => onReview.hover(h.id, false) } : null)}
             onClick={function (e) {
+              // A viewer with nothing to do with a highlight (a tab group's
+              // read view) lets the press through to the page it is over.
+              if (!reviewable && !(isLink ? onLinkHighlight : onHighlightJump)) return;
               e.stopPropagation();
+              // a tap (no hover on touch) opens its card instead; a second tap acts
+              if (reviewable && onReview.tap(h.id)) return;
               if (isLink) onLinkHighlight?.(h);
               else onHighlightJump?.(h.id, e.ctrlKey || e.metaKey);
+              // a highlight with cards: its card becomes the active one
+              // (not while the press joins it to the one waiting)
+              if (carded && !extendId) onHighlightThread?.(h.id, e.currentTarget);
             }}
-            onContextMenu={function (e) { e.preventDefault(); if (onHighlightContext) onHighlightContext({ id: h.id, x: e.clientX, y: e.clientY }); }}
+            {...menuPress(openMenu)}
           />);
         }
         // Speech-bubble badge at the end of the passage when the user typed a
-        // note on the highlight — click behaves like clicking the highlight.
+        // note on the highlight or someone commented on it — click behaves
+        // like clicking the highlight (and opens the comments, if any).
         // The end is found by geometry (noteBadgeAnchor), not by taking the
         // last stored rect: imported highlights keep per-glyph rects in no
         // particular order, and a stray sliver rect would put it anywhere.
-        const r = h.hasNote ? noteBadgeAnchor(rects) : null;
+        const r = h.hasNote || (h.threadCount && !carded) ? noteBadgeAnchor(rects) : null;
         if (r) {
           elements.push(
             <NoteBadge key={h.id + "-note"} hlId={h.id}
-              text={h.comment?.text?.trim() || ""}
+              text={h.note?.trim() || ""} hasNote={!!h.hasNote} threads={carded ? 0 : h.threadCount || 0}
+              onThread={(badge) => onHighlightThread?.(h.id, badge)}
               style={{
-                left: r.x2 * curW / storedW + 2,
-                top: r.y1 * curH / storedH - 8,
+                left: `calc(${pctX(r.x2, storedW)} + 2px)`,
+                top: `calc(${pctY(r.y1, storedH)} - 8px)`,
               }}
-              onClick={(e) => { e.stopPropagation(); onHighlightJump?.(h.id, e.ctrlKey || e.metaKey); }}
-              onContextMenu={(e) => { e.preventDefault(); onHighlightContext?.({ id: h.id, x: e.clientX, y: e.clientY }); }}
+              onClick={(e) => { if (!onHighlightJump) return; e.stopPropagation(); onHighlightJump(h.id, e.ctrlKey || e.metaKey); }}
+              onMenu={openMenu}
             />
           );
         }
         return elements;
       })}
+      {/* A lost highlight's closest match, outlined while its review card
+          shows it (Show): its rectangles in its colour's line tone, dotted
+          over a faint wash, taking no pointer (app.css .pdfHlGhost). */}
+      {overlays && reviewGhost ? reviewGhost.rects.map((r, i) => (
+        <div key={`ghost-${i}`} className="pdfHlGhost" data-review-ghost={reviewGhost.id} aria-hidden="true" style={{
+          left: pctX(r.x1, reviewGhost.width), top: pctY(r.y1, reviewGhost.height),
+          width: `max(1px, ${pctX(r.x2 - r.x1, reviewGhost.width)})`,
+          height: `max(1px, ${pctY(r.y2 - r.y1, reviewGhost.height)})`,
+          "--hl": reviewGhost.color, "--hl-dark": darkPageColor(reviewGhost.color), "--hl-dark-line": darkPageLine(reviewGhost.color),
+        }} />
+      )) : null}
+      {overlays && marginLeft != null ? <CommentMarginSlot pageNumber={pageNumber} anchors={anchors} pageH={(baseH || 0) * marginScale} pageTop={pageTop} /> : null}
+      {/* Over the highlights, note badges and link boxes: text boxes, then ink (app.css). */}
+      <MarkupLayers surface={pageNumber} wrapRef={wrapRef} width={baseW} height={baseH} marks={marks} active={renderVisible}
+        onPenDrag={readOnly ? undefined : penDrag} />
       {marquee ? (
         <div className="pdfAreaMarquee" style={{
           left: marquee.x1, top: marquee.y1,
@@ -2385,43 +3221,314 @@ const PdfPage = React.memo(function PdfPage({ citation, pageNumber, pdfDoc, scal
           (scaled — the popup survives zoom changes). */}
       {pendingArea ? (
         <div className="pdfAreaMarquee" style={{
-          left: pendingArea.rect.x1 * curW / pendingArea.width,
-          top: pendingArea.rect.y1 * curH / pendingArea.height,
-          width: (pendingArea.rect.x2 - pendingArea.rect.x1) * curW / pendingArea.width,
-          height: (pendingArea.rect.y2 - pendingArea.rect.y1) * curH / pendingArea.height,
+          left: pctX(pendingArea.rect.x1, pendingArea.width),
+          top: pctY(pendingArea.rect.y1, pendingArea.height),
+          width: pctX(pendingArea.rect.x2 - pendingArea.rect.x1, pendingArea.width),
+          height: pctY(pendingArea.rect.y2 - pendingArea.rect.y1, pendingArea.height),
         }} />
       ) : null}
     </div>
   );
 });
 
-function PlainTip({ onConfirm, onLink }) {
+// A DOM node's element: a text node's parent.
+const elementOf = (node) => (node?.nodeType === 3 ? node.parentElement : node);
+// Whether a selection's end lies in a page's translated text.
+const inTranslation = (node) => !!elementOf(node)?.closest?.(".pdfTransText");
+
+// The block under a selection's end (`node`, `offset`) on the page `pageEl`
+// whose blocks are `paras`: a translated paragraph's own (data-block), else
+// the block the original's text there lies in, found by where that character
+// is on the page (transSelect.js blockAt), -1 off every block. Null for an end
+// off this page.
+function endBlock(node, offset, pageEl, paras) {
+  const el = elementOf(node);
+  if (!el || !pageEl.contains(el)) return null;
+  const para = el.closest(".pdfTransPara");
+  if (para) return Number(para.dataset.block);
+  let box = null;
+  if (node.nodeType === 3 && node.length) {
+    const range = document.createRange();
+    const at = Math.min(offset, node.length - 1);
+    range.setStart(node, at);
+    range.setEnd(node, at + 1);
+    box = range.getBoundingClientRect();
+  }
+  if (!box?.width) box = (node.nodeType === 3 ? el : el.childNodes[offset] || el).getBoundingClientRect?.();
+  if (!box) return -1;
+  const page = pageEl.getBoundingClientRect();
+  const k = page.width / (Number(pageEl.dataset.ptWidth) || 1);
+  return blockAt(paras, (box.left + box.width / 2 - page.left) / k, (box.top + box.height / 2 - page.top) / k);
+}
+
+// Whether a selection runs forward, its focus after its anchor in the
+// document: the range starts at the anchor. Read from the range, since a node
+// that holds the other end (a page's scroller, with an offset) says nothing of
+// the way the drag went.
+function selectionForward(sel) {
+  if (sel.direction === "forward" || sel.direction === "backward") return sel.direction === "forward";
+  const range = sel.rangeCount ? sel.getRangeAt(0) : null;
+  return !range || (range.startContainer === sel.anchorNode && range.startOffset === sel.anchorOffset);
+}
+
+// The blocks a selection `sel` stands for on the page its anchor is on, when
+// that page shows the translation of the document at `url` under `key`
+// (transSelect.js selectionBlocks), or else on the page its focus is on when
+// that one does: {pageEl, pn, entry, blocks, from, translated}, `from` the
+// block under the end on that page (-1 off every block) and `translated`
+// whether an end lies in translated text; null when neither does. The other
+// end, on another page or off every page (the notes beside the PDF, the
+// viewer's margin), takes this page as far as its body text goes that way:
+// on a later page or after it in the document, to its end; else from its
+// start.
+function selectionOnPage(sel, url, key) {
+  const pageOf = (node) => elementOf(node)?.closest?.("[data-page]") || null;
+  const shown = (el) => {
+    const entry = el ? translateState.entries(url).get(parseInt(el.dataset.page, 10)) : null;
+    return entry && entry.key === key ? entry : null;
+  };
+  let here = [sel.anchorNode, sel.anchorOffset], there = [sel.focusNode, sel.focusOffset];
+  let forward = selectionForward(sel);
+  let pageEl = pageOf(here[0]), entry = shown(pageEl);
+  if (!entry) {
+    pageEl = pageOf(there[0]);
+    entry = shown(pageEl);
+    if (!entry) return null;
+    [here, there, forward] = [there, here, !forward];
+  }
+  const pn = parseInt(pageEl.dataset.page, 10);
+  const reading = pageReading(entry.paras);
+  const from = endBlock(here[0], here[1], pageEl, entry.paras) ?? -1;
+  let to = endBlock(there[0], there[1], pageEl, entry.paras);
+  if (to === null) {
+    const other = parseInt(pageOf(there[0])?.dataset.page, 10);
+    const later = Number.isFinite(other) ? other > pn : forward;
+    to = (later ? reading.flow[reading.flow.length - 1] : reading.flow[0]) ?? -1;
+  }
+  const units = unitsOnPage((q) => (q === pn ? entry.paras : translateState.blocks(url, q)), pn);
+  const blocks = selectionBlocks(entry, from, to, units, reading);
+  const translated = inTranslation(sel.anchorNode) || inTranslation(sel.focusNode);
+  return { pageEl, pn, entry, blocks, from, translated };
+}
+
+// The viewport rects of the text `range` selects as the reader sees it: of the
+// translation's text, and of the text layer's spans that do not stand down
+// under it (.transMasked). A range's own rects take in the boxes of the
+// elements it holds whole, a translated paragraph's masks among them, which
+// lie on the original's lines.
+function drawnRects(range) {
+  const root = range.commonAncestorContainer;
+  const out = [];
+  const take = (node) => {
+    const el = node.parentElement;
+    if (!el?.closest(".pdfTransText") && (!el?.closest(".textLayer") || el.closest(".transMasked"))) return;
+    const part = document.createRange();
+    part.setStart(node, node === range.startContainer ? range.startOffset : 0);
+    part.setEnd(node, node === range.endContainer ? range.endOffset : node.length);
+    for (const cr of part.getClientRects()) if (cr.width > 1 && cr.height > 1) out.push(cr);
+  };
+  if (root.nodeType === 3) take(root);
+  else {
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) if (range.intersectsNode(n)) take(n);
+  }
+  return out;
+}
+
+// The rect round viewport rects ({left, top, right, bottom}), as a selection's
+// bounding rect is given.
+function unionRect(rects) {
+  const left = Math.min(...rects.map((q) => q.left)), right = Math.max(...rects.map((q) => q.right));
+  return { left, top: Math.min(...rects.map((q) => q.top)), width: right - left, bottom: Math.max(...rects.map((q) => q.bottom)) };
+}
+
+// Longest selection the popup translates (characters, after rejoining lines).
+const SEL_TRANSLATE_MAX = 5000;
+
+// Selection popup: highlight colors, the reference link and, when enabled
+// (Settings → Language & translation), the selection translator. `translate`:
+// {text, auto, langLabel, lang, run(texts, signal, onPartial) → the server's reply
+// ({translations, failed}) | null, addTerm (SelTranslation) | null} — run is the page translator's request, so
+// the same model/engine, language and server cache apply. Auto starts it on
+// open; the button starts it, then folds/unfolds the result. `recolor`:
+// the selection is a highlight already (the highlighter's), its look `own`
+// ({style, color}), which the swatches recolour (onConfirm("", swatch),
+// its style kept), the highlighters restyle and recolour, the fold's Style
+// row restyles (`onRestyle(style)`), `onSave()` keeps as a highlighter and
+// `onRemove()` deletes. `area`: a dragged rectangle, which has no style.
+// `onDismiss()` puts the popup and its selection away. The swatches, the
+// highlighters and the fold are TipMarks' (MarkTools.jsx); a pick reaches
+// onConfirm("", swatch, {style}). The tools are the shared ones
+// (shared/ui/SelectionTip.jsx), as the code view's and a picture's. `copy`:
+// the selection's text, for a Copy button (where the host's own menu,
+// which has one, is off). `menu`: the opener of the paragraph menu of a
+// page that shows its translation, for the ⋯ that is a finger's and a
+// pen's way to it (MenuButton): their hold selects.
+function PlainTip({ onConfirm, onLink, onComment, translate, onMove, onExtend = null, copy = null, menu = null, recolor = false, onRestyle = null, area = false, onDismiss = null,
+  own = null, onSave = null, onRemove = null }) {
+  const [trans, setTrans] = useState(null); // {status: "loading"|"done"|"error", text, open}
+  const ctlRef = useRef(null);
+  const source = useMemo(() => (translate ? selectionParagraphs(translate.text) : ""), [translate?.text]);
+  const tooLong = source.length > SEL_TRANSLATE_MAX;
+  function start() {
+    ctlRef.current?.abort();
+    if (tooLong) { setTrans({ status: "error", text: "", open: true }); return; }
+    const ctl = new AbortController();
+    ctlRef.current = ctl;
+    setTrans({ status: "loading", text: "", open: true });
+    let reason = ""; // the server's detail (a used-up AI allowance says what to do)
+    Promise.resolve(translate.run([source], ctl.signal, (_, partial) => {
+      if (!ctl.signal.aborted) setTrans((prev) => prev && { ...prev, text: partial });
+    })).catch((err) => { reason = err?.message || ""; return null; }).then((res) => {
+      if (ctl.signal.aborted) return;
+      // A text the server could not translate comes back as itself.
+      const text = res?.failed?.length ? "" : res?.translations?.[0];
+      setTrans((prev) => ({ open: prev?.open ?? true, ...(text ? { status: "done", text } : { status: "error", text: "", reason }) }));
+    });
+  }
+  useEffect(() => {
+    if (translate?.auto) start();
+    return () => ctlRef.current?.abort();
+  }, []);
+  const fold = () => setTrans((prev) => ({ ...prev, open: !prev.open }));
+  if (onMove) return <div className="plainTip"><TipMoveHere onMove={onMove} /></div>;
+  if (onExtend) return <div className="plainTip"><TipAddHere onAdd={onExtend} /></div>;
+  // Every button acts on the mouse's press, which keeps the PDF selection
+  // (shared/ui/press.js tipPress).
   return (
     <div className="plainTip">
-      <div className="colorRow">
-        {COLORS.map((c) => (
-          <button
-            key={c}
-            className="colorBtn"
-            data-guide="pdf.highlightColor"
-            style={{ background: c }}
-            onMouseDown={(e) => { e.preventDefault(); e.stopPropagation(); onConfirm("", c); }}
-            type="button"
-            title="Highlight in this color"
-          />
-        ))}
+      <TipMarks area={area} made={recolor} own={own} act={tipPress} guide="pdf.highlightColor" onStyle={onRestyle} onLeave={onDismiss}
+        onSave={onSave} onRemove={onRemove}
+        onMark={({ color, style }) => onConfirm("", color, { style })} tools={<>
+        {/* the colours, then the tools */}
+        {copy || onComment || onLink || translate || menu ? <TipDivider /> : null}
+        {copy ? <TipCopy text={copy} /> : null}
+        {onComment ? <TipComment onComment={onComment} /> : null}
         {onLink ? (
-          <button
-            className="colorBtn linkTipBtn"
-            onMouseDown={(e) => { e.preventDefault(); e.stopPropagation(); onLink(); }}
-            type="button"
-            title="Link this reference to a paper (DOI / arXiv / existing PDF)"
-          >
-            <LinkIcon size={13} />
+          <TipTool label={t("Link this reference to a paper (DOI / arXiv / existing PDF)")} onPress={onLink}>
+            <LinkIcon size={14} />
+          </TipTool>
+        ) : null}
+        {translate ? (
+          <TipTool label={t("Translate selection")} title={t("Translate the selected text into {lang}", { lang: translate.langLabel })}
+            selected={!!trans} aria-expanded={!!trans?.open}
+            onPress={() => {
+              if (!trans || trans.status === "error") start();
+              else fold();
+            }}>
+            <LanguagesIcon size={14} />
+          </TipTool>
+        ) : null}
+        {menu ? <MenuButton open={menu} label={t("Paragraph actions")} className="colorBtn linkTipBtn" onMouseDown={keepSelection} /> : null}
+      </>} />
+      {translate && trans ? <SelTranslation trans={trans} lang={translate.lang} langLabel={translate.langLabel} tooLong={tooLong}
+        onToggle={fold} keep={keepSelection} source={source} addTerm={translate.addTerm} /> : null}
+    </div>
+  );
+}
+
+// The popup's translation: a header that folds the result (with the target
+// language, a spinner while it arrives, Add to glossary and a copy button),
+// and the text — selectable, typed in as it streams. `addTerm(lang, source,
+// target)`: the workspace's glossary takes a term (App, for a writer of the
+// workspace), offered once the translation is in, for a selection short
+// enough to be one; its form holds the selection and its translation, both
+// editable.
+function SelTranslation({ trans, lang, langLabel, tooLong, onToggle, keep, source = "", addTerm = null }) {
+  const [copied, flashCopied] = useCopied(1200);
+  const [term, setTerm] = useState(null); // {source, target}
+  const loading = trans.status === "loading";
+  const offerTerm = !!addTerm && trans.status === "done" && !!source && source.length <= GLOSSARY_TERM_MAX;
+  return (
+    <div className="selTrans">
+      <div className="selTransHead">
+        <button type="button" className="selTransToggle" aria-expanded={trans.open}
+          onMouseDown={keep} onClick={onToggle}>
+          <Chevron open={trans.open} dir="right" size={14} />
+          <span>{t("Translation")}</span>
+          <span className="selTransLang">{langLabel}</span>
+          {loading ? <span className="pillSpin" aria-hidden="true" /> : null}
+        </button>
+        {offerTerm ? (
+          <button type="button" className={`ctlBtn selTransCopy ${term ? "modeActive" : ""}`} title={t("Add to glossary")}
+            aria-label={t("Add to glossary")} aria-expanded={!!term} onMouseDown={keep}
+            onClick={() => setTerm(term ? null : { source, target: Array.from(trans.text.trim()).slice(0, GLOSSARY_TERM_MAX).join("") })}>
+            <BookIcon size={16} />
+          </button>
+        ) : null}
+        {trans.status === "done" ? (
+          <button type="button" className="ctlBtn selTransCopy" title={t("Copy translation")} aria-label={t("Copy translation")}
+            onMouseDown={keep}
+            onClick={async () => { if (await copyText(trans.text)) flashCopied(); }}>
+            <IconSwap swap={copied} from={<CopyIcon size={16} />} to={<CheckIcon size={16} />} />
           </button>
         ) : null}
       </div>
+      {/* It opens at once: the popup it grows is placed again in every frame
+          its size changes (TipFrame), and growing over frames could move it
+          to the other side of the selection partway (docs/dev/ui-design.md,
+          "Menus and popups open in place"). Only its chevron turns. */}
+      {trans.open ? (
+        // Busy while it streams: a screen reader reads the translation once,
+        // when it is in, not each piece as it arrives.
+        <div className={`selTransBody ${trans.status === "error" ? "error" : ""}`} aria-live="polite" aria-busy={loading}
+          lang={trans.status !== "error" && trans.text ? lang : undefined}>
+          {trans.status === "error"
+            ? (tooLong ? t("Select less text to translate (up to {n} characters).", { n: SEL_TRANSLATE_MAX })
+              : trans.reason ? t("Translation failed: {message}", { message: trans.reason })
+                : t("Translation failed. Press 文A above to try again."))
+            : trans.text || (loading ? t("Translating…") : "")}
+        </div>
+      ) : null}
+      {term && offerTerm ? <GlossaryTermForm initial={term} lang={lang} addTerm={addTerm} onDone={() => setTerm(null)} /> : null}
     </div>
+  );
+}
+
+// A term's longest side the glossary keeps (translate_terms.TERM_MAX_CHARS).
+const GLOSSARY_TERM_MAX = 100;
+
+// Add to glossary, in the selection's translation: the term and its
+// translation, prefilled and editable, then Add. The fields take the focus
+// and the keys; the PDF's selection stays as the popup opened on it. Added,
+// the form says so and goes; the paragraphs on screen keep their words
+// until they are translated again.
+function GlossaryTermForm({ initial, lang, addTerm, onDone }) {
+  const [draft, setDraft] = useState(initial);
+  const [state, setState] = useState({ busy: false, done: false, error: "" });
+  const ready = draft.source.trim() && draft.target.trim();
+  const timer = useRef(null);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  function submit(e) {
+    e.preventDefault();
+    if (!ready || state.busy || state.done) return;
+    setState({ busy: true, done: false, error: "" });
+    Promise.resolve(addTerm(lang, draft.source, draft.target)).then(() => {
+      setState({ busy: false, done: true, error: "" });
+      timer.current = setTimeout(onDone, 1500);
+    }, (err) => setState({ busy: false, done: false, error: err?.message || t("Couldn't add the term") }));
+  }
+  const field = (key, label) => (
+    <input className="aiKeyInput" type="text" spellCheck={false} autoComplete="off" maxLength={GLOSSARY_TERM_MAX}
+      aria-label={label} placeholder={label} value={draft[key]} lang={key === "target" ? lang : undefined}
+      disabled={state.busy || state.done}
+      onChange={(event) => setDraft((prev) => ({ ...prev, [key]: event.target.value }))} />
+  );
+  return (
+    <form className="selTransTerm" onSubmit={submit}>
+      <div className="selTransTermPair">
+        {field("source", t("Term"))}
+        <ChevronRightIcon size={14} />
+        {field("target", t("Translation"))}
+      </div>
+      <div className="selTransTermBtns">
+        <span className={`selTransTermNote ${state.error ? "error" : ""}`} role="status">
+          {state.error || (state.done ? t("Added to the glossary") : t("For every translation in this workspace"))}
+        </span>
+        <button type="button" className="uiBtn sm" onClick={onDone}>{t("Cancel")}</button>
+        <button type="submit" className="uiBtn sm primary" disabled={!ready || state.busy || state.done}>{t("Add")}</button>
+      </div>
+    </form>
   );
 }
 

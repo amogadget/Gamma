@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { build } from "esbuild";
 import { chromium } from "playwright";
+import headed from "../../../tools/headed.cjs";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -18,17 +19,17 @@ const bundle = await build({
     const registerRef = (_, ref) => { window.editorRef = ref; };
     function Fixture() {
       const [text, setText] = useState('');
-      const block = {id:'test',content:text,editMode:true,children:[]};
-      return <BlockTree blocks={[block]} rowProps={{focusedId:'test',setFocusedId:noop,
+      const block = {id:'test',content:text,children:[]};
+      return <BlockTree blocks={[block]} rowProps={{focusedId:'test',setFocusedId:noop,view:{editingId:'test',folds:{}},
         onChangeText:(_,value)=>setText(value),onStartEdit:noop,registerRef,
         onEnterSibling:noop,onIndent:noop,onOutdent:noop,onToggle:noop,onDelete:noop,
         allBlocks:[block],refCache:{},highlightColors:[]}} />;
     }
     createRoot(document.getElementById('editor')).render(<Fixture />);
     const previewRoot = createRoot(document.getElementById('preview'));
-    window.preview = (tex, anchor, ac=false) => previewRoot.render(ac
+    window.preview = (tex, anchor, ac=false, caret) => previewRoot.render(ac
       ? <LatexAcPopup items={latexCompletions('left',12)} selected={0} anchor={anchor} onPick={noop}/>
-      : <MathLivePreview tex={tex} display anchor={anchor}/>);
+      : <MathLivePreview tex={tex} display anchor={anchor} caret={caret}/>);
     window.mathTabJump = mathTabJump;
     window.setDoc = (text, cursor=text.length, end=cursor) => {
       const api=window.editorRef.current;
@@ -44,7 +45,7 @@ const bundle = await build({
   } }],
   define: { "process.env.NODE_ENV": '"production"' }, logLevel: "silent",
 });
-const browser = await chromium.launch({ headless: true });
+const browser = await chromium.launch({ headless: !headed });
 try {
   const page = await browser.newPage({ viewport: { width: 900, height: 650 } });
   const errors = [];
@@ -59,6 +60,7 @@ try {
   });
   await page.goto("http://localhost/");
   await page.addStyleTag({ content: readFileSync(path.join(root, "node_modules/katex/dist/katex.min.css"), "utf8") });
+  await page.addStyleTag({ content: readFileSync(path.join(root, "src/shared/styles/tokens.css"), "utf8") });
   await page.addStyleTag({ content: readFileSync(path.join(root, "src/shared/styles/app.css"), "utf8").replace(/^@import[^;]+;/, "") });
   await page.addScriptTag({ content: bundle.outputFiles[0].text });
   await page.waitForFunction(() => window.editorRef?.current?.view);
@@ -103,7 +105,7 @@ try {
     await page.keyboard.press("Tab");
     assert.equal(await value(), "$\\" + name + "_{0}^{n}$");
   }
-  for (const [name, expected] of [["abs", "\\left| x \\right|"], ["norm", "\\left\\lVert x \\right\\rVert"], ["lim", "\\lim_{x}"]]) {
+  for (const [name, expected] of [["abs", "\\left| x \\right|"], ["norm", "\\left\\lVert x \\right\\rVert"], ["lim", "\\lim_{x}"], ["rm", "\\mathrm{x}"]]) {
     await reset();
     await page.keyboard.type("\\" + name);
     await page.keyboard.press("Tab");
@@ -126,6 +128,16 @@ try {
   await page.keyboard.type("a&=b");
   await page.keyboard.press("Enter");
   assert((await value()).includes("a&=b\n"), "Enter in display math stays in the equation");
+  await reset("$$$$", 2);
+  await page.keyboard.type("\\alp");
+  await page.locator(".latexAcPopup").waitFor();
+  await page.keyboard.press("Enter");
+  assert.equal(await value(), "$$\\alp\n$$", "Enter is a line break, never a completion");
+  assert.equal(await page.locator(".latexAcPopup").count(), 0, "Enter closes the completion popup");
+  await reset("$$$$", 2);
+  await page.keyboard.type("\\alp");
+  await page.keyboard.press("Tab");
+  assert.equal(await value(), "$$\\alpha$$", "Tab accepts the completion");
   await reset();
   await page.keyboard.type("\\sq");
   await page.locator(".latexAcItem").filter({ hasText: "\\sqrt{}" }).click();
@@ -147,6 +159,19 @@ try {
       return r && r.left >= 7 && r.top >= 7 && r.right <= innerWidth - 7 && r.bottom <= innerHeight - 7;
     }, selector);
   };
+  // KaTeX error underlines: an undefined \command gets the squiggle with the
+  // message as its hover title, except while the caret is on it.
+  const errs = () => page.locator(".cm-content .cmLatexErr")
+    .evaluateAll((els) => els.map((el) => [el.textContent, el.title]));
+  await reset("$\\frac{a}{b} \\foo x$", "$\\frac{a}{b} \\foo x".length);
+  assert.deepEqual(await errs(), [["\\foo", "Undefined control sequence: \\foo"]]);
+  await reset("$\\frac{a}{b} \\foo x$", "$\\frac{a}{b} \\fo".length);
+  assert.deepEqual(await errs(), [], "the command under the caret waits");
+  await reset("$x^$", 1);
+  assert.deepEqual((await errs()).map(([t]) => t), ["^"]);
+  await reset("$x^$", 3);
+  assert.deepEqual(await errs(), [], "a half-typed tail at the caret is not flagged");
+
   const live = "$$\n" + long + "\n$$";
   await reset(live, live.length - 3);
   const typingStart = performance.now();
@@ -175,6 +200,17 @@ try {
     }
     await page.evaluate(() => window.preview("", { left: innerWidth - 12, top: innerHeight - 18, bottom: innerHeight }, true));
     await contained(".latexAcPopup");
+  }
+  // The caret mark is a bar in text mode too: inside \text{…} it once showed
+  // as red "\vert" source, which KaTeX doesn't flag as an error.
+  const textArg = String.raw`a+\text{, independent of }J`;
+  for (const [caret, bar] of [[textArg.indexOf("}"), "|"], [textArg.length, "∣"]]) {
+    await page.evaluate(([tex, caret]) => window.preview(tex, { left: 40, top: 100, bottom: 118 }, false, caret), [textArg, caret]);
+    const shown = await page.locator(".mathPreviewTip").evaluate((el) => ({
+      marks: [...el.querySelectorAll('[style*="#3b82f6"]')].map((s) => s.textContent),
+      errors: el.querySelectorAll('.katex-error, [style*="#cc0000"]').length,
+    }));
+    assert.deepEqual(shown, { marks: [bar], errors: 0 }, `caret mark at ${caret}`);
   }
   await page.evaluate((tex) => window.preview(tex, { left: 880, top: 600, bottom: 618 }), long);
   await page.setViewportSize({ width: 320, height: 200 });

@@ -5,14 +5,36 @@
 #            directory on ./data — that
 #            directory IS the secret (signing keys, token hashes): back it up
 #            encrypted, never share it.
+#   share    the free share host: a Gamma (ghcr.io/tim4431/gamma) in cloud
+#            mode holding every free account's published pages, its data on
+#            ./share-data and its settings in share.env (share.env.example).
+#            Reached only through caddy (no host port), whose
+#            X-Forwarded-For it believes on this project's network (its
+#            subnet pinned below). It runs main's :latest, like the demo,
+#            kept current by the watchtower service below.
+#   watchtower  polls GHCR every hour and recreates `share` when a merge
+#            has published a new :latest, as demo/compose.yml does for the
+#            demo.
 #   caddy    TLS on the host's own 80/443 with its internal certificate
 #            (`tls internal`; Cloudflare holds the public one), for a host
 #            with a public address (a VPS). The DNS record for the hostname
-#            in .env (CADDY_HOST) must point at the host.
+#            in .env (CADDY_HOST) must point at the host. Caddy also joins
+#            the external network `gamma-edge`, where the public demo — its
+#            own compose project, cloud/deploy/demo/ — answers as
+#            `gamma-demo`. Create that network once per host before the
+#            first `up` (`docker network create --subnet 10.202.0.0/24
+#            gamma-edge` — the demo trusts that subnet, demo/README.md):
+#            this file refuses to start without it. It joins `gamma-fleet`
+#            as well, where every hosted server answers as
+#            `gamma-<label>` (`docker network create --subnet
+#            10.203.0.0/24 gamma-fleet`, once per host, same rule).
 #
-# Variants layered with -f: compose.tunnel.yml replaces caddy with a
-# Cloudflare Tunnel (no open port; a NAS); compose.build.yml builds the
-# image from a copy of the source in ./src instead of pulling it.
+# The fleet agent that starts those hosted servers is not a service here: it
+# is its own compose project, cloud/fleet/deploy/ (/root/Container/gamma-fleet/
+# on the VPS), which shares only the gamma-fleet network with this one.
+#
+# Layered with -f, compose.build.yml builds the account image from a copy
+# of the source in ./src instead of pulling it.
 
 services:
   account:
@@ -23,6 +45,44 @@ services:
       - ./data:/data
     ports:
       - "127.0.0.1:9002:9002"
+
+  share:
+    image: ghcr.io/tim4431/gamma:latest
+    restart: unless-stopped
+    env_file: share.env
+    labels:
+      com.centurylinklabs.watchtower.enable: "true"
+      com.centurylinklabs.watchtower.scope: share
+    environment:
+      # Caddy reaches it over this project's network, whose subnet is
+      # pinned below: its X-Forwarded-For (the visitor, from
+      # CF-Connecting-IP) is believed, anyone else's is not (the image
+      # trusts loopback only).
+      FORWARDED_ALLOW_IPS: 10.201.0.0/24
+    volumes:
+      - ./share-data:/data
+    depends_on:
+      - account
+
+  # Keeps the share host on main's newest image: Watchtower polls GHCR
+  # every hour, pulls a new :latest and recreates `share`, which upgrades
+  # ./share-data as it starts (snapshot first). It touches only containers
+  # with both labels above: never `account` (a branch build, also :latest)
+  # or caddy. The scope keeps it apart from the demo's Watchtower on this
+  # host: two unscoped ones would both update every labelled container, and
+  # each would remove the other when it starts. A compose.override.yml
+  # naming a sha-<short> tag for `share` is a rollback pin (the
+  # update-share-host skill): Watchtower follows the tag the container runs,
+  # and a sha- tag never moves. The image is the maintained fork of
+  # Watchtower, pinned to its major version; it holds the Docker socket,
+  # which is root on this host.
+  watchtower:
+    container_name: gamma-share-watchtower
+    image: nickfedor/watchtower:1
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    command: --cleanup --label-enable --scope share --interval 3600
+    restart: unless-stopped
 
   caddy:
     image: caddy:2-alpine
@@ -36,9 +96,31 @@ services:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy-data:/data
       - caddy-config:/config
+    networks:
+      - default
+      - edge
+      - fleet
     depends_on:
       - account
+      - share
 
 volumes:
   caddy-data:
   caddy-config:
+
+networks:
+  # Pinned so the share host can trust exactly it (FORWARDED_ALLOW_IPS).
+  default:
+    ipam:
+      config:
+        - subnet: 10.201.0.0/24
+  edge:
+    name: gamma-edge
+    external: true
+  # The hosted servers' network, created by hand with a pinned subnet
+  # (10.203.0.0/24) that each server trusts for X-Forwarded-For. External,
+  # so a `docker compose down` here never tries to remove it from under
+  # the running servers, which the fleet agent's own project starts on it.
+  fleet:
+    name: gamma-fleet
+    external: true

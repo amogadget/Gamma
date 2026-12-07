@@ -14,7 +14,7 @@ block you can nest, link, search, and share.
 
 Everything is stored on your own computer, in a local workspace on your
 disk. If you also run a Gamma server (on a NAS or a VPS), the app opens it
-as a second workspace and switches between them from the toolbar.
+next to your local one and switches between them from the toolbar.
 
 READ AND ANNOTATE
 • Open a paper by dropping in a PDF or pasting a link (arXiv, DOI, or a
@@ -25,6 +25,8 @@ READ AND ANNOTATE
   the PDF back to it.
 • Highlights already saved in the file by other PDF readers are imported as
   blocks too.
+• Draw on the page with a stylus or the mouse, and type text boxes onto it.
+  Strokes and boxes are notes as well, and export into an annotated PDF.
 • Citations in the PDF are clickable: jump to the reference, and fetch a
   cited arXiv or DOI paper into your library with one click.
 • On open, the title, authors, and venue are resolved automatically. One
@@ -35,17 +37,19 @@ TAKE NOTES
   and a plain page are edited the same way: Enter for a new block, Tab to
   nest, drag to reorder, one undo history for the whole page.
 • Live preview while you type: Markdown, LaTeX math ($…$ and $$…$$), code
-  blocks, callouts, and tables render in place while the block you are on
-  stays raw. Math gets bracket coloring and \command autocomplete.
+  blocks, callouts, tables, and Mermaid diagrams render in place while the
+  block you are on stays raw. Math gets bracket coloring and \command autocomplete.
 • Link pages with [[page]] mentions and embed blocks with ![[block]] embeds
   that edit the source in place.
 • Paste images and tables straight into a note. Tables are edited cell by
   cell, and images can be captioned and resized in place.
 
 ORGANIZE AND SEARCH
-• Labels are flat tags (an author, a keyword) that filter with one click.
-• Folders are a topic hierarchy built from the paths you use, such as
-  qc/neutral-atom. One paper can live in several folders.
+• Labels are words you'll search for, such as pdh or a lab's name. One
+  click lists every paper that has one.
+• Folders are labels that nest, for a topic or a talk, such as
+  Quantum computing / Neutral atom or gm1. One paper can sit in several
+  folders without a copy.
 • Search finds titles, notes, highlights, and the full text of every PDF at
   once, with match-case, whole-word, and regex options. Opening a hit lights
   the matches up on the page.
@@ -61,11 +65,13 @@ ASK AN AI ABOUT YOUR PAPERS (optional)
 
 SHARE AND MOVE YOUR DATA
 • Share an annotated paper by link, with view or edit rights per person.
+• On a Gamma server, people edit the same page together, live: changes and
+  named cursors appear as they type, even in the same block.
 • Import Logseq PDF exports and Zotero libraries with their annotations, and
   Markdown or Notion exports as notes.
 • Export a zip of all your data at any time and restore it on another
   computer or server.
-• The Gamma Connector browser extension (a separate download) saves the
+• The Gamma Connector browser extension (from the Chrome Web Store) saves the
   paper you are reading into Gamma from the arXiv, DOI, or publisher tab.
 
 Gamma is open source: https://github.com/tim4431/Gamma
@@ -73,6 +79,7 @@ Gamma is open source: https://github.com/tim4431/Gamma
 ## Product features (Partner Center bullets, one per line)
 
 - Highlight PDFs: text or box highlights, colors, and comments, each stored as a note block
+- Draw with a stylus or the mouse, and type text boxes on the page
 - Outliner notes with live Markdown and LaTeX preview, code blocks, callouts, and tables
 - Open papers by arXiv, DOI, or publisher link; metadata, BibTeX, and citations resolved automatically
 - Clickable citations: jump to the reference and fetch the cited paper in one click
@@ -80,8 +87,9 @@ Gamma is open source: https://github.com/tim4431/Gamma
 - Search notes, highlights, and the full text of every PDF at once
 - Optional AI chat about your papers using your own Anthropic, OpenAI, or ChatGPT account
 - Share an annotated paper by link with view or edit rights
+- Edit a page together, live, on a Gamma server
 - Import from Logseq and Zotero; export everything as a zip
-- Local workspaces on your disk, plus any Gamma server you host as another workspace
+- Local workspaces on your disk, plus any Gamma server you host, switched from the toolbar
 
 ## Short description / search terms
 

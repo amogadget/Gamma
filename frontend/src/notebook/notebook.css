@@ -1,0 +1,105 @@
+/* --- Notebooks (notebook/NotebookViewer.jsx, docs/dev/notebooks.md) --------- */
+/* The sheets sit on the viewer's surface like PDF pages; the paper is the
+   sheet's own colour whatever the theme (it is part of the document). */
+.nbViewer {
+  position: absolute;
+  inset: 0;
+  overflow: auto;
+  background: var(--bg-input);
+  overscroll-behavior: contain;
+}
+[data-theme="gamma-dark"] .nbViewer { background: var(--bg-deeper); }
+.nbColumn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  width: max-content;
+  min-width: 100%;
+  box-sizing: border-box;
+  /* The pinch preview's transform target. Origin 0 0 = the column's top-left,
+     which sits at content (0,0) as the scroller's only child — what the
+     gesture math in shared/lib/viewerZoom.js assumes. */
+  transform-origin: 0 0;
+}
+/* The column's zoom (shared/lib/viewerZoom.js SCALE_VAR, which app.css
+   explains), which a sheet sizes with. Only the viewer's sheets: the one a
+   note draws (NoteSheet.jsx) is sized in px. */
+.nbColumn > .nbSheet { --viewer-scale: inherit; }
+.nbSheet {
+  position: relative;
+  flex: none;
+  box-shadow: var(--shadow-2);
+  border-radius: 2px;
+  touch-action: manipulation;
+}
+.nbViewer.inkArmed .nbSheet { cursor: crosshair; }
+.nbViewer.inkTouchDraw .nbSheet { touch-action: none; }
+.nbSheet.inkHovering { cursor: none; }
+/* Dark paper (notebook.js paperIsDark): a highlighter multiplied into it
+   would all but vanish, so it is drawn over the paper as it is. */
+.nbSheet[data-paper="dark"] [data-blend="multiply"] { mix-blend-mode: normal; }
+/* Over a faded picture the two blends share it, as on a dark page (app.css). */
+.nbSheet[data-paper="dark"] .inkPictureMask { opacity: var(--picture-opacity, 1); }
+.nbPaper {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: 2px;
+}
+.nbSheetNo {
+  position: absolute;
+  right: 8px;
+  bottom: 6px;
+  z-index: 1;
+  font-size: var(--fs-2xs);
+  color: #8a8f98; /* ds-allow: on the paper, which keeps its own colour in every theme */
+  pointer-events: none;
+}
+/* "Add page" under the last sheet: a `uiBtn ghost` as wide as that sheet
+   (the width is inline); only its place in the column is set here. */
+.nbAddSheet { flex: none; }
+
+/* The paper menu: under the viewer's control column, like the ink strip. */
+.nbPaperMenu {
+  position: absolute;
+  z-index: calc(var(--z-dock) + 1);
+  top: 8px;
+  right: 56px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 10px 10px;
+  width: max-content;
+  max-width: calc(100% - 80px);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  font-size: var(--fs-xs);
+}
+[data-scheme="light"] .nbPaperMenu { box-shadow: var(--shadow-2); }
+.nbPaperHead { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-weight: 600; }
+.nbPaperRow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.nbPaperLabel { min-width: 76px; color: var(--text-secondary); }
+.nbPaperColors { display: inline-flex; gap: 6px; }
+.nbPaperSwatch { width: 22px; height: 22px; border: 1px solid var(--border); }
+.nbPaperActions { display: flex; gap: 6px; flex-wrap: wrap; padding-top: 4px; border-top: 1px solid var(--border-subtle); }
+
+/* The notes: a sheet's row reads as the page it stands for. */
+.blockSheetLabel { color: var(--text-tertiary); font-size: var(--fs-xs); }
+
+/* A page among a note's blocks (notebook/NoteSheet.jsx): the paper fitted
+   to the column. Its tools sit at the top right of the block, on its header
+   line rather than over the handwriting (the title keeps clear of them), the
+   paper menu opens in the flow above the paper, and "+" sits under it. */
+.noteSheet { display: block; width: 100%; margin: 6px 0 2px; }
+.noteSheet .nbSheet { margin: 0 auto; }
+.noteSheet.inkArmed .nbSheet { cursor: crosshair; }
+.noteSheet.inkTouchDraw .nbSheet { touch-action: none; }
+.blockBody:has(> .noteSheet) { position: relative; }
+/* The title's line is as tall as the tools beside it, so they stay above the paper. */
+.blockBody:has(> .noteSheet) > :is(.blockRendered, .blockEditor) { min-height: var(--ctl-icon-btn); padding-right: calc(4 * var(--ctl-icon-btn) + 8px); }
+.noteSheetBar { position: absolute; top: 0; right: 0; display: flex; align-items: center; gap: 2px; }
+.noteSheetFoot { display: flex; justify-content: flex-end; padding-top: 4px; }
+.noteSheet .nbPaperMenu { position: static; margin: 0 0 6px auto; max-width: 100%; }

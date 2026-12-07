@@ -1,9 +1,11 @@
+import pathlib
+import time
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
 import pytest
 
-from conftest import login, make_user, workspace_of
+from conftest import account_of, login, make_user
 from gamma import backup_schedule as tasks, ws_backup
 from gamma.routers.backup_tasks import TaskInput
 
@@ -11,12 +13,14 @@ from gamma.routers.backup_tasks import TaskInput
 @pytest.fixture
 def workspace(tmp_path, monkeypatch, client):
     monkeypatch.setattr(tasks.config, 'BACKUPS_DIR', tmp_path / 'backups')
+    # These tests call run_due themselves; "Run now" must not also wake the app's live loop.
+    monkeypatch.setattr(tasks, '_wake', lambda: None)
     return make_user('scheduled_owner', 'schedulepass1')
 
 
 def create(ws, **changes):
     data = TaskInput(name='Nightly research', workspaces=[ws], **changes).model_dump()
-    return tasks.save('scheduled_owner', data)
+    return tasks.save(account_of('scheduled_owner'), data)
 
 
 @pytest.mark.parametrize('cron,expected', [
@@ -91,8 +95,36 @@ def test_task_retention_catchup_and_manual_isolation(workspace, monkeypatch):
     with pytest.raises(ws_backup.BackupError):
         ws_backup.create(workspace, label='manual-full')
     before = ws_backup.list_backups(workspace)
-    tasks.mutate('scheduled_owner', count['id'], 'delete')
+    tasks.mutate(account_of('scheduled_owner'), count['id'], 'delete')
     assert ws_backup.list_backups(workspace) == before
+
+
+def test_run_now_wakes_the_running_scheduler(tmp_path, monkeypatch, client):
+    # The app's own loop (started by `client`), not a run_due call: Run now
+    # must not wait for the next 30 s round.
+    monkeypatch.setattr(tasks.config, 'BACKUPS_DIR', tmp_path / 'backups')
+    task = create(make_user('scheduled_owner', 'schedulepass1'), enabled=False)
+    tasks.mutate(account_of('scheduled_owner'), task['id'], 'run')
+    deadline = time.monotonic() + 10
+    while tasks.read(task['id'])['state'] != 'finished' and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert tasks.read(task['id'])['state'] == 'finished'
+
+
+def test_write_waits_out_a_reader_holding_the_file(workspace, monkeypatch):
+    # Windows: replacing a task file fails while list_tasks is reading it.
+    task = create(workspace, enabled=False)
+    real, refusals = pathlib.Path.replace, []
+
+    def replace(self, target):
+        if len(refusals) < 2:
+            refusals.append(target)
+            raise PermissionError(5, 'Access is denied')
+        return real(self, target)
+
+    monkeypatch.setattr(pathlib.Path, 'replace', replace)
+    tasks.mutate(account_of('scheduled_owner'), task['id'], 'run')
+    assert len(refusals) == 2 and tasks.read(task['id'])['state'] == 'queued'
 
 
 def test_run_now_paused_and_regular_schedule_preserved(workspace, monkeypatch):
@@ -101,14 +133,18 @@ def test_run_now_paused_and_regular_schedule_preserved(workspace, monkeypatch):
     task = create(workspace, enabled=False)
     tasks.run_due(at)
     assert ws_backup.list_backups(workspace) == []
-    tasks.mutate('scheduled_owner', task['id'], 'run')
+    tasks.mutate(account_of('scheduled_owner'), task['id'], 'run')
     assert tasks.read(task['id'])['state'] == 'queued'
     tasks.run_due(at)
     state = tasks.read(task['id'])
     assert state['state'] == 'finished' and state['next_run'] is None
     assert len(ws_backup.list_backups(workspace)) == 1
+    # What the run made, for the table's Last run cell.
+    result = state['last_result']
+    assert result['snapshots'] == 1 and result['bytes'] == ws_backup.list_backups(workspace)[0]['size_bytes']
+    assert result['seconds'] >= 0
     enabled = create(workspace)
-    tasks.mutate('scheduled_owner', enabled['id'], 'run')
+    tasks.mutate(account_of('scheduled_owner'), enabled['id'], 'run')
     tasks.run_due(at)
     assert tasks.read(enabled['id'])['next_run'] == enabled['next_run']
 
@@ -129,7 +165,7 @@ def test_failure_preserves_old_snapshots_and_retries(workspace, monkeypatch):
     state = tasks.read(task['id'])
     assert state['state'] == 'failed' and state['last_error'] == 'Disk is full'
     assert state['next_run'] == (at + timedelta(hours=1)).isoformat()
-    assert state['last_success'] is None
+    assert state['last_success'] is None and 'last_result' not in state
     assert ws_backup.info(workspace, existing['name'])
     monkeypatch.setattr(ws_backup, 'create', original)
     tasks.run_due(at + timedelta(hours=1))
@@ -153,4 +189,4 @@ def test_multiple_targets_dynamic_scope_and_revocation(workspace, monkeypatch):
     assert 'no longer owns' in tasks.read(selected['id'])['last_error']
     assert not any(b['task_id'] == selected['id'] for b in ws_backup.list_backups(workspace))
     data = {k: v for k, v in selected.items() if k in TaskInput.model_fields}
-    assert not tasks.save('scheduled_owner', {**data, 'enabled': False}, selected['id'])['enabled']
+    assert not tasks.save(account_of('scheduled_owner'), {**data, 'enabled': False}, selected['id'])['enabled']

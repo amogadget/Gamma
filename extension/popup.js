@@ -1,17 +1,84 @@
-import { api, getSettings, login, normalizeServer, originPattern, setSettings } from "./api.js";
+import {
+  api, currentWorkspace, defaultFolder, getSettings, login, normalizeServer, originPattern, removeServer, setSettings,
+} from "./api.js";
+import { renderServerList } from "./serverList.js";
 import { connectPublisher, describeSession, publisherHost, publisherRoot } from "./publisherSessions.js";
+import { chipField, folderChipField, icon, workspacePicker } from "./ui.js";
 
 const $ = (id) => document.getElementById(id);
 const show = (id, on = true) => $(id).classList.toggle("hidden", !on);
 
 let tab = null;
 let state = null;
-let picker = { folders: [], labels: [] };  // from GET /api/library/folders
-let folderValue = "";                      // "" = library root, "__new__" = the new-folder input
-let labelTags = [];                        // committed label chips; #labels holds the fragment being typed
-let labelSelIdx = -1;                      // keyboard selection in the label suggestion menu
+let workspaceSelect = null;                // the workspace picker (ui.js); "" = the account's default
+let folderField = null;                    // the folder field (folderChipField): one chip, none = the library root
+let labelField = null;                     // the labels field (chipField): a chip per label
+let labelNames = [];                       // the library's labels (GET /api/library/folders), suggested as you type
+let undoable = "";                         // the page a save on this tab made, which Undo takes back
+let clipMode = "article";                  // how a page naming no paper saves: article, selection or link
+let hasSelection = false;                  // whether text is selected on the tab (the Selection mode)
+let pickedMode = "";                       // the mode picked in this popup, kept across its refreshes
 let pub = null;                            // publisher sessions: the worker's `publisher-status` answer
 let cookieTimer = 0;                       // the cookie button's "done" flash
+let serverBusy = false;
+let serverTrigger = null;
+
+function closeServerMenu(focus = false) {
+  show("server-menu", false);
+  if (serverTrigger) {
+    serverTrigger.setAttribute("aria-expanded", "false");
+    if (focus) serverTrigger.focus();
+  }
+}
+
+async function openServerMenu(trigger) {
+  if (serverBusy) return;
+  if (serverTrigger === trigger && !$("server-menu").classList.contains("hidden")) {
+    closeServerMenu(true);
+    return;
+  }
+  closeServerMenu();
+  closeDrawer();
+  serverTrigger = trigger;
+  const settings = await getSettings();
+  renderServerList($("server-list"), settings, {
+    select: (origin) => changeServer(origin),
+    remove: (origin) => changeServer(origin, true),
+  });
+  trigger.closest(".foot").before($("server-menu"));
+  trigger.setAttribute("aria-expanded", "true");
+  show("server-menu");
+  show("server-error", false);
+  ($("server-list").querySelector('[aria-pressed="true"]') || $("server-list").querySelector("button") || $("manage-servers")).focus();
+  trigger.scrollIntoView({ block: "nearest" });
+}
+
+async function changeServer(origin, forget = false) {
+  if (serverBusy) return;
+  serverBusy = true;
+  for (const button of $("server-menu").querySelectorAll("button")) button.disabled = true;
+  try {
+    if (forget) await removeServer(origin);
+    else {
+      const granted = await chrome.permissions.request({ origins: [originPattern(origin)] });
+      if (!granted) throw new Error("Permission to talk to that server was declined.");
+      await setSettings({ server: origin });
+    }
+    closeServerMenu();
+    closeDrawer();
+    $("login-user").value = "";
+    $("login-pass").value = "";
+    show("login-msg", false);
+    await refresh(true);
+    document.querySelector('[id^="view-"]:not(.hidden) [data-server-switch]')?.focus();
+  } catch (err) {
+    $("server-error").textContent = err.message;
+    show("server-error");
+  } finally {
+    serverBusy = false;
+    for (const button of $("server-menu").querySelectorAll("button")) button.disabled = false;
+  }
+}
 
 async function send(msg) {
   const r = await chrome.runtime.sendMessage(msg);
@@ -26,25 +93,6 @@ function hostOf(origin) {
 
 function openPath(path) {
   send({ type: "open", path }).then(() => window.close());
-}
-
-// ---------- icons (mirrors frontend/src/shared/ui/Icons.jsx — 24×24 stroke glyphs) ----------
-
-const ICON_PATHS = {
-  folder: '<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>',
-  folderPlus: '<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/><path d="M12 10v6"/><path d="M9 13h6"/>',
-  tag: '<path d="M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z"/><circle cx="7.5" cy="7.5" r=".5" fill="currentColor"/>',
-  check: '<path d="M20 6 9 17l-5-5"/>',
-  scissors: '<circle cx="6" cy="6" r="3"/><path d="M8.12 8.12 12 12"/><path d="M20 4 8.12 15.88"/><circle cx="6" cy="18" r="3"/><path d="M14.8 14.8 20 20"/>',
-
-  chevronDown: '<path d="m6 9 6 6 6-6"/>',
-  cookie: '<path d="M12 2a10 10 0 1 0 10 10 4 4 0 0 1-5-5 4 4 0 0 1-5-5"/><path d="M8.5 8.5v.01"/><path d="M16 15.5v.01"/><path d="M12 12v.01"/><path d="M11 17v.01"/><path d="M7 14v.01"/>',
-};
-
-function icon(name, cls = "", size = 13, strokeWidth = 2) {
-  const span = document.createElement("span");
-  span.innerHTML = `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${strokeWidth}" stroke-linecap="round" stroke-linejoin="round"${cls ? ` class="${cls}"` : ""}>${ICON_PATHS[name]}</svg>`;
-  return span.firstChild;
 }
 
 // ---------- views ----------
@@ -86,18 +134,119 @@ async function showMain(st) {
 
   renderHead(st);
 
+  showExisting(st);
   $("dot").className = "dot " + (st.hit ? "ok" : c.kind === "none" ? "" : "on");
-  show("existing", !!st.hit);
-  show("found", !st.hit && c.kind !== "none");
-  show("nothing", !st.hit && c.kind === "none");
-  show("clip-row", !c.is_pdf_tab);
+  // A save this tab made, still undoable: the worker keeps the last save
+  // (`last`), and only a page it created is this popup's to take back.
+  undoable = st.hit && st.last && !st.last.existed && st.last.block_id === st.hit.block_id ? st.hit.block_id : "";
+  hasSelection = await pageSelection();
+  // Text selected when the popup opens is what to clip; else the way the
+  // last web clip was made.
+  setMode(pickedMode || (hasSelection ? "selection" : st.settings.webClip === "link" ? "link" : "article"));
+  if (st.hit) showFiled(); else showForm(c);
+  $("nothing-msg").textContent = nothingMessage(c);
+  // A "possible paper" saves the paper its one DOI names; this saves the
+  // page around it instead (a news story, a blog post).
+  show("save-page", c.kind === "maybe" && !st.saving);
+  show("clip", !c.is_pdf_tab);
   show("result", false);
   if (st.saving) { show("progress"); $("progress-text").textContent = st.saving; } else show("progress", false);
   if (st.error) { $("result").className = "msg err"; $("result").textContent = st.error; show("result"); }
+  show("copy-log", !!st.log);
 
-  await fillPickers(st.settings);
+  await fillPickers(st);
   $("pub-auto").checked = st.settings.autoRefreshSessions !== false;
   await loadPublisher(st);
+}
+
+// Why a page shows no paper; the form under it saves the page as a web clip.
+function nothingMessage(c) {
+  if (c.record) return "No PDF or DOI on this page, but its citation tags name a work: the web clip keeps that record.";
+  if (c.dois_in_text > 1) return `This page names ${c.dois_in_text >= 10 ? "many" : c.dois_in_text} papers by DOI, so none of them is taken as its own. Save the page as a web clip instead.`;
+  return "No paper or PDF on this page. Save it as a web clip instead.";
+}
+
+// Whether text is selected on the tab (detect.js answers), which the
+// Selection mode clips.
+async function pageSelection() {
+  try {
+    const r = await chrome.tabs.sendMessage(tab.id, { type: "get-selection" });
+    return !!(r && r.text && r.text.trim());
+  } catch { return false; }
+}
+
+// The web clip's mode (worker.js webClip): the button lit, the action named
+// after it, Selection only with text selected.
+const MODE_ACTIONS = { article: "Save article", selection: "Save selection", link: "Save link" };
+function setMode(mode) {
+  clipMode = mode === "selection" && !hasSelection ? "article" : mode;
+  for (const b of $("mode").querySelectorAll("[data-mode]")) {
+    const on = b.dataset.mode === clipMode;
+    b.classList.toggle("on", on);
+    b.setAttribute("aria-pressed", String(on));
+    if (b.dataset.mode === "selection") {
+      b.disabled = !hasSelection;
+      b.title = hasSelection ? "The text selected on the page, as notes" : "Select text on the page first";
+    }
+  }
+  $("save-anyway").textContent = MODE_ACTIONS[clipMode];
+}
+
+// The page itself, not the paper its one DOI names: what "Save the web page
+// instead" saves (the server makes a page with its web source).
+function pageCandidate(c) {
+  return { kind: "none", source_url: c.source_url || (tab && tab.url) || "", title: c.title || (tab && tab.title) || "",
+           record: c.record || null };
+}
+
+// The main view has two halves, one at a time: the form that files a page
+// into the library, and the page once it is there.
+//
+// The form is the folder and the labels, then the one action under them —
+// *Save to Gamma* for a detected paper; under the notice saying there is
+// none, what of the page to keep (Article, Selection, Link) over the folder
+// and the labels, and the save named after it. A page with no paper on it
+// files like any other, so the fields belong over both. `again` is the form
+// brought back over a page already saved ("Add to another folder…"): the
+// notice has had its say, and the button files that page again, into
+// another folder.
+function showForm(c, again = false) {
+  const clip = c.kind === "none" && !again;
+  show("existing", false);
+  show("nothing", clip);
+  show("found");
+  show("mode-row", clip);
+  show("save", !clip);
+  show("save-anyway", clip);
+}
+
+// The other half: the paper is in the library. Undo shows only for a page a
+// save on this tab made.
+function showFiled() {
+  show("existing");
+  show("undo", !!undoable);
+  show("nothing", false);
+  show("found", false);
+}
+
+// The notice over "Open in Gamma", for a paper the look-up found or a save
+// just filed (`saved`, the save's answer). The head already names the paper,
+// so the notice says only where it is. With one library there is nothing to
+// name; with several, it names the one the workspace row has picked, where
+// picking another looks the paper up there. A save's caveat (no PDF) follows
+// in amber.
+function showExisting(st, saved = null) {
+  const where = (st.workspaces || []).length > 1 ? workspaceName(st) : "your library";
+  $("existing-where").textContent = saved && !saved.existed ? `Saved to ${where}` : `Already in ${where}`;
+  $("existing-note").textContent = saved && saved.note ? ` ${saved.note}` : "";
+  $("existing-msg").className = "msg " + (saved && saved.note ? "warn" : "ok");
+}
+
+// The library saves go to: the chosen workspace, else the account's default.
+function workspaceName(st) {
+  const chosen = currentWorkspace(st.settings);
+  const found = (st.workspaces || []).find((w) => (chosen ? w.id === chosen : w.default));
+  return found ? found.name : "your library";
 }
 
 // ---------- publisher sessions: the footer's cookie button + drawer ----------
@@ -176,7 +325,7 @@ function renderDrawer(st) {
     const h = document.createElement("span"); h.className = "pubRowHost"; h.textContent = s.host;
     const m = document.createElement("span"); m.className = "pubRowMeta"; m.textContent = describeSession(s);
     text.append(h, m);
-    const x = document.createElement("button"); x.type = "button"; x.className = "uiClose"; x.textContent = "×"; x.title = `Disconnect ${s.host}`;
+    const x = document.createElement("button"); x.type = "button"; x.className = "uiClose uiCloseSm"; x.append(icon("x")); x.title = `Disconnect ${s.host}`;
     x.onclick = () => doDisconnectPublisher(st, s.host, x);
     row.append(ic, text, x);
     list.append(row);
@@ -218,7 +367,7 @@ async function doConnectPublisher(st, host, root, session) {
     pub = await send({ type: "publisher-status", force: true });
     cookieState("done", `${host}: session connected`);
     btn.classList.replace("busy", "done");
-    btn.innerHTML = ""; btn.append(icon("check", "", 13, 2.4), document.createTextNode(session ? " Refreshed" : " Connected"));
+    btn.innerHTML = ""; btn.append(icon("check", "", 16, 2), document.createTextNode(session ? " Refreshed" : " Connected"));
     pubMessage(session ? "Session refreshed. Gamma has this journal's current cookies." : "Session connected. Gamma can use it for this journal's PDF downloads.");
     cookieTimer = setTimeout(() => { btn.disabled = false; btn.classList.remove("done"); renderCookie(st); renderDrawer(st); }, 1600);
   } catch (err) {
@@ -245,14 +394,18 @@ async function doDisconnectPublisher(st, host, button) {
 // The head names the paper on THIS tab: the page's own title (meta tags),
 // else the registry record the worker previewed for the detected DOI /
 // arXiv id (a PDF tab has no meta tags), else the library page's title,
-// else the host. The identifier line shows what the detection rests on, the
-// third line the registry's authors · year · venue.
+// else the host. A "possible paper" is the paper its one DOI names, so the
+// registry's title goes first there: under the page's own title (a news
+// story's) the registry's authors would read as the story's. The identifier
+// line shows what the detection rests on, the third line the registry's
+// authors · year · venue.
 function renderHead(st) {
   const c = st.candidate || { kind: "none" };
   const pv = st.preview || null;
   const kindLabel = { pdf: "PDF", arxiv: "arXiv", doi: "DOI", maybe: "possible paper", none: "" }[c.kind] || "";
   const idText = c.arxiv_id ? `arXiv:${c.arxiv_id}` : c.doi ? `doi:${c.doi}` : "";
-  const title = c.title || (pv && pv.title) || (st.hit && st.hit.title)
+  const paperFirst = c.kind === "maybe" && pv && pv.title;
+  const title = (paperFirst ? pv.title : c.title || (pv && pv.title)) || (st.hit && st.hit.title)
     || (c.kind === "none" ? (tab && tab.title) || "This page" : hostOf(c.pdf_url || c.source_url));
   $("title").textContent = title;
   const sub = $("sub");
@@ -272,136 +425,70 @@ function renderHead(st) {
   $("existing-as").textContent = libTitle && norm(libTitle) !== norm(title) ? ` as “${libTitle}”` : "";
 }
 
-// ---------- folder + label pickers (MenuSelect / ctxMenu style, plain JS) ----------
+// ---------- the workspace picker, the folder and label fields ----------
 
-async function fillPickers(settings) {
-  try { const r = await api("/library/folders"); picker = { folders: r.folders || [], labels: r.labels || [] }; }
-  catch { picker = { folders: [], labels: [] }; }
-  const remembered = settings.folder || "";
-  if (remembered && !picker.folders.includes(remembered)) picker.folders.unshift(remembered);
-  folderValue = picker.folders.includes(remembered) ? remembered : "";
-  renderFolderBtn();
-  show("folder-new-row", false);
+// The workspace saves go to, then that library's folders and labels. The
+// workspace row, over every view of the main popup, appears only for an
+// account with a choice to make: the worker already filtered the list to the
+// ones this account can write to.
+async function fillPickers(st) {
+  const settings = st.settings;
+  show("workspace-row", (st.workspaces || []).length > 1);
+  workspaceSelect.set(st.workspaces || [], currentWorkspace(settings));
+  let library = null;
+  try { library = await api("/library/folders"); } catch {}
+  labelNames = library ? library.labels.map((l) => l.name) : [];
+  folderField.load(library && library.folders, defaultFolder(settings));
   // Prefill the options-page default labels only — the last save's labels are
-  // deliberately not remembered (doSave persists just the folder).
-  labelTags = [...new Set((settings.labels || []).map((s) => String(s).trim()).filter(Boolean))];
-  renderLabelTags();
-  $("labels").value = "";
+  // deliberately not remembered (a save remembers just its folder).
+  labelField.set([...new Set((settings.labels || []).map((s) => String(s).trim()).filter(Boolean))].map(labelChip));
 }
 
-function renderFolderBtn() {
-  const btn = $("folder-btn");
-  btn.innerHTML = "";
-  const ic = document.createElement("span"); ic.className = "ctxMenuIcon";
-  ic.appendChild(icon(folderValue === "__new__" ? "folderPlus" : "folder"));
-  const label = document.createElement("span"); label.className = "uiSelectLabel";
-  label.textContent = folderValue === "__new__" ? "New folder…" : (folderValue || "Library root");
-  btn.title = label.textContent;
-  btn.append(ic, label, icon("chevronDown", "uiSelectChev"));
-}
-
-function menuRow(text, iconName, selected, onPick) {
-  const b = document.createElement("button");
-  b.type = "button";
-  b.className = "ctxMenuItem ctxMenuItemIconed";
-  const ic = document.createElement("span"); ic.className = "ctxMenuIcon"; ic.appendChild(icon(iconName));
-  const t = document.createElement("span"); t.className = "ctxMenuText"; t.textContent = text; t.title = text;
-  b.append(ic, t);
-  if (selected) b.appendChild(icon("check", "ctxMenuCheck", 13, 2.4));
-  // mousedown, not click: keeps focus where it is (the labels input relies on this).
-  b.addEventListener("mousedown", (e) => e.preventDefault());
-  b.addEventListener("click", onPick);
-  return b;
-}
-
-function openFolderMenu() {
-  const menu = $("folder-menu");
-  menu.innerHTML = "";
-  const pick = (value) => () => {
-    folderValue = value;
-    renderFolderBtn();
-    show("folder-menu", false);
-    show("folder-new-row", value === "__new__");
-    if (value === "__new__") $("folder-new").focus();
-  };
-  menu.appendChild(menuRow("Library root", "folder", folderValue === "", pick("")));
-  for (const f of picker.folders) menu.appendChild(menuRow(f, "folder", folderValue === f, pick(f)));
-  menu.appendChild(menuRow("New folder…", "folderPlus", folderValue === "__new__", pick("__new__")));
-  show("folder-menu");
-}
-
-// Labels are the app's categoryTag chips: typing "," or Enter commits the
-// fragment as a chip, Backspace on an empty input removes the last one, and
-// the suggestion menu (existing library labels) completes the fragment.
-function addLabelTag(name) {
-  const t = (name || "").trim();
-  if (t && !labelTags.some((l) => l.toLowerCase() === t.toLowerCase())) labelTags.push(t);
-  renderLabelTags();
-}
-
-function renderLabelTags() {
-  const box = $("labels-box");
-  const input = $("labels");
-  for (const chip of box.querySelectorAll(".categoryTag")) chip.remove();
-  for (const t of labelTags) {
-    const chip = document.createElement("span");
-    chip.className = "categoryTag";
-    chip.appendChild(document.createTextNode(t));
-    const x = document.createElement("button");
-    x.type = "button"; x.className = "uiClose"; x.tabIndex = -1; x.textContent = "×"; x.title = `Remove "${t}"`;
-    x.addEventListener("mousedown", (e) => e.preventDefault());
-    x.addEventListener("click", () => { labelTags = labelTags.filter((l) => l !== t); renderLabelTags(); updateLabelMenu(); });
-    chip.appendChild(x);
-    box.insertBefore(chip, input);
+// Up to eight of the library's labels holding the fragment, but those chosen,
+// then a way to a new one: the fragment no label has, or "New label…", naming
+// it in place. That only joins a menu with something else to show: alone it
+// would lie over Save, the next thing down, which takes typed text as it is. A
+// new label is a chip like any; the save makes it by its name.
+function labelSuggestions(fragment, chips, naming) {
+  const frag = fragment.toLowerCase();
+  const chosen = new Set(chips.map((c) => c.value.toLowerCase()));
+  const rows = labelNames.filter((l) => !chosen.has(l.toLowerCase()) && l.toLowerCase().includes(frag)).slice(0, 8).map(labelChip);
+  if (naming !== null) rows.push({ draft: labelChip, placeholder: "Label name", depth: 0, last: true });
+  else if (rows.length && !frag) rows.push({ row: "New label…", icon: "plus", start: "", last: true });
+  else if (rows.length && !chosen.has(frag) && !labelNames.some((l) => l.toLowerCase() === frag)) {
+    rows.push({ ...labelChip(fragment), icon: "plus", row: `New label “${fragment}”` });
   }
+  return rows;
 }
 
-function labelSuggestions() {
-  const frag = $("labels").value.trim().toLowerCase();
-  const chosen = new Set(labelTags.map((l) => l.toLowerCase()));
-  return picker.labels.filter((l) => !chosen.has(l.toLowerCase()) && l.toLowerCase().includes(frag)).slice(0, 8);
-}
+const labelChip = (name) => ({ text: name, value: name, icon: "tag" });
 
-function updateLabelMenu() {
-  const menu = $("label-menu");
-  const items = labelSuggestions();
-  if (labelSelIdx >= items.length) labelSelIdx = items.length - 1;
-  menu.innerHTML = "";
-  if (!items.length) { show("label-menu", false); return; }
-  items.forEach((l, i) => {
-    const row = menuRow(l, "tag", false, () => {
-      addLabelTag(l);
-      $("labels").value = ""; labelSelIdx = -1;
-      $("labels").focus();
-      updateLabelMenu();
-    });
-    if (i === labelSelIdx) row.classList.add("selected");
-    row.addEventListener("mouseenter", () => {
-      labelSelIdx = i;
-      [...menu.children].forEach((el, j) => el.classList.toggle("selected", j === i));
-    });
-    menu.appendChild(row);
-  });
-  show("label-menu");
-}
-
+// As POST /api/clip names it: a folder id, or a typed new folder's path;
+// neither is the library root.
 function chosenFolder() {
-  return folderValue === "__new__" ? $("folder-new").value.trim() : folderValue;
+  const [chip] = folderField.values();
+  return chip ? chip.value : { folder: "", folder_path: "" };
 }
 
 function chosenLabels() {
-  const frag = $("labels").value.trim();  // count an uncommitted fragment too
-  return frag && !labelTags.some((l) => l.toLowerCase() === frag.toLowerCase())
-    ? [...labelTags, frag] : [...labelTags];
+  return labelField.values().map((c) => c.value);
 }
 
 // ---------- actions ----------
 
-async function doSave({ candidate, force } = {}) {
+async function showFailure(err) {
+  $("result").className = "msg err";
+  $("result").textContent = err.message;
+  show("result");
+  if (err.status === 401) { state = await send({ type: "auth-changed" }); showLogin(state); }
+}
+
+async function doSave({ candidate, force, asPage = false, mode = "link" } = {}) {
   const c = candidate || state.candidate;
-  const folder = chosenFolder();
+  const folder = chosenFolder();  // the worker remembers it once the save succeeds
+  const make = folderField.owed();
   const labels = chosenLabels();
-  $("save").disabled = true; $("save-anyway").disabled = true;
+  $("save").disabled = true; $("save-anyway").disabled = true; $("save-page").disabled = true;
   show("result", false);
   show("progress"); $("progress-text").textContent = "starting…";
   try {
@@ -409,32 +496,71 @@ async function doSave({ candidate, force } = {}) {
     // fallback when the server can't get past a paywall) — secure the host
     // permission while we still have the user's click. Best-effort: normally
     // <all_urls> is already granted and this resolves silently.
-    const fetchUrl = c.pdf_url || (c.is_pdf_tab ? c.source_url : "");
-    if (fetchUrl) { try { await chrome.permissions.request({ origins: [originPattern(new URL(fetchUrl).origin)] }); } catch {} }
-    // Remember the folder for next time; labels are per-paper, so they are
-    // NOT persisted — the next popup starts from the options-page defaults.
-    await setSettings({ folder });
-    const out = await send({ type: "save", tabId: tab.id, candidate: c, folder, labels, source_url: force ? (tab && tab.url) : undefined });
+    const fetchUrls = ["pdf", "arxiv", "doi"].includes(c.kind) ? [c.pdf_url, c.source_url] : [];
+    const origins = [...new Set(fetchUrls.map((u) => { try { return originPattern(new URL(u).origin); } catch { return ""; } }))]
+      .filter(Boolean);
+    if (origins.length) { try { await chrome.permissions.request({ origins }); } catch {} }
+    const out = await send({ type: "save", tabId: tab.id, candidate: c, ...folder, make, labels, asPage, mode,
+                             source_url: force ? (tab && tab.url) : undefined });
     show("progress", false);
-    const r = $("result");
-    r.className = "msg " + (out.note ? "warn" : "ok");
-    r.innerHTML = "";
-    r.appendChild(document.createTextNode((out.existed ? "Already in your library: " : "Saved: ") + (out.title || "") + (out.note ? ` — ${out.note} ` : " ")));
-    const a = document.createElement("a"); a.href = "#"; a.textContent = "Open in Gamma";
-    a.onclick = (e) => { e.preventDefault(); openPath(out.open_url); };
-    r.appendChild(a);
-    show("result");
-    show("found", false); show("nothing", false);
+    folderField.landed();
+    // The paper is in the library now: the popup reads as it will when
+    // reopened on this tab (as the web page, when that is what was saved).
+    state = { ...state, hit: out, last: out, ...(asPage ? { candidate: c, preview: null } : {}) };
+    show("save-page", state.candidate && state.candidate.kind === "maybe");
+    renderHead(state);
+    showExisting(state, out);
+    // Only a page this save made can be taken back; one the look-up found
+    // was already the user's.
+    undoable = out.existed ? "" : out.block_id;
+    showFiled();
     $("dot").className = "dot ok";
   } catch (err) {
     show("progress", false);
-    $("result").className = "msg err";
-    $("result").textContent = err.message;
-    show("result");
-    if (err.status === 401) { state = await send({ type: "auth-changed" }); showLogin(state); }
+    await showFailure(err);
   } finally {
-    $("save").disabled = false; $("save-anyway").disabled = false;
+    $("save").disabled = false; $("save-anyway").disabled = false; $("save-page").disabled = false;
   }
+}
+
+// Undo: the page this popup's save made goes to Recently deleted (the
+// worker, so a popup closing mid-way doesn't lose it), and the view goes
+// back to the form it was saved from — the folder and labels still as they
+// were, to save again somewhere else. A page the look-up found is never
+// offered, so Undo can only take back what this tab put there.
+async function doUndo() {
+  const btn = $("undo");
+  btn.disabled = true;
+  show("result", false);
+  try {
+    await send({ type: "undo-save", tabId: tab.id, blockId: undoable });
+    undoable = "";
+    state = { ...state, hit: null, last: null };
+    const c = state.candidate || { kind: "none" };
+    showForm(c);
+    $("dot").className = "dot " + (c.kind === "none" ? "" : "on");
+    const r = $("result");
+    r.className = "msg ok";
+    r.textContent = "Undone — the page is in Recently deleted.";
+    show("result");
+  } catch (err) {
+    await showFailure(err);
+  } finally { btn.disabled = false; }
+}
+
+// The tab's last save, step by step (worker.js keepLog), onto the clipboard
+// for a bug report.
+async function copyLog() {
+  const k = `tab:${tab.id}`;
+  const text = ((await chrome.storage.session.get(k))[k] || {}).log || "";
+  const btn = $("copy-log");
+  try {
+    await navigator.clipboard.writeText(text);
+    btn.replaceChildren(icon("check", "", 14, 2), document.createTextNode("Copied"));
+  } catch (err) {
+    btn.replaceChildren(document.createTextNode(`Couldn't copy: ${err.message}`));
+  }
+  setTimeout(() => btn.replaceChildren(icon("copy"), document.createTextNode("Copy the save log")), 1600);
 }
 
 async function doClip() {
@@ -492,65 +618,79 @@ document.addEventListener("DOMContentLoaded", async () => {
   if (wanted) { try { tab = await chrome.tabs.get(Number(wanted)); } catch {} }
   if (!tab) [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   for (const g of document.querySelectorAll(".gearBtn")) {
-    g.innerHTML = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-gear"/></svg>';
+    g.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-gear"/></svg>';
     g.onclick = () => chrome.runtime.openOptionsPage();
   }
+  for (const button of document.querySelectorAll("[data-server-switch]")) {
+    button.appendChild(icon("chevronDown"));
+    button.onclick = () => openServerMenu(button);
+    button.addEventListener("keydown", (event) => {
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        event.preventDefault();
+        openServerMenu(button);
+      }
+    });
+  }
+  $("manage-servers").onclick = () => chrome.runtime.openOptionsPage();
   $("setup-connect").onclick = doConnect;
   $("setup-server").addEventListener("keydown", (e) => { if (e.key === "Enter") doConnect(); });
   $("login-form").addEventListener("submit", doLogin);
   $("login-btn").onclick = doLogin;
   $("offline-retry").onclick = () => refresh(true);
-  $("folder-btn").onclick = () => { $("folder-menu").classList.contains("hidden") ? openFolderMenu() : show("folder-menu", false); };
-  $("labels-box").addEventListener("pointerdown", (e) => {
-    if (e.target === $("labels-box")) { e.preventDefault(); $("labels").focus(); }
-  });
-  $("labels").addEventListener("input", () => {
-    const val = $("labels").value;
-    if (val.includes(",")) {
-      const parts = val.split(",");
-      for (const p of parts.slice(0, -1)) addLabelTag(p);
-      $("labels").value = parts[parts.length - 1].trimStart();
-    }
-    labelSelIdx = -1;
-    updateLabelMenu();
-  });
-  $("labels").addEventListener("keydown", (e) => {
-    const items = labelSuggestions();
-    if (e.key === "ArrowDown" && items.length) {
-      e.preventDefault(); labelSelIdx = Math.min(labelSelIdx + 1, items.length - 1); updateLabelMenu();
-    } else if (e.key === "ArrowUp" && !$("label-menu").classList.contains("hidden")) {
-      e.preventDefault(); labelSelIdx = Math.max(labelSelIdx - 1, -1); updateLabelMenu();
-    } else if (e.key === "Enter") {
-      e.preventDefault();
-      addLabelTag(labelSelIdx >= 0 && labelSelIdx < items.length ? items[labelSelIdx] : $("labels").value);
-      $("labels").value = ""; labelSelIdx = -1;
-      updateLabelMenu();
-    } else if (e.key === "Backspace" && !$("labels").value && labelTags.length) {
-      labelTags.pop(); renderLabelTags(); updateLabelMenu();
-    }
-  });
-  $("labels").addEventListener("focus", updateLabelMenu);
-  $("labels").addEventListener("blur", () => { labelSelIdx = -1; show("label-menu", false); });
+  folderField = folderChipField({ box: $("folder-box"), input: $("folder"), menu: $("folder-menu"), onError: showFailure });
+  // The other library has its own folders and labels, and its own answer to
+  // "already saved?" — look this tab up again there.
+  workspaceSelect = workspacePicker($("workspace-btn"), $("workspace-menu"), folderField, () => refresh());
+  labelField = chipField({ box: $("labels-box"), input: $("labels"), menu: $("label-menu"), separator: ",",
+                           suggest: labelSuggestions, fromText: labelChip });
   document.addEventListener("pointerdown", (e) => {
-    if (!e.target.closest("#folder-wrap")) show("folder-menu", false);
-    if (!e.target.closest("#labels-wrap")) show("label-menu", false);
+    if (!e.target.closest("#server-menu, [data-server-switch]")) closeServerMenu();
   });
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") { show("folder-menu", false); show("label-menu", false); closeDrawer(); }
+    if (e.key === "Escape" && !$("server-menu").classList.contains("hidden")) closeServerMenu(true);
+    if (e.key === "Escape") closeDrawer();
   });
+  // A paper's save, or a page already saved filed again: nothing to clip.
   $("save").onclick = () => doSave();
-  $("save-anyway").onclick = () => doSave({ candidate: { kind: "none", source_url: tab.url, title: tab.title }, force: true });
+  $("save-anyway").onclick = () => doSave({ candidate: { kind: "none", source_url: tab.url, title: tab.title,
+                                                         record: (state.candidate && state.candidate.record) || null },
+                                             force: true, mode: clipMode });
+  // The story around a "possible paper", clipped the way web pages last were.
+  $("save-page").onclick = () => doSave({ candidate: pageCandidate(state.candidate || {}), asPage: true,
+                                          mode: hasSelection ? "selection" : state.settings.webClip });
+  // A mode picked is the way web pages are clipped from then on (the
+  // shortcut, the context menu), but a selection, which is this page's alone.
+  for (const b of $("mode").querySelectorAll("[data-mode]")) {
+    b.onclick = () => {
+      setMode(b.dataset.mode);
+      pickedMode = clipMode;
+      if (clipMode !== "selection") { state.settings.webClip = clipMode; setSettings({ webClip: clipMode }).catch(() => {}); }
+    };
+  }
+  $("save-page").append(icon("globe"), document.createTextNode("Save the web page instead"));
   $("open-existing").onclick = () => openPath(state.hit.open_url);
-  $("refile").onclick = () => { show("existing", false); show("found"); };
+  $("refile").onclick = () => showForm(state.candidate || { kind: "none" }, true);
+  $("refile").append(icon("folderPlus"), document.createTextNode("Add to another folder…"));
+  $("undo").onclick = doUndo;
+  $("undo").append(icon("undo"), document.createTextNode("Undo this save"));
   $("clip").onclick = doClip;
-  $("clip").append(icon("scissors", "", 12, 2), document.createTextNode("Clip selected text"));
-  $("cookie-glyph").appendChild(icon("cookie", "", 16, 2));
-  $("drawer-icon").appendChild(icon("cookie", "", 15, 2));
+  $("clip").append(icon("scissors"), document.createTextNode("Clip selected text"));
+  $("copy-log").onclick = copyLog;
+  $("copy-log").append(icon("copy"), document.createTextNode("Copy the save log"));
+  $("cookie-glyph").appendChild(icon("cookie", "", 16));
+  $("drawer-icon").appendChild(icon("cookie"));
   $("cookie-btn").onclick = () => { $("cookie-drawer").classList.contains("hidden") ? openDrawer(state) : closeDrawer(); };
   $("cookie-close").onclick = closeDrawer;
   $("pub-auto").addEventListener("change", () => setSettings({ autoRefreshSessions: $("pub-auto").checked }));
   // Progress written by the worker while a save runs (even if this popup was reopened).
   chrome.storage.onChanged.addListener((changes, area) => {
+    if (area === "sync" && (changes.server || changes.servers) && !serverBusy) {
+      closeServerMenu();
+      closeDrawer();
+      $("login-user").value = "";
+      $("login-pass").value = "";
+      refresh(true).catch(() => {});
+    }
     if (area !== "session" || !tab) return;
     // The worker refreshed a journal session in the background while the popup is open.
     if (changes["publisher:auto"] && state && pub && pub.supported) loadPublisher(state, true);
@@ -558,6 +698,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     if (!ch || !ch.newValue) return;
     const st = ch.newValue;
     if (st.saving) { show("progress"); $("progress-text").textContent = st.saving; }
+    if (st.log) show("copy-log");
     // The registry preview lands after the popup opened — show it.
     if (st.preview && state && !state.preview && state.candidate && st.candidate
         && st.candidate.source_url === state.candidate.source_url) {

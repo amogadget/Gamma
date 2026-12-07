@@ -3,7 +3,7 @@ clients can show progress), saves a local copy only on a complete download,
 and rejects non-PDF upstreams. Upstream fetches are faked — no network."""
 
 import hashlib
-from conftest import workspace_of
+from conftest import workspace_of, guest_name
 import io
 
 import gamma.routers.pdf as pdf_mod
@@ -72,7 +72,7 @@ def test_proxy_save_writes_complete_file_then_redirects(guest, monkeypatch):
     r = guest.get("/api/pdf", params={"source_url": url, "save": "1"})
     assert r.status_code == 200
     assert r.content == PDF_BYTES
-    saved = ws_uploads_dir(workspace_of("guest")) / f"{doc_id}.pdf"
+    saved = ws_uploads_dir(workspace_of(guest_name())) / f"{doc_id}.pdf"
     assert saved.read_bytes() == PDF_BYTES
     # Second request must not hit upstream at all: it redirects to the saved copy.
     monkeypatch.setattr(pdf_mod, "guarded_urlopen", None)
@@ -162,6 +162,17 @@ def test_resolve_pdf_bare_arxiv_doi_goes_to_arxiv(guest, monkeypatch):
     r = guest.post("/api/resolve-pdf", json={"source_url": "10.48550/arXiv.2301.12345"})
     assert r.status_code == 200, r.text
     assert r.json()["source_url"] == "https://arxiv.org/pdf/2301.12345"
+
+
+def test_resolve_pdf_arxiv_html_page_goes_to_its_pdf(guest, monkeypatch):
+    """arXiv's HTML rendering (/html/<id>) resolves like its abstract page,
+    old-style ids included."""
+    _fake(monkeypatch)
+    for page, pdf in (("https://arxiv.org/html/2310.06825v1#S2", "https://arxiv.org/pdf/2310.06825v1"),
+                      ("https://arxiv.org/html/cond-mat/0402216", "https://arxiv.org/pdf/cond-mat/0402216")):
+        r = guest.post("/api/resolve-pdf", json={"source_url": page})
+        assert r.status_code == 200, r.text
+        assert r.json()["source_url"] == pdf
 
 
 def test_proxy_rejects_non_pdf(guest, monkeypatch):

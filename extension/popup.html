@@ -3,6 +3,8 @@
 <head>
   <meta charset="utf-8">
   <title>Save to Gamma</title>
+  <script src="theme.js"></script>
+  <link rel="stylesheet" href="tokens.css">
   <link rel="stylesheet" href="popup.css">
 </head>
 <body>
@@ -21,6 +23,15 @@
     </div>
     <div id="setup-msg" class="msg err hidden"></div>
     <div class="actions"><button id="setup-connect" class="uiBtn primary block">Connect</button></div>
+    <div class="foot"><button type="button" class="footStatus serverTrigger" data-server-switch aria-label="Switch server" aria-haspopup="dialog" aria-expanded="false" aria-controls="server-menu"><span class="serverName">Choose a saved server</span></button><button class="gearBtn" data-gear title="Options"></button></div>
+  </div>
+
+  <!-- A single shared switcher moves above the active view's footer. -->
+  <div id="server-menu" class="ctxMenu serverMenu hidden" role="dialog" aria-label="Switch server">
+    <div class="serverMenuLabel">Saved servers</div>
+    <div id="server-list" role="group" aria-label="Saved servers"></div>
+    <div id="server-error" class="status err hidden" role="status"></div>
+    <button id="manage-servers" class="ctxMenuItem serverManage" type="button">Manage servers...</button>
   </div>
 
   <!-- server configured but unreachable -->
@@ -28,7 +39,7 @@
     <div class="head"><span class="dot bad"></span><div><div class="t">Can't reach your Gamma server</div><div class="s" id="offline-server"></div></div></div>
     <div id="offline-msg" class="msg err"></div>
     <div class="actions"><button id="offline-retry" class="uiBtn primary block">Retry</button></div>
-    <div class="foot"><span class="footStatus"><span class="connDot bad" title="Server unreachable"></span><span id="offline-foot"></span></span><button class="gearBtn" data-gear title="Options"></button></div>
+    <div class="foot"><button type="button" class="footStatus serverTrigger" data-server-switch aria-label="Switch server" aria-haspopup="dialog" aria-expanded="false" aria-controls="server-menu"><span class="connDot bad" title="Server unreachable"></span><span id="offline-foot" class="serverName"></span></button><button class="gearBtn" data-gear title="Options"></button></div>
   </div>
 
   <!-- not signed in -->
@@ -40,54 +51,91 @@
     </form>
     <div id="login-msg" class="msg err hidden"></div>
     <div class="actions"><button id="login-btn" class="uiBtn primary block">Sign in</button></div>
-    <div class="foot"><span class="footStatus"><span class="connDot warn" title="Connected — not signed in"></span><span id="login-foot"></span></span><button class="gearBtn" data-gear title="Options"></button></div>
+    <div class="foot"><button type="button" class="footStatus serverTrigger" data-server-switch aria-label="Switch server" aria-haspopup="dialog" aria-expanded="false" aria-controls="server-menu"><span class="connDot warn" title="Connected — not signed in"></span><span id="login-foot" class="serverName"></span></button><button class="gearBtn" data-gear title="Options"></button></div>
   </div>
 
   <!-- the main popup -->
   <div id="view-main" class="hidden">
     <div class="head"><span id="dot" class="dot"></span><div><div class="t" id="title"></div><div class="s" id="sub"></div></div></div>
 
-    <div id="found" class="hidden">
-      <div class="form">
-        <div class="row"><label id="folder-lbl">Folder</label>
-          <div class="selectWrap" id="folder-wrap">
-            <button id="folder-btn" type="button" class="uiBtn sm uiSelectBtn block" aria-haspopup="menu"></button>
-            <div id="folder-menu" class="ctxMenu hidden" role="menu"></div>
-          </div>
-        </div>
-        <div class="row hidden" id="folder-new-row"><span class="lbl"></span><input id="folder-new" class="field" type="text" placeholder="new folder, e.g. reading/2026"></div>
-        <div class="row"><label for="labels">Labels</label>
-          <div class="selectWrap" id="labels-wrap">
-            <div id="labels-box" class="field tagField">
-              <input id="labels" class="tagInput" type="text" placeholder="add label…" autocomplete="off">
-            </div>
-            <div id="label-menu" class="ctxMenu hidden" role="menu"></div>
-          </div>
+    <!-- Everything between the head and the footer, on one rhythm: 12 px
+         between the groups (the workspace row, a notice, the form or the
+         saved page, a result, the tab's own tools), less inside one. -->
+    <div class="body">
+      <!-- The library this popup saves to and looks the paper up in, over
+           every view below (the form, "already in …", no paper); shown only
+           when the account can write to more than one. -->
+      <div id="workspace-row" class="row hidden"><label id="workspace-lbl">Workspace</label>
+        <div class="selectWrap">
+          <button id="workspace-btn" type="button" class="uiBtn sm uiSelectBtn block" aria-haspopup="menu" aria-labelledby="workspace-lbl"></button>
+          <div id="workspace-menu" class="ctxMenu hidden" role="menu"></div>
         </div>
       </div>
-      <div class="actions"><button id="save" class="uiBtn primary block">Save to Gamma</button></div>
-    </div>
 
-    <div id="existing" class="hidden">
-      <div class="msg ok">Already in your library<span id="existing-as"></span>.</div>
-      <div class="actions">
+      <!-- A paper in the library: found by the look-up, or just saved. The
+           quiet row under "Open in Gamma" takes back what the save did: file
+           it somewhere else, or undo it altogether. -->
+      <div id="existing" class="hidden">
+        <div id="existing-msg" class="msg ok"><span id="existing-where">Already in your library</span><span id="existing-as"></span>.<span id="existing-note"></span></div>
         <button id="open-existing" class="uiBtn primary block">Open in Gamma</button>
-        <button id="refile" class="linkBtn">Add to another folder…</button>
+        <div class="minor pageActions">
+          <button id="refile" class="linkBtn quiet" type="button"></button>
+          <button id="undo" class="linkBtn quiet undoBtn hidden" type="button"></button>
+        </div>
+      </div>
+
+      <!-- Why this page shows no paper. The form below saves it as a web
+           clip and files it as it files a paper, so the notice reads as its
+           head. -->
+      <div id="nothing" class="hidden">
+        <div class="msg info" id="nothing-msg">No paper or PDF on this page. Save it as a web clip instead.</div>
+      </div>
+
+      <!-- The form that files a page into the library: the same folder and
+           labels whether the page holds a paper or is a web clip (which also
+           says what of the page to keep), then the one action under them. -->
+      <div id="found" class="hidden">
+        <div id="filing" class="rows">
+          <div id="mode-row" class="row hidden"><label id="mode-lbl">Save as</label>
+            <div id="mode" class="segGroup" role="group" aria-labelledby="mode-lbl">
+              <button type="button" class="uiBtn sm" data-mode="article" title="The page's article: its text, headings, pictures and math, as notes">Article</button>
+              <button type="button" class="uiBtn sm" data-mode="selection" title="The text selected on the page, as notes">Selection</button>
+              <button type="button" class="uiBtn sm" data-mode="link" title="Only the page's title and link">Link</button>
+            </div>
+          </div>
+          <div class="row"><label for="folder">Folder</label>
+            <div class="selectWrap">
+              <div id="folder-box" class="field tagField single">
+                <input id="folder" class="tagInput" type="text" placeholder="Library root" autocomplete="off">
+              </div>
+              <div id="folder-menu" class="ctxMenu hidden" role="menu"></div>
+            </div>
+          </div>
+          <div class="row"><label for="labels">Labels</label>
+            <div class="selectWrap">
+              <div id="labels-box" class="field tagField">
+                <input id="labels" class="tagInput" type="text" placeholder="add label…" autocomplete="off">
+              </div>
+              <div id="label-menu" class="ctxMenu hidden" role="menu"></div>
+            </div>
+          </div>
+        </div>
+        <button id="save" class="uiBtn primary block hidden">Save to Gamma</button>
+        <button id="save-anyway" class="uiBtn primary block hidden">Save article</button>
+      </div>
+
+      <div id="progress" class="progress hidden"><span class="spinner"></span><span id="progress-text"></span></div>
+      <div id="result" class="msg hidden"></div>
+
+      <!-- Side features, quiet text links in one row: saving the web page
+           rather than the paper its one DOI names, clipping a selection, and
+           what the tab's last save tried, step by step, for a bug report. -->
+      <div class="minor tools">
+        <button id="save-page" class="linkBtn quiet hidden" type="button"></button>
+        <button id="clip" class="linkBtn quiet hidden" type="button"></button>
+        <button id="copy-log" class="linkBtn quiet hidden" type="button"></button>
       </div>
     </div>
-
-    <div id="nothing" class="hidden">
-      <div class="msg info">No paper or PDF detected on this page. You can still save the page's URL — Gamma will look for a PDF behind it.</div>
-      <div class="actions"><button id="save-anyway" class="uiBtn block">Save this URL anyway</button></div>
-    </div>
-
-    <!-- Clipping a selection is a side feature — a quiet text link, not a button. -->
-    <div id="clip-row" class="minor hidden">
-      <button id="clip" class="linkBtn quiet" type="button"></button>
-    </div>
-
-    <div id="progress" class="progress hidden"><span class="spinner"></span><span id="progress-text"></span></div>
-    <div id="result" class="msg hidden"></div>
 
     <!-- Publisher sessions: the footer's cookie button opens this drawer.
          The current tab's journal host, then every connected host. -->
@@ -95,7 +143,7 @@
       <div class="drawerHead">
         <span class="drawerIcon" id="drawer-icon"></span>
         <span class="drawerTitle">Publisher sessions</span>
-        <button id="cookie-close" class="uiClose" type="button" title="Close">×</button>
+        <button id="cookie-close" class="uiClose" type="button" title="Close"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.74" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
       </div>
       <div class="pubCard" id="pub-card">
         <div class="pubHost"><span id="pub-host"></span><span id="pub-state" class="chip muted"></span></div>
@@ -112,7 +160,7 @@
     </div>
 
     <div class="foot">
-      <span class="footStatus"><span id="conn" class="connDot"></span><span id="foot"></span></span>
+      <button type="button" class="footStatus serverTrigger" data-server-switch aria-label="Switch server" aria-haspopup="dialog" aria-expanded="false" aria-controls="server-menu"><span id="conn" class="connDot"></span><span id="foot" class="serverName"></span></button>
       <span class="footBtns">
         <button id="cookie-btn" class="footBtn cookieBtn hidden" type="button" aria-haspopup="dialog" aria-expanded="false">
           <span class="cookieGlyph" id="cookie-glyph"></span><span class="cookieRing"></span><span class="cookieBadge"></span>

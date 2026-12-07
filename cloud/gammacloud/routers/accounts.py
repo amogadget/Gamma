@@ -15,7 +15,8 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
-from .. import accounts, captcha, config, db, mail, oidc, ratelimit, sessions
+from .. import (accounts, billing, captcha, config, connect, db, identities, mail, oidc, pages, ratelimit, servers,
+                sessions, settings)
 from ..log import log
 
 router = APIRouter(prefix="/api")
@@ -60,19 +61,27 @@ def send_mail(to: str, subject: str, body: str, html: str = "") -> None:
         raise HTTPException(503, "We could not send the e-mail right now. Try again in a few minutes.") from e
 
 
-def verify_message(conn, account) -> tuple[str, str, str, str]:
+def verify_message(conn, account, next: str = "") -> tuple[str, str, str, str]:
     """Issue a verify link; the message to ``send_mail`` once the
-    transaction has committed."""
-    token = accounts.issue_email_token(conn, account["id"], "verify", config.VERIFY_TOKEN_TTL)
+    transaction has committed. ``next``: the page the link goes on to once
+    the address is confirmed (an e-mail invitation's), kept as the token's
+    payload."""
+    token = accounts.issue_email_token(conn, account["id"], "verify", config.VERIFY_TOKEN_TTL,
+                                       identities.safe_next(next) if next else "")
     return (account["email"], *accounts.verify_mail(account, token))
 
 
-# --- config for the pages -----------------------------------------------------
+# --- the plans on sale, for the website ---------------------------------------
 
-@router.get("/config")
-def public_config():
-    return {"registration": config.REGISTRATION, "turnstile_sitekey": config.TURNSTILE_SITEKEY,
-            "issuer": config.PUBLIC_URL, "plans": list(config.PLANS)}
+@router.get("/plans")
+def plans_on_sale():
+    """Which paid plans can be bought now (``billing.can_sell``), for the
+    website's pricing page: no session, readable from the website's origin
+    and cached for a few minutes (the middleware's ``no-store`` is only a
+    default)."""
+    body = {"plans": {plan: {"on_sale": billing.can_sell(plan)} for plan in settings.PAID_PLANS}}
+    return JSONResponse(body, headers={"Access-Control-Allow-Origin": pages.SITE,
+                                       "Cache-Control": "public, max-age=300"})
 
 
 # --- register / login ---------------------------------------------------------
@@ -84,24 +93,37 @@ class RegisterBody(BaseModel):
     invite: str = ""
     display_name: str = ""
     turnstile: str = ""
+    next: str = ""          # where the verify link goes on to (an e-mail invitation's page)
 
 
 @router.post("/register")
 def register(body: RegisterBody, request: Request):
-    if config.REGISTRATION == "closed":
+    """A new account starts unconfirmed and gets the verify mail, whose
+    link goes on to ``next``. So does one made from an e-mail invitation's
+    page with the invited address: an invitation's link gets forwarded and
+    shared, so opening it proves nothing about the inbox. ``redirect`` is
+    where the page goes: ``next`` once the mail went (an invitation's page,
+    which asks to confirm first and offers a resend; the Overview by
+    default), else the Overview with the failure notice, except in a native
+    app's browser (``pages.in_app``), which goes to a ``next`` it brought
+    (the sign-in's verify notice, with its resend) whether the mail went or
+    not. ``mailed`` says whether it went."""
+    if settings.registration() == "closed":
         raise HTTPException(403, "Registration is closed.")
     ip = ratelimit.client_ip(request)
-    ratelimit.check(f"register:ip:{ip}", 5, 3600)
+    ratelimit.check(f"register:ip:{ratelimit.limit_ip(request)}", 5, 3600)
     if not captcha.verify(body.turnstile, ip):
         raise HTTPException(400, "The anti-bot check failed. Reload and try again.")
     email = accounts.norm_email(body.email)
+    accounts.check_email_domain(email)
     username = accounts.norm_username(body.username)
     password = accounts.check_password(body.password)
+    next_url = identities.safe_next(body.next)
     with closing(db.connect()) as conn:
-        plan = accounts.take_invite(conn, body.invite)
-        account = accounts.create(conn, email=email, username=username, password=password, plan=plan,
-                                  display_name=body.display_name)
-        message = verify_message(conn, account)
+        taken = accounts.take_invite(conn, body.invite, email)
+        account = accounts.create(conn, email=email, username=username, password=password,
+                                  display_name=body.display_name, **taken)
+        message = verify_message(conn, account, next_url)
         token = sessions.create(conn, account["id"], request)
         conn.commit()
     # The account exists now: a mail that fails is resent from the Overview.
@@ -111,7 +133,9 @@ def register(body: RegisterBody, request: Request):
     except mail.MailError as e:
         log.warning("mail to %s failed: %s", account["email"], e)
         mailed = False
-    resp = JSONResponse({"account": accounts.public(account), "mailed": mailed}, status_code=201)
+    onward = mailed or (pages.in_app() and next_url != "/")
+    resp = JSONResponse({"account": accounts.public(account), "mailed": mailed,
+                         "redirect": next_url if onward else "/?mail=failed"}, status_code=201)
     sessions.set_cookie(resp, token)
     return resp
 
@@ -124,18 +148,19 @@ class LoginBody(BaseModel):
 @router.post("/login")
 def login(body: LoginBody, request: Request):
     ip = ratelimit.client_ip(request)
-    who = body.login.strip().lower()[:254]
-    ratelimit.check(f"login:ip:{ip}", 10, 300)
-    ratelimit.check(f"login:who:{who}", 10, 300)
+    ip_key = f"login:ip:{ratelimit.limit_ip(request)}"
+    who_key = f"login:who:{accounts.login_bucket(body.login)}"
+    ratelimit.check(ip_key, 10, 300)
+    ratelimit.check(who_key, 10, 300)
     with closing(db.connect()) as conn:
-        account = accounts.by_login(conn, who)
+        account = accounts.by_login(conn, body.login)
         if not accounts.password_ok(account, body.password):
             raise HTTPException(401, "Wrong e-mail, username or password.")
         token = sessions.create(conn, account["id"], request)
         db.audit(conn, "account.login", account["id"], account["id"], ip)
         conn.commit()
-    ratelimit.reset(f"login:ip:{ip}")
-    ratelimit.reset(f"login:who:{who}")
+    ratelimit.reset(ip_key)
+    ratelimit.reset(who_key)
     resp = JSONResponse({"account": accounts.public(account)})
     sessions.set_cookie(resp, token)
     return resp
@@ -155,12 +180,15 @@ def logout(request: Request):
 
 @router.get("/me")
 def me(request: Request):
-    """The account, its signed-in devices and (v1) its servers. A Gamma
-    sidecar reads this with its access token to learn which servers the
-    person has."""
+    """The account, its signed-in devices (portal session only), its
+    servers (provisioned ones (v1) and the ones it linked its identity on)
+    and ``share_host``, the address pages are published to ("" = none). A
+    Gamma sidecar reads this with its access token to learn which servers
+    the person has."""
     with closing(db.connect()) as conn:
         account = current_account(conn, request)
-        out = {"account": accounts.public(account), "servers": [], "auth": request.state.auth}
+        out = {"account": accounts.public(account), "servers": servers.of_account(conn, account["id"]),
+               "share_host": config.SHARE_HOST_URL, "auth": request.state.auth}
         if request.state.auth == "session":
             out["devices"] = oidc.devices(conn, account["id"])
         conn.commit()
@@ -205,6 +233,7 @@ class PasswordBody(BaseModel):
 @router.post("/me/password")
 def change_password(body: PasswordBody, request: Request):
     with closing(db.connect()) as conn:
+        db.begin_write(conn)
         account = portal_account(conn, request)
         if not accounts.confirm_ok(account, body.current):
             raise HTTPException(403, "The current password is wrong.")
@@ -223,10 +252,15 @@ class DeleteBody(BaseModel):
 
 @router.post("/me/delete")
 def delete_me(body: DeleteBody, request: Request):
+    """A live Stripe subscription is cancelled first (``billing.cancel_for_deletion``);
+    if Stripe cannot be reached the deletion is refused with a 502."""
     with closing(db.connect()) as conn:
         account = portal_account(conn, request)
         if not accounts.confirm_ok(account, body.password):
             raise HTTPException(403, "The password is wrong.")
+        conn.commit()
+    billing.cancel_for_deletion(account["id"], account["id"])
+    with closing(db.connect()) as conn:
         accounts.delete(conn, account["id"])
         conn.commit()
     log.info("account %s deleted itself", account["username"])
@@ -243,25 +277,29 @@ class TokenBody(BaseModel):
 
 @router.post("/verify")
 def verify(body: TokenBody, request: Request):
-    ratelimit.check(f"verify:ip:{ratelimit.client_ip(request)}", 20, 600)
+    ratelimit.check(f"verify:ip:{ratelimit.limit_ip(request)}", 20, 600)
     with closing(db.connect()) as conn:
         found = accounts.consume_email_token(conn, body.token, "verify")
         if not found:
             raise HTTPException(400, "This link is not valid any more. Sign in and ask for a new one.")
-        account, _ = found
+        account, next_url = found
         accounts.mark_verified(conn, account["id"])
         conn.commit()
-        return {"account": accounts.public(accounts.by_id(conn, account["id"]))}
+        return {"account": accounts.public(accounts.by_id(conn, account["id"])), "next": next_url or "/"}
+
+
+class ResendBody(BaseModel):
+    next: str = ""   # where the new link goes on to once the address is confirmed
 
 
 @router.post("/verify/resend")
-def resend_verify(request: Request):
+def resend_verify(request: Request, body: ResendBody | None = None):
     with closing(db.connect()) as conn:
         account = portal_account(conn, request)
         if account["email_verified_at"]:
             return {"ok": True, "already": True}
         ratelimit.check(f"verify-resend:{account['id']}", 3, 3600)
-        message = verify_message(conn, account)
+        message = verify_message(conn, account, body.next if body else "")
         conn.commit()
     send_mail(*message)
     return {"ok": True}
@@ -277,19 +315,23 @@ class ResetRequestBody(BaseModel):
 @router.post("/reset/request")
 def reset_request(body: ResetRequestBody, request: Request):
     ip = ratelimit.client_ip(request)
-    ratelimit.check(f"reset:ip:{ip}", 5, 3600)
+    ratelimit.check(f"reset:ip:{ratelimit.limit_ip(request)}", 5, 3600)
     if not captcha.verify(body.turnstile, ip):
         raise HTTPException(400, "The anti-bot check failed. Reload and try again.")
     email = accounts.norm_email(body.email)
-    ratelimit.check(f"reset:email:{email}", 3, 3600)
+    # Per inbox, not per address as typed: by_email answers to every alias.
+    ratelimit.check(f"reset:email:{accounts.login_bucket(email)}", 3, 3600)
     with closing(db.connect()) as conn:
+        db.begin_write(conn)  # bind issuance to the inbox before any address change
         account = accounts.by_email(conn, email)
         if account:
             token = accounts.issue_email_token(conn, account["id"], "reset", config.RESET_TOKEN_TTL)
             db.audit(conn, "account.reset_request", account["id"], account["id"], ip)
             conn.commit()
     if account:
-        send_mail(email, *accounts.reset_mail(account, token))
+        # To the address the account holds, never the one the form named:
+        # by_email also answers to an alias of the same inbox.
+        send_mail(account["email"], *accounts.reset_mail(account, token))
     return {"ok": True}
 
 
@@ -300,7 +342,7 @@ class ResetConfirmBody(BaseModel):
 
 @router.post("/reset/confirm")
 def reset_confirm(body: ResetConfirmBody, request: Request):
-    ratelimit.check(f"reset-confirm:ip:{ratelimit.client_ip(request)}", 20, 600)
+    ratelimit.check(f"reset-confirm:ip:{ratelimit.limit_ip(request)}", 20, 600)
     accounts.check_password(body.password)
     with closing(db.connect()) as conn:
         found = accounts.consume_email_token(conn, body.token, "reset")
@@ -328,11 +370,12 @@ class EmailChangeBody(BaseModel):
 def email_change(body: EmailChangeBody, request: Request):
     new_email = accounts.norm_email(body.new_email)
     with closing(db.connect()) as conn:
+        db.begin_write(conn)  # recovery cannot interleave with the password check
         account = portal_account(conn, request)
         if not accounts.confirm_ok(account, body.password):
             raise HTTPException(403, "The password is wrong.")
         ratelimit.check(f"email-change:{account['id']}", 3, 3600)
-        if conn.execute("SELECT 1 FROM accounts WHERE email = ?", (new_email,)).fetchone():
+        if accounts.email_taken(conn, new_email, account["id"]):
             raise HTTPException(409, "There is already an account with that e-mail address.")
         token = accounts.issue_email_token(conn, account["id"], "change-email", config.VERIFY_TOKEN_TTL, new_email)
         conn.commit()
@@ -342,7 +385,7 @@ def email_change(body: EmailChangeBody, request: Request):
 
 @router.post("/email/confirm")
 def email_confirm(body: TokenBody, request: Request):
-    ratelimit.check(f"email-confirm:ip:{ratelimit.client_ip(request)}", 20, 600)
+    ratelimit.check(f"email-confirm:ip:{ratelimit.limit_ip(request)}", 20, 600)
     with closing(db.connect()) as conn:
         found = accounts.consume_email_token(conn, body.token, "change-email")
         if not found:
@@ -377,6 +420,34 @@ def revoke_device(grant_id: str, request: Request):
         if not row:
             raise HTTPException(404, "no such device")
         oidc.revoke_grant(conn, grant_id, actor=account["id"])
+        servers.drop_grant(conn, account["id"], grant_id)
+        conn.commit()
+    return {"ok": True}
+
+
+class ServerRef(BaseModel):
+    url: str
+
+
+@router.post("/servers/remove")
+def remove_server(body: ServerRef, request: Request):
+    """Take a server that is no longer signed in off the list."""
+    with closing(db.connect()) as conn:
+        account = portal_account(conn, request)
+        if not servers.unlink(conn, account["id"], servers.norm_url(body.url)):
+            raise HTTPException(404, "no such server")
+        conn.commit()
+    return {"ok": True}
+
+
+@router.post("/connected/{client_id}/disconnect")
+def disconnect_server(client_id: str, request: Request):
+    """Delete a server client this account connected: nobody signs in to
+    that server with Gamma Cloud until it is connected again."""
+    with closing(db.connect()) as conn:
+        account = portal_account(conn, request)
+        if not connect.disconnect(conn, account["id"], client_id):
+            raise HTTPException(404, "no such server")
         conn.commit()
     return {"ok": True}
 

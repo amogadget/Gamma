@@ -1,0 +1,20 @@
+{
+  "startupJsBrotli": {
+    "max": 926000,
+    "set": "2026-11-13",
+    "measured": 841160,
+    "why": "The merge of dev's chat computer side (agent-collab steps 3a and 3b) with the file-explorer plan's step 6 (text ranges in blockModel and the margin's text tops): together 160 bytes over the startup ceiling"
+  },
+  "startupJsRaw": {
+    "max": 3479000,
+    "set": "2026-11-14",
+    "measured": 3161967,
+    "why": "Stage 1 of agents-as-participants over dev a4466219 (Detach, a synced folder's folder view as a tree, its file icons): the tree's rows and keys and the icons' rule add about 10 KB raw to the App chunk, the icons' map is a lazy chunk; the rest is dev's growth since 2026-11-08"
+  },
+  "startupCssBrotli": {
+    "max": 81000,
+    "set": "2026-11-08",
+    "measured": 72880,
+    "why": "Reset on the merged learn-from-oleafly build over dev fd6f9104: React 19.2 adds about 12 KB Brotli to the entry, and search qualifiers, model checks and plan mode add their parts to the App chunk."
+  }
+}

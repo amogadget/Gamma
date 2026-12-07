@@ -11,11 +11,20 @@ Clients:
 - the **desktop** client (``config.DESKTOP_CLIENT_ID``): public, no secret,
   not in the table; its redirect URI must be
   ``http://127.0.0.1:<any port>/api/auth/cloud/callback`` (or localhost /
-  [::1]), which is what a local Gamma sidecar listens on. The only client
-  that may ask for ``offline_access`` (a refresh token, so a laptop signs
-  in while offline).
-- **share-host** and **container** clients: confidential, one row each,
-  created at provisioning, exact redirect URIs.
+  [::1]), which is what a local Gamma sidecar listens on. It may always
+  ask for ``offline_access`` (a refresh token, so a laptop signs in while
+  offline).
+- **share-host**, **container** and **server** clients: confidential, one
+  row each, exact redirect URIs. Admins create the first two; a *server*
+  client is a self-hosted Gamma server someone connected themselves
+  (``connect.py``) and belongs to that account. They get a refresh token
+  only together with the ``prefs`` scope: a server syncing a person's
+  preference profile between sign-ins needs one.
+
+Scopes: ``openid`` (required), ``email``, ``profile`` (OIDC's: the display
+name), ``offline_access``, and ``prefs`` — the preference profile under
+``/api/me/prefs`` (``prefs.py``). An access token keeps the scope it was
+issued with.
 
 Timing: an authorize request lives AUTHORIZE_REQUEST_TTL while the person
 signs in; a code AUTH_CODE_TTL; an access token ACCESS_TOKEN_TTL; an ID
@@ -42,7 +51,7 @@ from . import accounts, config
 from .db import after, audit, begin_write, new_id, new_token, now, parse, token_hash
 from .ratelimit import agent_of, ip_of
 
-SCOPES = ("openid", "email", "profile", "offline_access")
+SCOPES = ("openid", "email", "profile", "offline_access", "prefs")
 LOOPBACK_HOSTS = ("127.0.0.1", "localhost", "::1")
 DESKTOP_CALLBACK_PATH = "/api/auth/cloud/callback"
 CHALLENGE_RE = re.compile(r"^[A-Za-z0-9._~-]{43,128}$")
@@ -100,8 +109,9 @@ def jwks(conn) -> dict:
 
 
 def discovery() -> dict:
+    from . import zotero  # local: zotero.py imports this module
     base = config.PUBLIC_URL
-    return {
+    doc = {
         "issuer": base,
         "authorization_endpoint": f"{base}/authorize",
         "token_endpoint": f"{base}/token",
@@ -116,8 +126,19 @@ def discovery() -> dict:
         "token_endpoint_auth_methods_supported": ["none", "client_secret_post", "client_secret_basic"],
         "code_challenge_methods_supported": ["S256"],
         "claims_supported": ["sub", "iss", "aud", "exp", "iat", "auth_time", "nonce", "preferred_username", "email",
-                             "email_verified", "name", "plan"],
+                             "email_verified", "name", "plan", "limits"],
+        # not OIDC: where a Gamma server publishes pages ("" = no share host)
+        "gamma_share_host": config.SHARE_HOST_URL,
+        # not OIDC: how a self-hosted Gamma server gets its client (connect.py)
+        "gamma_server_connect_endpoint": f"{base}/connect-server",
+        "gamma_server_connect_token_endpoint": f"{base}/api/servers/connect/token",
     }
+    if zotero.enabled():
+        # not OIDC: how a Gamma server gets a Zotero key (zotero.py), named
+        # only while the broker has its Zotero app
+        doc["gamma_zotero_connect_endpoint"] = f"{base}/zotero/connect"
+        doc["gamma_zotero_token_endpoint"] = f"{base}/api/zotero/connect/token"
+    return doc
 
 
 # --- clients ------------------------------------------------------------------
@@ -133,27 +154,59 @@ def get_client(conn, client_id: str):
     return {**dict(row), "redirect_uris": json.loads(row["redirect_uris"])}
 
 
+CLIENT_KINDS = ("share-host", "container", "server")
+
+
 def create_client(conn, *, name: str, kind: str, redirect_uris: list[str], server_id: str = "",
-                  actor: str = "") -> tuple[str, str]:
+                  actor: str = "", owner: str = "") -> tuple[str, str]:
     """A confidential client; returns (client_id, secret) — the secret is
-    shown once."""
-    if kind not in ("share-host", "container"):
-        raise accounts.Problem(400, "kind must be share-host or container")
+    shown once. ``owner``: the account that connected a ``server`` client."""
+    if kind not in CLIENT_KINDS:
+        raise accounts.Problem(400, "kind must be " + ", ".join(CLIENT_KINDS))
     if not redirect_uris:
         raise accounts.Problem(400, "a redirect URI is required")
     for uri in redirect_uris:
-        url = urlsplit(uri)
-        if url.scheme != "https" and not (url.scheme == "http" and url.hostname in LOOPBACK_HOSTS):
-            raise accounts.Problem(400, f"redirect URI must be https: {uri}")
-        if url.fragment or url.username or url.password:
-            raise accounts.Problem(400, f"bad redirect URI: {uri}")
+        _check_redirect(uri)
     client_id = "gc_" + new_token(12)
     secret = new_token(32)
-    conn.execute("INSERT INTO oauth_clients (client_id, secret_hash, kind, name, redirect_uris, server_id, created_at) "
-                 "VALUES (?, ?, ?, ?, ?, ?, ?)",
-                 (client_id, token_hash(secret), kind, name[:100], json.dumps(redirect_uris), server_id, now()))
-    audit(conn, "client.create", actor=actor, detail=f"{client_id} {kind} {name}")
+    conn.execute("INSERT INTO oauth_clients (client_id, secret_hash, kind, name, redirect_uris, server_id, created_at, "
+                 "owner_account_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                 (client_id, token_hash(secret), kind, name[:100], json.dumps(redirect_uris), server_id, now(), owner))
+    audit(conn, "client.create", owner, actor, f"{client_id} {kind} {name}")
     return client_id, secret
+
+
+def _check_redirect(uri: str) -> None:
+    url = urlsplit(uri)
+    if url.scheme != "https" and not (url.scheme == "http" and url.hostname in LOOPBACK_HOSTS):
+        raise accounts.Problem(400, f"redirect URI must be https: {uri}")
+    if url.fragment or url.username or url.password:
+        raise accounts.Problem(400, f"bad redirect URI: {uri}")
+
+
+def add_redirect(conn, client_id: str, uri: str, actor: str = "") -> list[str]:
+    """One more redirect URI for a confidential client: a server that
+    answers at a second address (the shared server's new name beside its
+    old one). Returns the client's URIs."""
+    client = conn.execute("SELECT redirect_uris FROM oauth_clients WHERE client_id = ?", (client_id,)).fetchone()
+    if not client:
+        raise accounts.Problem(404, "no such client")
+    _check_redirect(uri)
+    uris = json.loads(client["redirect_uris"])
+    if uri not in uris:
+        uris.append(uri)
+        conn.execute("UPDATE oauth_clients SET redirect_uris = ? WHERE client_id = ?", (json.dumps(uris), client_id))
+        audit(conn, "client.redirect", "", actor, f"{client_id} + {uri}")
+    return uris
+
+
+def rotate_secret(conn, client_id: str, actor: str = "") -> str:
+    """A new secret for a confidential client; the old one stops working at
+    once, its grants stay (they belong to the client id)."""
+    secret = new_token(32)
+    conn.execute("UPDATE oauth_clients SET secret_hash = ? WHERE client_id = ?", (token_hash(secret), client_id))
+    audit(conn, "client.rotate", actor=actor, detail=client_id)
+    return secret
 
 
 def delete_client(conn, client_id: str, actor: str = "") -> bool:
@@ -190,6 +243,28 @@ def authenticate_client(conn, client_id: str, secret: str | None) -> dict:
     return client
 
 
+def basic_client(conn, auth: str) -> dict:
+    """The client an ``Authorization: Basic`` header names, its secret
+    checked: a Gamma server proving it is itself (a report it forwards,
+    the share host asking for deleted accounts). OAuthError (401) when the
+    header cannot be read or the pair is wrong."""
+    try:
+        client_id, _, secret = base64.b64decode(auth.partition(" ")[2]).decode().partition(":")
+    except (ValueError, UnicodeDecodeError):
+        raise OAuthError("invalid_client", "unreadable client credentials", 401) from None
+    return authenticate_client(conn, client_id, secret)
+
+
+def admits(client: dict, account) -> bool:
+    """Whether ``account`` may be signed in to ``client``. Only the shared
+    server refuses anyone: it takes the accounts ``accounts.on_shared``
+    names. The authorize step asks before a code is made (the entrance
+    shows the plans instead, ``entrance.decide``), and ``refresh_grant``
+    asks at every refresh, so a session there ends within the hour of the
+    plan's end."""
+    return client["kind"] != "share-host" or accounts.on_shared(account)
+
+
 # --- authorize ----------------------------------------------------------------
 
 def parse_scope(raw: str, client: dict) -> str:
@@ -199,8 +274,8 @@ def parse_scope(raw: str, client: dict) -> str:
     for s in wanted:
         if s not in SCOPES:
             raise OAuthError("invalid_scope", f"unknown scope {s}")
-    if "offline_access" in wanted and client["kind"] != "desktop":
-        raise OAuthError("invalid_scope", "only the desktop app may ask for offline_access")
+    if "offline_access" in wanted and client["kind"] != "desktop" and "prefs" not in wanted:
+        raise OAuthError("invalid_scope", "a server may ask for offline_access only with the prefs scope")
     return " ".join(dict.fromkeys(wanted))
 
 
@@ -208,12 +283,19 @@ def begin(conn, params: dict) -> dict:
     """Validate an authorize request and store it as pending; returns the
     row. Raises OAuthError with ``status`` 400 for a bad client or redirect
     URI (shown, never redirected) and ``status`` 302 for the rest (the
-    caller redirects with the error)."""
+    caller redirects with the error), except to a self-connected server's
+    client: any confirmed account connects one for an origin it picks, so
+    a redirect would send whoever follows a crafted link there without a
+    click (RFC 9700 §4.11.2). Its errors are shown too."""
     client = get_client(conn, params.get("client_id", ""))
     if not client:
         raise OAuthError("invalid_client", "unknown client", 400)
     redirect_uri = params.get("redirect_uri", "")
     if not redirect_allowed(client, redirect_uri):
+        if client["kind"] == "desktop" and redirect_uri.startswith("https://"):
+            # a Gamma server at a public address, still on the desktop client
+            raise OAuthError("invalid_request", "This Gamma server is not connected to Gamma Cloud yet. Its admin "
+                             "connects it in Gamma's Settings, under Sign-in.", 400)
         raise OAuthError("invalid_request", "redirect_uri is not registered for this client", 400)
     try:
         if params.get("response_type") != "code":
@@ -227,7 +309,7 @@ def begin(conn, params: dict) -> dict:
         if len(params.get("state", "")) > 512 or len(params.get("nonce", "")) > 512:
             raise OAuthError("invalid_request", "state or nonce too long")
     except OAuthError as e:
-        e.status = 302
+        e.status = 400 if client["kind"] == "server" else 302
         raise
     request_id = new_token(24)
     conn.execute("INSERT INTO oauth_requests (id, client_id, redirect_uri, scope, state, nonce, code_challenge, "
@@ -246,6 +328,11 @@ def pending(conn, request_id: str):
     if not client:
         return None
     return {**dict(row), "client": client}
+
+
+def drop(conn, req: dict) -> None:
+    """Forget a pending request that will not be finished."""
+    conn.execute("DELETE FROM oauth_requests WHERE id = ?", (req["id"],))
 
 
 def finish(conn, req: dict, account) -> str:
@@ -325,6 +412,11 @@ def refresh_grant(conn, client: dict, refresh_token: str, request=None) -> dict:
     account = accounts.by_id(conn, row["account_id"])
     if not account:
         raise OAuthError("invalid_grant", "account gone")
+    if not admits(client, account):
+        # No plan gives the account a library on the shared server any more:
+        # the grant goes, and that server ends the sessions it stood for.
+        revoke_grant(conn, row["id"], "system")
+        raise OAuthError("invalid_grant", "the account's plan has no library on this server")
     refresh = new_token(32)
     ts = now()
     conn.execute("INSERT OR REPLACE INTO refresh_history (refresh_hash, grant_id, replaced_at) VALUES (?, ?, ?)",
@@ -400,9 +492,15 @@ def id_token(conn, account, client_id: str, scope: str, *, nonce: str = "", auth
 def claims_for(account, scope: str) -> dict:
     """The identity claims a scope unlocks. ``preferred_username`` (the
     account's username) and ``plan`` always travel: a Gamma server needs the
-    username for its own account row and the plan for its quota."""
+    username for its own account row. So does ``limits``, the storage a
+    paid plan gives the account on the shared server
+    (``config.shared_limits``; absent on a free plan); only that server
+    reads it."""
     scopes = scope.split()
     out = {"preferred_username": account["username"], "plan": account["plan"]}
+    limits = config.shared_limits(account["plan"])
+    if limits:
+        out["limits"] = limits
     if "email" in scopes:
         out["email"] = account["email"]
         out["email_verified"] = bool(account["email_verified_at"])
@@ -475,6 +573,7 @@ def purge_expired(conn) -> None:
     conn.execute("DELETE FROM oauth_codes WHERE expires_at <= ?", (ts,))
     conn.execute("DELETE FROM access_tokens WHERE expires_at <= ?", (ts,))
     conn.execute("DELETE FROM email_tokens WHERE expires_at <= ?", (ts,))
+    conn.execute("DELETE FROM server_connects WHERE expires_at <= ?", (ts,))
     conn.execute("UPDATE grants SET revoked_at = ?, refresh_hash = NULL WHERE expires_at <= ? AND revoked_at IS NULL",
                  (ts, ts))
     conn.execute("DELETE FROM refresh_history WHERE grant_id IN (SELECT id FROM grants WHERE revoked_at IS NOT NULL)")

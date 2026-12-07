@@ -1,13 +1,13 @@
 import base64
 import hashlib
-import json
 import time
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from fastapi.testclient import TestClient
 
-from conftest import make_user
+from conftest import account_of, make_user
+from gamma.ai_tools.registry import mcp_tools
 from gamma.db import connect_users_db
 from gamma.integrations import resolve_token
 
@@ -37,18 +37,25 @@ def start(c, **overrides):
     return client_id, response
 
 
-def pending(c):
-    client_id, response = start(c)
+def pending(c, **overrides):
+    client_id, value, _ = asked(c, **overrides)
+    return client_id, value
+
+
+def asked(c, **overrides):
+    """A sign-in waiting on the consent page: the client's id, what the
+    consent posts back, and what the page shows."""
+    client_id, response = start(c, **overrides)
     assert response.status_code == 302, response.text
     request_id = parse_qs(urlsplit(response.headers["location"]).query)["gamma_oauth"][0]
     details = c.get("/api/integrations/oauth/request", params={"request_id": request_id})
     assert details.status_code == 200, details.text
-    return client_id, {"request_id": request_id, "csrf": details.json()["csrf"]}
+    return client_id, {"request_id": request_id, "csrf": details.json()["csrf"]}, details.json()
 
 
 def approve(c, ws):
     client_id, value = pending(c)
-    result = c.post("/api/integrations/oauth/consent", json={**value, "approve": True, "workspace_id": ws})
+    result = c.post("/api/integrations/oauth/consent", json={**value, "approve": True, "workspaces": [ws]})
     assert result.status_code == 200, result.text
     query = parse_qs(urlsplit(result.json()["redirect_url"]).query)
     assert query["state"] == ["test-state"]
@@ -73,7 +80,7 @@ def test_discovery_and_browser_signin_roundtrip(browser):
     assert result.status_code == 200, result.text
     token = result.json()["access_token"]
     assert result.json()["expires_in"] == 90 * 86400
-    assert resolve_token(token, BASE + "/mcp") == ("oauth-reader", ws)
+    assert resolve_token(token, BASE + "/mcp") == (account_of("oauth-reader"), ws)
     assert resolve_token(token, "https://other.example/mcp") is None
     assert result.headers["cache-control"] == "no-store"
     with connect_users_db() as conn:
@@ -83,9 +90,7 @@ def test_discovery_and_browser_signin_roundtrip(browser):
     tools = c.post("/mcp", headers={"Authorization": f"Bearer {token}", "Accept": "application/json, text/event-stream"},
                    json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
     assert tools.status_code == 200, tools.text
-    assert {tool["name"] for tool in tools.json()["result"]["tools"]} == {
-        "list_pages", "read_page", "read_block", "search_library", "read_gamma_link",
-    }
+    assert {tool["name"] for tool in tools.json()["result"]["tools"]} == mcp_tools() | {"list_workspaces", "read_gamma_link", "export_page"}
     listing = c.get("/api/integrations/tokens").json()
     connection = next(t for t in listing["tokens"] if t["name"] == "Codex test (OAuth)")
     c.delete("/api/integrations/tokens/" + connection["id"])
@@ -105,10 +110,10 @@ def test_consent_requires_matching_browser_session_and_membership(browser):
     from gamma.app import app
     c, ws = browser
     _, value = pending(c)
-    payload = {**value, "approve": True, "workspace_id": ws}
+    payload = {**value, "approve": True, "workspaces": [ws]}
     assert c.post("/api/integrations/oauth/consent", json={**payload, "csrf": "forged"}).status_code == 403
     assert c.post("/api/integrations/oauth/consent", json=payload, headers={"Origin": "https://evil.example"}).status_code == 403
-    assert c.post("/api/integrations/oauth/consent", json={**payload, "workspace_id": "other"}).status_code == 403
+    assert c.post("/api/integrations/oauth/consent", json={**payload, "workspaces": ["other"]}).status_code == 403
     with TestClient(app, base_url=BASE) as second:
         second.post("/api/login", json={"username": "oauth-reader", "password": "pw"})
         assert second.post("/api/integrations/oauth/consent", json=payload).status_code == 403
@@ -149,7 +154,7 @@ def test_consent_behind_https_proxy(browser, monkeypatch, configured_by, approve
                             headers={"Origin": public})
             assert details.status_code == 200, details.text
             payload = {"request_id": request_id, "csrf": details.json()["csrf"],
-                       "workspace_id": ws, "approve": approve_request}
+                       "workspaces": [ws], "approve": approve_request}
             for origin in ("https://evil.example", "http://gamma.example", "https://gamma.example:444", "null"):
                 denied = c.post("/api/integrations/oauth/consent", json=payload,
                                 headers={"Origin": origin, "X-Forwarded-Host": "evil.example",
@@ -162,7 +167,7 @@ def test_consent_behind_https_proxy(browser, monkeypatch, configured_by, approve
             if approve_request:
                 tokens = exchange(c, client_id, query["code"][0], resource=public + "/mcp")
                 assert tokens.status_code == 200, tokens.text
-                assert resolve_token(tokens.json()["access_token"], public + "/mcp") == ("oauth-reader", ws)
+                assert resolve_token(tokens.json()["access_token"], public + "/mcp") == (account_of("oauth-reader"), ws)
             else:
                 assert query["error"] == ["access_denied"]
     finally:
@@ -298,7 +303,7 @@ def test_official_sdk_discovers_registers_and_completes_oauth(browser):
         request_id = parse_qs(urlsplit(response.headers["location"]).query)["gamma_oauth"][0]
         details = c.get("/api/integrations/oauth/request", params={"request_id": request_id}).json()
         result = c.post("/api/integrations/oauth/consent", json={"request_id": request_id,
-                        "csrf": details["csrf"], "workspace_id": ws, "approve": True})
+                        "csrf": details["csrf"], "workspaces": [ws], "approve": True})
         callback.update(parse_qs(urlsplit(result.json()["redirect_url"]).query))
 
     async def receive_callback():
@@ -316,4 +321,122 @@ def test_official_sdk_discovers_registers_and_completes_oauth(browser):
 
     asyncio.run(run())
     assert storage.tokens is not None
-    assert resolve_token(storage.tokens.access_token, BASE + "/mcp") == ("oauth-reader", ws)
+    assert resolve_token(storage.tokens.access_token, BASE + "/mcp") == (account_of("oauth-reader"), ws)
+
+
+def test_signin_approves_several_workspaces_or_all(browser):
+    from gamma import workspaces
+    from gamma.integrations import resolve_connection
+
+    c, ws = browser
+    lab = workspaces.create("OAuth lab", account_of("oauth-reader"))["id"]
+    try:
+        client_id, value = pending(c)
+        assert c.post("/api/integrations/oauth/consent", json={**value, "approve": True}).status_code == 400
+        result = c.post("/api/integrations/oauth/consent", json={**value, "approve": True, "workspaces": [lab, ws]})
+        code = parse_qs(urlsplit(result.json()["redirect_url"]).query)["code"][0]
+        token = exchange(c, client_id, code).json()["access_token"]
+        assert resolve_connection(token, BASE + "/mcp")[:2] == (account_of("oauth-reader"), [lab, ws])
+        client_id, value = pending(c)
+        result = c.post("/api/integrations/oauth/consent", json={**value, "approve": True, "all_workspaces": True})
+        code = parse_qs(urlsplit(result.json()["redirect_url"]).query)["code"][0]
+        every = exchange(c, client_id, code).json()["access_token"]
+        later = workspaces.create("OAuth later", account_of("oauth-reader"))["id"]
+        assert {ws, lab, later} <= set(resolve_connection(every, BASE + "/mcp")[1])
+        listing = c.get("/api/integrations/tokens").json()["tokens"]
+        mine = [t for t in listing if t["name"] == "Codex test (OAuth)"]
+        assert any(t["workspaces"] == [lab, ws] for t in mine) and any(t["all_workspaces"] for t in mine)
+        assert not any(t["edit_all"] or t["edit_workspaces"] for t in mine)
+        workspaces.delete(later)
+        # of those it reads, those it may edit: one, or every one; never one it does not read
+        client_id, value = pending(c)
+        assert c.post("/api/integrations/oauth/consent", json={**value, "approve": True, "workspaces": [ws],
+                                                               "edit_workspaces": [lab]}).status_code == 400
+        client_id, value = pending(c)
+        result = c.post("/api/integrations/oauth/consent", json={**value, "approve": True, "workspaces": [lab, ws],
+                                                                 "edit_workspaces": [lab]})
+        code = parse_qs(urlsplit(result.json()["redirect_url"]).query)["code"][0]
+        editor = exchange(c, client_id, code).json()["access_token"]
+        assert resolve_connection(editor, BASE + "/mcp").editable == (lab,)
+        assert "edit_block" in _tool_names(c, editor)
+        client_id, value = pending(c)
+        result = c.post("/api/integrations/oauth/consent", json={**value, "approve": True, "all_workspaces": True,
+                                                                 "edit_all": True})
+        code = parse_qs(urlsplit(result.json()["redirect_url"]).query)["code"][0]
+        everywhere = exchange(c, client_id, code).json()["access_token"]
+        assert {ws, lab} <= set(resolve_connection(everywhere, BASE + "/mcp").editable)
+        assert "edit_block" not in _tool_names(c, every)
+    finally:
+        for t in c.get("/api/integrations/tokens").json()["tokens"]:
+            c.delete("/api/integrations/tokens/" + t["id"])
+        workspaces.delete(lab)
+
+
+def _tool_names(c, token):
+    listed = c.post("/mcp", headers={"Authorization": f"Bearer {token}", "Accept": "application/json, text/event-stream"},
+                    json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
+    assert listed.status_code == 200, listed.text
+    return {tool["name"] for tool in listed.json()["result"]["tools"]}
+
+
+@pytest.mark.parametrize("ticked", [True, False])
+def test_signin_may_give_the_comment_level(browser, ticked):
+    """gamma:feedback is the Comment level's name: a client asking for it
+    has the consent page start at Comment (``comments_asked``); the person
+    decides per workspace, and the token, a read one either way, comments
+    where they chose (the three writing tools), its scopes naming the level
+    when it has it."""
+    from gamma.integrations import resolve_connection
+
+    c, ws = browser
+    assert c.get("/.well-known/oauth-protected-resource/mcp").json()["scopes_supported"] == [
+        "gamma:read", "gamma:feedback"]
+    assert c.get("/.well-known/oauth-authorization-server").json()["scopes_supported"] == [
+        "gamma:read", "gamma:feedback"]
+    assert 'scope="gamma:read"' in c.get("/mcp").headers["www-authenticate"]  # the challenge still asks to read
+    assert asked(c)[2]["comments_asked"] is False
+    client_id, value, shown = asked(c, scope="gamma:feedback gamma:read")
+    assert shown["comments_asked"] is True
+    result = c.post("/api/integrations/oauth/consent", json={**value, "approve": True, "workspaces": [ws],
+                                                             "comment_workspaces": [ws] if ticked else []})
+    assert result.status_code == 200, result.text
+    tokens = exchange(c, client_id, parse_qs(urlsplit(result.json()["redirect_url"]).query)["code"][0])
+    assert tokens.status_code == 200, tokens.text
+    assert tokens.json()["scope"] == ("gamma:read gamma:feedback" if ticked else "gamma:read")
+    token = tokens.json()["access_token"]
+    connection = resolve_connection(token, BASE + "/mcp")
+    assert (connection.scope, connection.commentable) == ("read", (ws,) if ticked else ())
+    names = _tool_names(c, token)
+    assert ({"comment", "resolve", "highlight"} <= names) is ticked and "list_annotations" in names
+    # a read sign-in may be given the level too, for every workspace
+    if ticked:
+        client_id, value = pending(c)
+        result = c.post("/api/integrations/oauth/consent", json={**value, "approve": True, "all_workspaces": True,
+                                                                 "comment_all": True})
+        tokens = exchange(c, client_id, parse_qs(urlsplit(result.json()["redirect_url"]).query)["code"][0])
+        assert tokens.json()["scope"] == "gamma:read gamma:feedback"
+        assert "comment" in _tool_names(c, tokens.json()["access_token"])
+        row = next(t for t in c.get("/api/integrations/tokens").json()["tokens"] if t["comment_all"])
+        assert row["scope"] == "read" and row["all_workspaces"]
+    else:  # the Edit level comments too, so its token's scopes name the Comment level
+        client_id, value = pending(c)
+        result = c.post("/api/integrations/oauth/consent", json={**value, "approve": True, "workspaces": [ws],
+                                                                 "edit_workspaces": [ws]})
+        tokens = exchange(c, client_id, parse_qs(urlsplit(result.json()["redirect_url"]).query)["code"][0])
+        assert tokens.json()["scope"] == "gamma:read gamma:feedback"
+    for t in c.get("/api/integrations/tokens").json()["tokens"]:
+        c.delete("/api/integrations/tokens/" + t["id"])
+
+
+def test_other_scopes_are_refused(browser):
+    c, _ = browser
+    for scope in ("gamma:write", "gamma:read gamma:write", "", "gamma:read  gamma:feedback"):
+        registered = c.post("/oauth/register", json={"client_name": "Writer", "redirect_uris": [REDIRECT],
+                                                     "token_endpoint_auth_method": "none", "scope": scope})
+        assert registered.status_code == 400 and registered.json()["error"] == "invalid_client_metadata", scope
+    for scope in ("gamma:read gamma:feedback", "gamma:feedback"):
+        registered = c.post("/oauth/register", json={"client_name": "Answerer", "redirect_uris": [REDIRECT],
+                                                     "token_endpoint_auth_method": "none", "scope": scope})
+        assert registered.status_code == 201 and registered.json()["scope"] == "gamma:read gamma:feedback"
+    _, response = start(c, scope="gamma:write")
+    assert response.status_code == 302 and "error=invalid_scope" in response.headers["location"]

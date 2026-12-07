@@ -1,409 +1,326 @@
-"""Provider-agnostic AI transport and provider wire-format adapters.
+"""Provider-agnostic AI transport: open a call, read or stream its reply,
+count its tokens. Everything that differs between providers lives on the
+protocol adapters (gamma/ai_protocols); route handlers deal in the common
+``messages`` representation and call :func:`call_ai` or :func:`open_ai`."""
 
-This module owns the HTTP request/response details for Anthropic Messages,
-OpenAI Chat Completions, and ChatGPT's Responses API.  Route handlers should
-deal in the common ``messages`` representation and call :func:`call_ai` or
-:func:`open_ai`; provider-specific shapes stay here.
-"""
-
+import http.client
 import json
 import re
+import socket
+import threading
+import time
 import urllib.error
 import urllib.request
-import uuid
+from contextlib import contextmanager
 
+from fastapi import HTTPException
+
+from . import ai_protocols, ai_usage, net_proxy
+from .ai_protocols.base import NotAnAIStream
 from .logbuf import log
 
 
-# Tools are declared once in a common shape ({name, description, parameters})
-# — see gamma/ai_tools.py — and translated per wire protocol here. Messages may
-# carry two agentic extensions beyond {role, content-str}: an assistant message
-# with `tool_calls` ([{id, name, arguments-dict}]) and a {"role": "tool",
-# "call_id", "content"} result entry; each builder maps them to its wire shape.
-# A tool result may also carry `images` ([(media_type, base64)] — a rendered
-# PDF page): Anthropic takes image blocks inside the tool_result; the OpenAI
-# wires only accept text there, so the pictures follow the round's results
-# as one user turn (_TOOL_IMAGES_NOTE) the model reads in call order.
-
-_TOOL_IMAGES_NOTE = "Pictures returned by the tool calls above, in call order:"
-
-
-def _tool_image_turns(messages, make_turn):
-    """The common turn list with every run of tool results followed by one
-    user turn carrying their pictures — ``make_turn(images)`` builds it in
-    the wire's shape. Yields (message, is_image_turn)."""
-    pending = []
-    for m in messages:
-        if m["role"] != "tool" and pending:
-            yield make_turn(pending), True
-            pending = []
-        yield m, False
-        if m["role"] == "tool":
-            pending.extend(m.get("images") or [])
-    if pending:
-        yield make_turn(pending), True
-
-
-def _attach_index(messages) -> int:
-    """Index of the message attachments ride on: the last plain user turn
-    (tool-result entries can follow it in agent rounds)."""
-    for index in range(len(messages) - 1, -1, -1):
-        if messages[index]["role"] == "user":
-            return index
-    return len(messages) - 1
-
-
-def anthropic_request(
-    conf, messages, system, model, pdf_b64s=None, effort="",
-    max_tokens=8192, images=None, stream=False, tools=None,
-):
-    """Build an Anthropic Messages API request."""
-    messages = [dict(m) for m in messages]  # attachment injection must not mutate the caller's turn list
-    if pdf_b64s or images:
-        last = messages[_attach_index(messages)]
-        last["content"] = [
-            *[
-                {
-                    "type": "document",
-                    "source": {
-                        "type": "base64",
-                        "media_type": "application/pdf",
-                        "data": data,
-                    },
-                }
-                for data in (pdf_b64s or [])
-            ],
-            *[
-                {
-                    "type": "image",
-                    "source": {"type": "base64", "media_type": media_type, "data": data},
-                }
-                for media_type, data in (images or [])
-            ],
-            {"type": "text", "text": last["content"]},
-        ]
-    body = {
-        "model": model,
-        "max_tokens": max_tokens,
-        "system": system,
-        "messages": _anthropic_messages(messages),
-    }
-    if tools:
-        body["tools"] = [{"name": t["name"], "description": t["description"],
-                          "input_schema": t["parameters"]} for t in tools]
-    if effort:
-        body["output_config"] = {"effort": effort}
-    if stream:
-        body["stream"] = True
-    return urllib.request.Request(
-        f"{conf['base_url']}/v1/messages",
-        data=json.dumps(body).encode(),
-        headers={
-            "x-api-key": conf["api_key"],
-            "anthropic-version": "2023-06-01",
-            "Content-Type": "application/json",
-        },
-    )
-
-
-def _anthropic_messages(messages) -> list:
-    """Map the common turn list to Anthropic content blocks: tool results are
-    tool_result blocks in a user turn (consecutive ones coalesced — they must
-    directly follow the assistant's tool_use turn), tool calls become tool_use
-    blocks after the assistant's text."""
-    out = []
-    for m in messages:
-        if m["role"] == "tool":
-            block = {"type": "tool_result", "tool_use_id": m["call_id"], "content": m["content"]}
-            if m.get("images"):
-                block["content"] = [{"type": "text", "text": m["content"]}] + [
-                    {"type": "image", "source": {"type": "base64", "media_type": media_type, "data": data}}
-                    for media_type, data in m["images"]]
-            prev = out[-1] if out else None
-            if (prev and prev["role"] == "user" and isinstance(prev["content"], list)
-                    and prev["content"] and prev["content"][0].get("type") == "tool_result"):
-                prev["content"].append(block)
-            else:
-                out.append({"role": "user", "content": [block]})
-        elif m["role"] == "assistant" and m.get("tool_calls"):
-            content = [{"type": "text", "text": m["content"]}] if (m.get("content") or "").strip() else []
-            content += [{"type": "tool_use", "id": c["id"], "name": c["name"], "input": c["arguments"]}
-                        for c in m["tool_calls"]]
-            out.append({"role": "assistant", "content": content})
-        else:
-            prev = out[-1] if out else None
-            if (m["role"] == "user" and prev and prev["role"] == "user"
-                    and isinstance(prev["content"], list)
-                    and prev["content"] and prev["content"][0].get("type") == "tool_result"):
-                # A tool-only assistant reply leaves its results as the last
-                # user turn; fold the next real user message into it so roles
-                # keep alternating. Attachment turns already carry block lists.
-                prev["content"].extend(
-                    m["content"] if isinstance(m["content"], list)
-                    else [{"type": "text", "text": m["content"]}])
-            else:
-                out.append({"role": m["role"], "content": m["content"]})
-    return out
-
-
-def _anthropic_extract(data) -> str:
-    text = "".join(
-        item.get("text", "")
-        for item in data.get("content", [])
-        if item.get("type") == "text"
-    )
-    if not text.strip():
-        raise RuntimeError(f"empty response (stop_reason={data.get('stop_reason', 'unknown')})")
-    return text
-
-
-def openai_request(
-    conf, messages, system, model, pdf_b64s=None, effort="",
-    max_tokens=8192, images=None, stream=False, tools=None,
-):
-    """Build an OpenAI Chat Completions API request."""
-    messages = [dict(m) for m in messages]
-    if pdf_b64s or images:
-        last = messages[_attach_index(messages)]
-        last["content"] = [
-            *[
-                {
-                    "type": "file",
-                    "file": {
-                        "filename": f"document-{index + 1}.pdf",
-                        "file_data": f"data:application/pdf;base64,{data}",
-                    },
-                }
-                for index, data in enumerate(pdf_b64s or [])
-            ],
-            *[
-                {
-                    "type": "image_url",
-                    "image_url": {"url": f"data:{media_type};base64,{data}"},
-                }
-                for media_type, data in (images or [])
-            ],
-            {"type": "text", "text": last["content"]},
-        ]
-    wire = [{"role": "system", "content": system}] if system else []
-    image_turn = lambda imgs: {"role": "user", "content": [  # noqa: E731
-        {"type": "text", "text": _TOOL_IMAGES_NOTE},
-        *[{"type": "image_url", "image_url": {"url": f"data:{media_type};base64,{data}"}}
-          for media_type, data in imgs]]}
-    for m, is_image_turn in _tool_image_turns(messages, image_turn):
-        if is_image_turn:
-            wire.append(m)
-        elif m["role"] == "tool":
-            wire.append({"role": "tool", "tool_call_id": m["call_id"], "content": m["content"]})
-        elif m["role"] == "assistant" and m.get("tool_calls"):
-            wire.append({"role": "assistant", "content": m.get("content") or None,
-                         "tool_calls": [{"id": c["id"], "type": "function",
-                                         "function": {"name": c["name"],
-                                                      "arguments": json.dumps(c["arguments"])}}
-                                        for c in m["tool_calls"]]})
-        else:
-            wire.append({"role": m["role"], "content": m["content"]})
-    body = {
-        "model": model,
-        # Current OpenAI models use max_completion_tokens. The cap includes
-        # hidden reasoning tokens, so leave a generous default.
-        "max_completion_tokens": max_tokens,
-        "messages": wire,
-    }
-    if tools:
-        body["tools"] = [{"type": "function",
-                          "function": {"name": t["name"], "description": t["description"],
-                                       "parameters": t["parameters"]}} for t in tools]
-    if effort:
-        body["reasoning_effort"] = effort
-    if stream:
-        body["stream"] = True
-        # The final chunk then carries the token counts (OpenAI and the
-        # common compatible servers: vLLM, Ollama, llama.cpp, LiteLLM).
-        body["stream_options"] = {"include_usage": True}
-    return urllib.request.Request(
-        f"{conf['base_url']}/v1/chat/completions",
-        data=json.dumps(body).encode(),
-        headers={
-            "Authorization": f"Bearer {conf['api_key']}",
-            "Content-Type": "application/json",
-        },
-    )
-
-
-def _openai_extract(data) -> str:
-    choices = data.get("choices") or [{}]
-    text = (choices[0].get("message") or {}).get("content") or ""
-    if not text.strip():
-        reason = choices[0].get("finish_reason", "unknown")
-        raise RuntimeError(
-            f"empty response (finish_reason={reason} — a reasoning model may have spent "
-            "the whole token budget thinking; try effort: low or a shorter request)"
-        )
-    return text
-
-
-def _responses_input(messages, pdf_b64s=None, images=None) -> list:
-    """Map the common turn list to Responses API input items (shared by the
-    ChatGPT/codex backend and OpenAI's platform /v1/responses)."""
-    items = []
-    image_turn = lambda imgs: {"type": "message", "role": "user", "content": [  # noqa: E731
-        {"type": "input_text", "text": _TOOL_IMAGES_NOTE},
-        *[{"type": "input_image", "image_url": f"data:{media_type};base64,{data}"}
-          for media_type, data in imgs]]}
-    image_turns = []  # never the turn the user's own attachments ride on
-    for message, is_image_turn in _tool_image_turns(messages, image_turn):
-        if is_image_turn:
-            items.append(message)
-            image_turns.append(message)
-        elif message["role"] == "tool":
-            items.append({"type": "function_call_output", "call_id": message["call_id"],
-                          "output": message["content"]})
-        elif message["role"] == "assistant":
-            if message.get("content") or not message.get("tool_calls"):
-                content = [{"type": "output_text", "text": message["content"]}]
-                items.append({"type": "message", "role": "assistant", "content": content})
-            for call in message.get("tool_calls") or []:
-                items.append({"type": "function_call", "call_id": call["id"],
-                              "name": call["name"], "arguments": json.dumps(call["arguments"])})
-        else:
-            content = [{"type": "input_text", "text": message["content"]}]
-            items.append({"type": "message", "role": "user", "content": content})
-    if pdf_b64s or images:
-        last = next((item for item in reversed(items)
-                     if item.get("type") == "message" and item.get("role") == "user"
-                     and not any(item is turn for turn in image_turns)), items[-1])
-        last["content"] = [
-            *[
-                {
-                    "type": "input_file",
-                    "filename": f"document-{index + 1}.pdf",
-                    "file_data": f"data:application/pdf;base64,{data}",
-                }
-                for index, data in enumerate(pdf_b64s or [])
-            ],
-            *[
-                {"type": "input_image", "image_url": f"data:{media_type};base64,{data}"}
-                for media_type, data in (images or [])
-            ],
-            *last["content"],
-        ]
-    return items
-
-
-def _responses_tools(tools) -> list:
-    # Responses API uses a flattened function-tool shape (no "function" nesting).
-    return [{"type": "function", "name": t["name"], "description": t["description"],
-             "parameters": t["parameters"], "strict": False} for t in (tools or [])]
-
-
-def chatgpt_request(
-    conf, messages, system, model, pdf_b64s=None, effort="",
-    max_tokens=8192, images=None, stream=False, tools=None,
-):
-    """Build a ChatGPT subscription Responses API request.
-
-    The backend only streams SSE, including for callers that want a complete
-    reply.  :func:`read_reply` joins those deltas for non-stream callers.
-    """
-    body = {
-        "model": model,
-        "instructions": system or "You are a helpful research assistant.",
-        "input": _responses_input(messages, pdf_b64s, images),
-        "tools": _responses_tools(tools),
-        "tool_choice": "auto",
-        # Batched calls (e.g. renaming a whole folder in one round) — a call
-        # per round-trip would eat the tool-round budget one page at a time.
-        "parallel_tool_calls": bool(tools),
-        "store": False,
-        "stream": True,
-        "include": [],
-    }
-    if effort:
-        body["reasoning"] = {"effort": effort}
-    return urllib.request.Request(
-        f"{conf['base_url']}/responses",
-        data=json.dumps(body).encode(),
-        headers={
-            "Authorization": f"Bearer {conf['api_key']}",
-            "chatgpt-account-id": conf.get("account_id", ""),
-            "OpenAI-Beta": "responses=experimental",
-            "originator": "codex_cli_rs",
-            "session_id": str(uuid.uuid4()),
-            "Accept": "text/event-stream",
-            "Content-Type": "application/json",
-        },
-    )
-
-
-def openai_responses_request(
-    conf, messages, system, model, pdf_b64s=None, effort="",
-    max_tokens=8192, images=None, stream=False, tools=None,
-):
-    """Build an OpenAI platform /v1/responses request.
-
-    Used instead of Chat Completions when a call carries function tools:
-    reasoning models (gpt-5.x) reject tools + reasoning_effort on
-    /v1/chat/completions and OpenAI's guidance is to use the Responses API.
-    Always streamed — the tool loop consumes SSE on every protocol.
-    """
-    body = {
-        "model": model,
-        "input": _responses_input(messages, pdf_b64s, images),
-        "tools": _responses_tools(tools),
-        "tool_choice": "auto",
-        "parallel_tool_calls": bool(tools),
-        "store": False,
-        "stream": True,
-        "max_output_tokens": max_tokens,
-    }
-    if system:
-        body["instructions"] = system
-    if effort:
-        body["reasoning"] = {"effort": effort}
-    return urllib.request.Request(
-        f"{conf['base_url']}/v1/responses",
-        data=json.dumps(body).encode(),
-        headers={
-            "Authorization": f"Bearer {conf['api_key']}",
-            "Accept": "text/event-stream",
-            "Content-Type": "application/json",
-        },
-    )
-
-
-_WIRE = {
-    "anthropic": (anthropic_request, _anthropic_extract),
-    "openai": (openai_request, _openai_extract),
-    "openai-responses": (openai_responses_request, None),
-    "chatgpt": (chatgpt_request, None),
-}
-
-
 def protocol(runtime, entry) -> str:
-    """Return the wire protocol for a model registry entry."""
+    """The protocol id of a model registry entry's provider."""
     return runtime["providers"][entry["provider"]]["protocol"]
 
 
 def wire_protocol(runtime, entry, tools=None) -> str:
-    """The wire dialect a call actually uses. OpenAI-protocol calls that carry
-    function tools go over the platform Responses API (reasoning models reject
-    tools on chat completions) — but only against the official endpoint:
-    OpenAI-compatible gateways behind a custom base URL may not implement
-    /v1/responses, and chat-completions tools still work there."""
+    """The wire a call actually goes over (an OpenAI entry's tool calls go
+    over OpenAI's Responses API — OpenAIChat.tool_wire)."""
     conf = runtime["providers"][entry["provider"]]
-    if (tools and conf["protocol"] == "openai"
-            and conf["base_url"].startswith("https://api.openai.com")):
-        return "openai-responses"
-    return conf["protocol"]
+    return ai_protocols.of(conf).wire(conf, tools).id
 
 
 class UpstreamError(RuntimeError):
-    """Provider HTTP error with the status attached for fallback decisions."""
+    """Provider HTTP error with the status attached for fallback decisions,
+    and ``refused``: why the answer refuses this server's network
+    (net_proxy.refused_network), "" when it doesn't."""
 
-    def __init__(self, status: int, message: str):
+    def __init__(self, status: int, message: str, refused: str = ""):
         super().__init__(message)
         self.status = status
+        self.refused = refused
+
+
+class CallRefused(HTTPException):
+    """A call Gamma refused before it reached the provider. An HTTPException
+    (429) so a route that lets it through answers with it as is; ``str()``
+    is the detail, for the in-body and stream error paths."""
+
+    def __str__(self):
+        return self.detail
+
+
+class AllowanceExhausted(CallRefused):
+    """A call on one of the server's shared entries after the account used
+    up its shared AI allowance (docs/dev/guests.md)."""
+
+    def __init__(self, used: int, limit: int):
+        super().__init__(status_code=429, detail=(
+            f"This server's shared AI allowance for your account is used up ({used} of {limit} "
+            "tokens in the last 24 hours). Add your own key in Settings → AI → Models, or try again later."))
+        self.used, self.limit = used, limit
+
+
+class TooManyCalls(CallRefused):
+    """A call past the account's MAX_OPEN_CALLS open at once. Its
+    Retry-After tells a client that may wait (the PDF translator) when to
+    ask again: a slot frees as soon as one of the account's calls ends."""
+
+    def __init__(self, limit: int):
+        super().__init__(status_code=429, headers={"Retry-After": str(CALL_RETRY_AFTER)}, detail=(
+            f"Too many AI requests are running for your account at once (at most {limit}). Wait for "
+            "one to finish and try again, or lower the parallel requests in Settings → Language & translation."))
+
+
+# Provider calls one account may have open at once (chat, translation,
+# metadata, a connection test). An open call holds a server thread for as
+# long as the provider takes — minutes for a long answer — and the threads
+# are shared with every other request, PDF reads included, so past the cap
+# a call is refused (TooManyCalls) instead of starving them. A request whose
+# calls follow one another (a translation and its re-ask) holds one slot for
+# all of them (call_slot), and one that runs on a thread of its own (the
+# translator's stream) may wait for that slot instead of being refused.
+MAX_OPEN_CALLS = 6
+CALL_RETRY_AFTER = 5  # seconds, the Retry-After of a TooManyCalls
+_open_calls: dict[str, int] = {}
+_open_calls_lock = threading.Lock()
+_open_calls_freed = threading.Condition(_open_calls_lock)
+
+
+def _take_call_slot(user_id: str, wait: float = 0.0) -> None:
+    """Take one of ``user_id``'s slots; with all in use, wait up to ``wait``
+    seconds for one to free, then refuse (TooManyCalls)."""
+    deadline = time.monotonic() + wait
+    with _open_calls_freed:
+        while _open_calls.get(user_id, 0) >= MAX_OPEN_CALLS:
+            left = deadline - time.monotonic()
+            if left <= 0:
+                raise TooManyCalls(MAX_OPEN_CALLS)
+            _open_calls_freed.wait(left)
+        _open_calls[user_id] = _open_calls.get(user_id, 0) + 1
+
+
+def check_call_slot(user_id: str) -> None:
+    """Refuse up front (TooManyCalls) when ``user_id`` already has every slot
+    in use: for a route whose call opens later, inside its stream, where a
+    refusal could no longer be an HTTP 429."""
+    with _open_calls_lock:
+        if _open_calls.get(user_id, 0) >= MAX_OPEN_CALLS:
+            raise TooManyCalls(MAX_OPEN_CALLS)
+
+
+def _free_call_slot(user_id: str) -> None:
+    with _open_calls_freed:
+        n = _open_calls.get(user_id, 0) - 1
+        if n > 0:
+            _open_calls[user_id] = n
+        else:
+            _open_calls.pop(user_id, None)
+        _open_calls_freed.notify_all()
+
+
+class CallSlot:
+    """One of an account's call slots, held by a ``with call_slot(...)``
+    block for the calls made in it (open_ai's and call_ai's ``slot``)."""
+
+
+@contextmanager
+def call_slot(user_id: str, wait: float = 0.0):
+    """Hold one of ``user_id``'s call slots for the block: taken on entry
+    (with all in use, waiting up to ``wait`` seconds for one to free, then
+    TooManyCalls), freed on exit. The calls given the slot it yields take
+    none of their own, so a request's calls in turn count once against the
+    account's MAX_OPEN_CALLS however many there are."""
+    if user_id:
+        _take_call_slot(user_id, wait)
+    try:
+        yield CallSlot()
+    finally:
+        if user_id:
+            _free_call_slot(user_id)
+
+
+class _OpenCall:
+    """An open provider response that holds one of its account's call slots
+    until it is closed: by its reader (``with``, ``close()`` — every caller
+    closes it when the reply ends or fails, a stream's also when its client
+    goes away), or, for a response dropped unread, when it is collected. A
+    call made under a slot its caller holds (call_slot) has none to free."""
+
+    def __init__(self, response, user_id: str):
+        self._response, self._user_id = response, user_id or None
+        self._slot_lock = threading.Lock()
+        self._given_up = False   # interrupt(): its reader closes it (finish)
+
+    def __getattr__(self, name):
+        return getattr(self._response, name)
+
+    def __iter__(self):
+        return iter(self._response)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.close()
+
+    def _free_slot(self):
+        with self._slot_lock:
+            user_id, self._user_id = self._user_id, None
+        if user_id:
+            _free_call_slot(user_id)
+
+    def close(self):
+        """Close the response and free its slot. A call given up
+        (``interrupt``) is its reader's to close: closing it from another
+        thread would wait for that read to end, so only the slot goes."""
+        if self._given_up:
+            self._free_slot()
+            return
+        self.finish()
+
+    def finish(self):
+        """Close the response, given up or not: its reader's last act."""
+        try:
+            self._response.close()
+        finally:
+            self._free_slot()
+
+    def interrupt(self):
+        """Give the call up while another thread may still be reading it
+        (ai_steer.TurnRead): its call slot freed at once, and its socket
+        shut down both ways, which ends a read blocked on it at once on
+        Linux and macOS, and on Windows when the provider next sends (a
+        blocked receive there does not wake). The base socket's shutdown,
+        not an SSL socket's own, which would drop the TLS state the reader
+        is still in. The reader closes the response (``finish``)."""
+        self._given_up = True
+        self._free_slot()
+        if interrupt := getattr(self._response, "interrupt", None):
+            interrupt()
+            return
+        raw = getattr(getattr(self._response, "fp", None), "raw", None)
+        sock = getattr(raw, "_sock", None)
+        if isinstance(sock, socket.socket):
+            try:
+                socket.socket.shutdown(sock, socket.SHUT_RDWR)
+            except OSError:
+                pass  # closed meanwhile, or never connected
+
+    def __del__(self):
+        if "_response" in self.__dict__:
+            self.close()
+
+
+class Alarm(threading.Event):
+    """An event that also calls what is watching it when it is set: a
+    reply's ``stopped`` (routers/ai.py WatchedStream), so a provider turn
+    being read ends the moment the client leaves (``ai_steer.TurnRead``)
+    rather than at the turn's next event."""
+
+    def __init__(self):
+        super().__init__()
+        self._watchers: list = []
+        self._watch_lock = threading.Lock()
+
+    def set(self):
+        super().set()
+        with self._watch_lock:
+            watchers = list(self._watchers)
+        for fn in watchers:
+            fn()
+
+    @contextmanager
+    def watch(self, fn):
+        """While the block runs, ``fn`` is called when the event is set, at
+        once when it already is."""
+        with self._watch_lock:
+            self._watchers.append(fn)
+        try:
+            if self.is_set():
+                fn()
+            yield
+        finally:
+            with self._watch_lock:
+                self._watchers.remove(fn)
+
+
+# What a failure message says when the status alone doesn't (a 400 about the
+# context, an error event inside a stream): one wording list for every
+# provider, since none of this is protocol-specific.
+_TOO_LONG = re.compile(r"context.{0,24}(length|window|limit)|maximum context|too many tokens|"
+                       r"prompt is too long|input is too long|too large|reduce the length", re.I)
+_RATE = re.compile(r"rate.?limit|quota|too many requests|usage limit", re.I)
+_OVERLOADED = re.compile(r"overloaded|temporarily unavailable|over capacity|service unavailable", re.I)
+
+
+def failure_kind(error: Exception) -> str:
+    """One word for why an AI call failed, so a UI can show a headline and
+    the action that fixes it instead of the provider's raw text:
+    ``not_configured`` (no usable connection), ``allowance`` (the server's
+    shared allowance is used up), ``auth`` (401/403: key or sign-in
+    rejected), ``blocked`` (a 403 that refuses this server's network, not
+    the credential: net_proxy.refused_network), ``rate`` (429, quota),
+    ``overloaded`` (5xx, 529), ``unreachable`` (no connection, a timeout,
+    a stream cut off), ``bad_endpoint`` (an answer that isn't an AI API's),
+    ``too_long`` (the prompt exceeds the model's context) or ``other``. Too
+    many calls of the account's own open at once (TooManyCalls) is ``rate``
+    too."""
+    if isinstance(error, AllowanceExhausted):
+        return "allowance"
+    if isinstance(error, TooManyCalls):
+        return "rate"
+    if isinstance(error, HTTPException):
+        if getattr(error, "kind", ""):
+            return error.kind  # ai_settings.ModelUnavailable: "model_unavailable"
+        return "not_configured" if error.status_code == 503 else "other"
+    status = error.status if isinstance(error, UpstreamError) else (
+        error.code if isinstance(error, urllib.error.HTTPError) else 0)
+    text = str(error)
+    if status:
+        refused = error.refused if isinstance(error, UpstreamError) else net_proxy.refused_network(error)
+        if refused:
+            return "blocked"
+        if status in (401, 403):
+            return "auth"
+        if status == 413 or (status == 400 and _TOO_LONG.search(text)):
+            return "too_long"
+        if status == 429:
+            return "rate"
+        if status >= 500:
+            return "overloaded"
+        if status in (404, 405) and "model" not in text.lower():
+            return "bad_endpoint"
+        return "other"
+    if isinstance(error, (NotAnAIStream, json.JSONDecodeError)):
+        return "bad_endpoint"
+    if isinstance(error, (urllib.error.URLError, TimeoutError, ConnectionError, http.client.HTTPException)):
+        return "unreachable"
+    # Error events inside a stream carry no status, only the provider's words.
+    if _TOO_LONG.search(text):
+        return "too_long"
+    if _RATE.search(text):
+        return "rate"
+    if _OVERLOADED.search(text):
+        return "overloaded"
+    return "other"
+
+
+def check_allowance(conf: dict) -> None:
+    """Refuse a call through ``conf`` (a runtime provider conf) when it is a
+    shared entry whose account has used up its allowance. ai_runtime marks
+    only shared confs under a non-zero limit (``conf["allowance"]``), so an
+    account's own entries never get here. The count is read fresh on every
+    call: an agent loop or a translation run stops at the limit, not one
+    request after it."""
+    allowance = conf.get("allowance")
+    if not allowance:
+        return
+    used = ai_usage.shared_used(allowance["user"])
+    if used >= allowance["limit"]:
+        raise AllowanceExhausted(used, allowance["limit"])
 
 
 def _summarize_error_body(body: str) -> str:
@@ -428,117 +345,205 @@ def _summarize_error_body(body: str) -> str:
 
 def upstream_detail(error: urllib.error.HTTPError, cap: int = 500) -> str:
     """Return an actionable provider failure including its response body."""
-    body = ""
-    try:
-        body = _summarize_error_body(error.read().decode("utf-8", "replace")[:8192])
-    except Exception:
-        pass
+    body = _summarize_error_body(net_proxy.error_body(error).decode("utf-8", "replace"))
     return f"upstream {error.code}: {body[:cap] or error.reason}"
 
 
+# A call that failed before the provider began on it may be tried again
+# (open_ai's ``retries``): the request never delivered (a connect or send
+# that failed or timed out, which urllib wraps in a URLError), or the
+# provider answered one of these statuses, which say "not now" rather than
+# "not this": a timeout, a rate limit, an overload, a gateway between it and
+# us. Other 4xx (a rejected key, a bad or too long request) would only fail
+# again. A request delivered and then left without an answer (a bare
+# TimeoutError or ConnectionError from waiting for the status line, or a
+# gateway's 504) is tried again only when streamed, whose headers come
+# before the model begins: a whole reply's headers come once it is done, so
+# the provider is most likely generating it, and billing it, still. The
+# waits are 1 s, 4 s, then _RETRY_WAIT_CAP; a 429 or 503 whose Retry-After
+# asks for longer than _RETRY_AFTER_CAP is not tried again (the limit is
+# the account's for a while, not a moment's).
+_RETRY_STATUSES = frozenset({408, 429, 500, 502, 503, 504, 529})
+_RETRY_WAIT_CAP = 8
+_RETRY_AFTER_CAP = 20
+_sleep = time.sleep  # the waits between attempts (tests replace it)
+_clock = time.monotonic  # what ``within`` is measured by (tests replace it)
+
+
+def _retry_wait(error: BaseException, attempt: int, stream: bool = False) -> float | None:
+    """Seconds to wait before trying a call again after ``error``, its
+    ``attempt``-th failure (0 for the first); None when it is not worth
+    another try. ``stream``: whether the request asked for a streamed
+    reply."""
+    backoff = min(_RETRY_WAIT_CAP, 4 ** attempt)
+    if isinstance(error, urllib.error.HTTPError):
+        if error.code not in _RETRY_STATUSES or (error.code == 504 and not stream):
+            return None
+        if error.code in (429, 503):
+            try:
+                after = float((error.headers or {}).get("Retry-After") or "")
+            except ValueError:  # none, or an HTTP date: the usual wait
+                return backoff
+            return max(0.0, after) if after <= _RETRY_AFTER_CAP else None
+        return backoff
+    if isinstance(error, urllib.error.URLError):  # the connect or the send
+        return backoff
+    # Raised unwrapped while waiting for the answer to a request sent whole
+    # (socket.timeout is TimeoutError; http.client.RemoteDisconnected and a
+    # reset are ConnectionErrors).
+    if stream and isinstance(error, (TimeoutError, ConnectionError)):
+        return backoff
+    return None
+
+
+def _urlopen(request, timeout, retries: int, model: str, stream: bool = False, within=None):
+    """urllib's urlopen, tried up to ``retries`` more times while it fails
+    in a way worth trying again (_retry_wait), but never with an attempt
+    that could end more than ``within`` seconds after the first began. Once it
+    returns, the reply has begun, and nothing after is tried again here: a
+    stream cut midway is the caller's to ask for again."""
+    began = _clock()
+    for attempt in range(retries + 1):
+        try:
+            return urllib.request.urlopen(request, timeout=timeout)
+        except Exception as error:
+            wait = _retry_wait(error, attempt, stream) if attempt < retries else None
+            if wait is not None and within is not None and _clock() - began + wait + timeout > within:
+                wait = None
+            if wait is None:
+                raise
+            why = upstream_detail(error, 200) if isinstance(error, urllib.error.HTTPError) else str(error)[:200]
+            log.info(f"[ai] {model}: {why} — retrying in {wait:g}s (attempt {attempt + 1} of {retries})")
+            _sleep(wait)
+
+
 def open_ai(
-    messages, system, entry, runtime, pdf_b64s=None, effort="",
+    messages, system, entry, runtime, pdf_b64s=None, effort="", speed="",
     max_tokens=8192, timeout=60, images=None, stream=False, tools=None,
+    cache_key="", slot=None, retries=0, within=None,
 ):
-    """Open a provider call without consuming response bytes."""
+    """Open a provider call without consuming response bytes. The one door
+    every token-spending call goes through (call_ai too): a shared entry's
+    allowance is checked here (AllowanceExhausted, a 429), and so is the
+    account's cap on calls open at once (TooManyCalls, a 429) — the call
+    holds one of its slots until the response is closed, unless it runs
+    under ``slot``, one its caller holds (call_slot). ``cache_key`` names
+    the conversation for the provider's prompt cache, and ``speed`` the
+    service tier to ask the provider for (ai_protocols.SPEED_ORDER; "" = its
+    usual routing). ``retries``: how many more times a call that failed
+    before the provider began on it is tried (_retry_wait says which
+    failures), under the same slot; ``within``: the seconds its attempts
+    may take in all (None: no limit), past which no retry is begun."""
     conf = runtime["providers"][entry["provider"]]
-    build_request = _WIRE[wire_protocol(runtime, entry, tools)][0]
-    request = build_request(
-        conf, messages, system, entry["model"], pdf_b64s,
-        effort, max_tokens, images, stream, tools,
-    )
+    check_allowance(conf)
+    wire = ai_protocols.of(conf).wire(conf, tools)
+    local = getattr(wire, "open_local", None)
+    if local is None:
+        request = wire.request(conf, messages, system, entry["model"], pdf_b64s,
+                               effort, max_tokens, images, stream, tools, cache_key, speed)
+    # The account whose slot this call takes and frees: none under ``slot``.
+    user_id = "" if slot is not None else runtime.get("user") or ""
+    if user_id:
+        _take_call_slot(user_id)
     try:
-        return urllib.request.urlopen(request, timeout=timeout)
-    except urllib.error.HTTPError as error:
-        detail = upstream_detail(error)
-        log.warning(f"[ai] {detail}")
-        raise UpstreamError(error.code, detail)
-
-
-def _int(value) -> int:
-    try:
-        return max(0, int(value or 0))
-    except (TypeError, ValueError):
-        return 0
+        response = (local(conf, messages, system, entry["model"], pdf_b64s, images, tools, effort=effort) if local
+                    else _urlopen(request, timeout, retries, entry["model"], stream, within))
+    except BaseException as error:
+        if user_id:
+            _free_call_slot(user_id)
+        if isinstance(error, urllib.error.HTTPError):
+            detail = upstream_detail(error)
+            log.warning(f"[ai] {detail}")
+            if error.code == 401 and conf.get("refresh_unreachable"):
+                # A sign-in due for renewal whose identity provider couldn't
+                # be reached (ai_settings.ai_runtime): unreachable, not dead.
+                raise urllib.error.URLError(f"couldn't reach the sign-in service to renew the token ({detail})")
+            raise UpstreamError(error.code, detail, net_proxy.refused_network(error))
+        raise
+    return _OpenCall(response, user_id)
 
 
 def normalize_usage(raw, provider_protocol) -> dict | None:
-    """One shape for every provider's token report: ``{input, output,
-    cache_read, cache_write}``. ``input`` is the whole prompt as the
-    provider counted it (Anthropic reports the cached and freshly written
-    parts beside the uncached ones — they are summed here, the way OpenAI's
-    ``prompt_tokens`` already includes ``cached_tokens``); ``cache_read`` /
-    ``cache_write`` are the parts of it that came from / went to the prompt
-    cache. Returns None when the object carries no counts."""
-    if not isinstance(raw, dict):
-        return None
-    if provider_protocol == "anthropic":
-        cache_read = _int(raw.get("cache_read_input_tokens"))
-        cache_write = _int(raw.get("cache_creation_input_tokens"))
-        usage = {"input": _int(raw.get("input_tokens")) + cache_read + cache_write,
-                 "output": _int(raw.get("output_tokens")),
-                 "cache_read": cache_read, "cache_write": cache_write}
-    elif provider_protocol in ("chatgpt", "openai-responses"):
-        usage = {"input": _int(raw.get("input_tokens")), "output": _int(raw.get("output_tokens")),
-                 "cache_read": _int((raw.get("input_tokens_details") or {}).get("cached_tokens")),
-                 "cache_write": 0}
-    else:
-        usage = {"input": _int(raw.get("prompt_tokens")), "output": _int(raw.get("completion_tokens")),
-                 "cache_read": _int((raw.get("prompt_tokens_details") or {}).get("cached_tokens")),
-                 "cache_write": 0}
-    return usage if (usage["input"] or usage["output"]) else None
+    """One shape for every provider's token report (Protocol.usage):
+    ``{input, output, cache_read, cache_write}``, None without counts."""
+    return ai_protocols.get(provider_protocol).usage(raw)
 
 
 def add_usage(total: dict | None, usage: dict | None) -> dict | None:
-    """Sum two normalized usage dicts (either may be None)."""
+    """Sum two usage dicts (either may be None; tests/shared/ai_models.json
+    ``sums``, which the client's addUsage passes too): the counts, and the
+    costs each call's recorder put on its report (ai_usage.recorder) —
+    summed, never priced again from summed tokens, and left out when no
+    call had one. A call paid per token whose cost is unknown (or a sum
+    that already said so) sets ``unpriced``. ``billing`` is the calls'
+    own when they agree, else "mixed"."""
     if not usage:
         return total
-    if not total:
-        return dict(usage)
-    return {k: total.get(k, 0) + usage.get(k, 0) for k in ("input", "output", "cache_read", "cache_write")}
+    out = {k: (total or {}).get(k, 0) + usage.get(k, 0) for k in ("input", "output", "cache_read", "cache_write")}
+    calls = [u for u in (total, usage) if u]
+    costs = [u["cost"] for u in calls if u.get("cost") is not None]
+    if costs:
+        out["cost"] = round(sum(costs), 8)
+    if any(u.get("unpriced") or (u.get("billing") == "api" and u.get("cost") is None) for u in calls):
+        out["unpriced"] = True
+    billing = usage.get("billing") if total is None or total.get("billing") == usage.get("billing") else "mixed"
+    if billing:
+        out["billing"] = billing
+    return out
 
 
-def read_reply(response, provider_protocol, on_usage=None) -> str:
+def meter_usage(meter: dict, usage: dict | None) -> None:
+    """Add one call's report into ``meter`` in place, as add_usage sums: a
+    helper's or a web search's running total, which the chat's reply
+    reports as its own."""
+    total = add_usage(meter or None, usage)
+    meter.clear()
+    meter.update(total or {})
+
+
+def read_reply(response, provider_protocol, on_usage=None, on_stop=None) -> str:
     """Read the full reply text from an open provider response. ``on_usage``
     (a callable taking the normalized usage dict) hears the token counts
-    when the provider reports them."""
-    if provider_protocol in ("chatgpt", "openai-responses"):
-        return "".join(sse_deltas(response, provider_protocol, on_usage))
-    data = json.loads(response.read())
-    usage = normalize_usage(data.get("usage"), provider_protocol)
-    if usage and on_usage:
-        on_usage(usage)
-    return _WIRE[provider_protocol][1](data)
+    when the provider reports them, and ``on_stop`` its stop reason
+    (``ai_protocols.base.truncated_stop`` says whether the output cap cut
+    the reply off)."""
+    return ai_protocols.get(provider_protocol).read_reply(response, on_usage, on_stop)
 
 
 def call_ai(
-    messages, system, entry, runtime, pdf_b64s=None, effort="",
-    max_tokens=8192, timeout=60, images=None, on_usage=None,
+    messages, system, entry, runtime, pdf_b64s=None, effort="", speed="",
+    max_tokens=8192, timeout=60, images=None, on_usage=None, cache_key="", slot=None, retries=0,
+    within=None, on_stop=None,
 ):
-    """Send a chat and return its complete reply text."""
+    """Send a chat and return its complete reply text. ``speed``,
+    ``cache_key``, ``slot``, ``retries`` and ``within`` as in open_ai (a
+    reply cut off while it is read is not tried again); ``on_usage`` and
+    ``on_stop`` as in read_reply."""
     with open_ai(
-        messages, system, entry, runtime, pdf_b64s,
-        effort, max_tokens, timeout, images,
+        messages, system, entry, runtime, pdf_b64s, effort, speed,
+        max_tokens=max_tokens, timeout=timeout, images=images, cache_key=cache_key, slot=slot,
+        retries=retries, within=within,
     ) as response:
-        return read_reply(response, protocol(runtime, entry), on_usage)
+        return read_reply(response, protocol(runtime, entry), on_usage, on_stop)
 
 
-def sse_deltas(response, provider_protocol, on_usage=None):
+def sse_events(response, provider_protocol):
+    """The events of a streamed reply on one wire (Protocol.events):
+    ``("text", delta)``, ``("tool_delta", {id, name, json})``, ``("tool",
+    {id, name, arguments})`` and a last ``("usage", {...})``."""
+    return ai_protocols.get(provider_protocol).events(response)
+
+
+def sse_deltas(response, provider_protocol, on_usage=None, on_stop=None):
     """Yield text deltas from a provider's SSE response; ``on_usage`` hears
-    the stream's token counts."""
+    the stream's token counts, and ``on_stop`` its stop reason."""
     for kind, data in sse_events(response, provider_protocol):
         if kind == "text":
             yield data
         elif kind == "usage" and on_usage:
             on_usage(data)
-
-
-def _parse_tool_args(raw) -> dict:
-    try:
-        parsed = json.loads(raw or "{}")
-    except ValueError:
-        parsed = None
-    return parsed if isinstance(parsed, dict) else {}
+        elif kind == "stop" and on_stop:
+            on_stop(data)
 
 
 def _partial_json_string(raw: str):
@@ -658,177 +663,3 @@ def partial_json_object(raw: str) -> dict:
         if s[i] == ",":
             i += 1
     return out
-
-
-def partial_json_strings(raw: str) -> list:
-    """Best-effort read of a JSON array of strings still being streamed (the
-    translation reply): the complete elements plus the one being written,
-    decoded as far as it goes. Prose or a code fence before the ``[`` is
-    skipped. Never raises; ``[]`` when nothing is readable yet."""
-    out = []
-    s = raw or ""
-    i = s.find("[")
-    if i < 0:
-        return out
-    i += 1
-    n = len(s)
-    while i < n:
-        while i < n and s[i] in " \t\r\n,":
-            i += 1
-        if i >= n or s[i] == "]":
-            break
-        if s[i] != '"':
-            # null or some other non-string element: stop previewing here.
-            break
-        end, complete = _scan_json_string(s, i)
-        if complete:
-            try:
-                out.append(json.loads(s[i:end]))
-            except ValueError:
-                break
-            i = end
-        else:
-            value = _partial_json_string(s[i + 1:])
-            if value is not None:
-                out.append(value)
-            break
-    return out
-
-
-def sse_events(response, provider_protocol):
-    """Yield ``("text", delta)``, ``("tool", {id, name, arguments})`` and
-    ``("tool_delta", {id, name, json})`` events from a provider's SSE
-    response. A ``tool_delta`` carries the tool call's arguments as streamed
-    SO FAR (raw, possibly truncated JSON — see ``partial_json_object``) so a
-    consumer can preview a long argument while the model is still writing
-    it; the ``tool`` event with the parsed arguments always follows. A last
-    ``("usage", {input, output, cache_read, cache_write})`` event reports
-    the turn's token counts when the provider sent them
-    (``normalize_usage``). Raises on a fully empty response (neither text
-    nor tool calls) with the stop reason attached."""
-    got = False
-    stop = ""
-    usage = None   # the provider's token report, normalized
-    tool = None    # anthropic: {id, name, json} tool_use block being accumulated
-    pending = {}   # openai: index -> {id, name, args} accumulated across deltas
-    items = {}     # responses: item id -> {id (call_id), name, args} being streamed
-    for raw in response:
-        line = raw.decode("utf-8", "replace").strip()
-        if not line.startswith("data:"):
-            continue
-        data = line[5:].strip()
-        if data == "[DONE]":
-            break
-        try:
-            event = json.loads(data)
-        except ValueError:
-            continue
-        if provider_protocol == "anthropic":
-            kind = event.get("type")
-            if kind == "message_start":
-                # Input counts arrive up front; the output count comes with
-                # the final message_delta (cumulative, so the last one wins).
-                usage = normalize_usage((event.get("message") or {}).get("usage"), "anthropic")
-            elif kind == "content_block_start":
-                block = event.get("content_block") or {}
-                if block.get("type") == "tool_use":
-                    tool = {"id": block.get("id") or "", "name": block.get("name") or "", "json": ""}
-            elif kind == "content_block_delta":
-                delta = event.get("delta") or {}
-                if delta.get("type") == "input_json_delta" and tool is not None:
-                    tool["json"] += delta.get("partial_json") or ""
-                    yield ("tool_delta", dict(tool))
-                else:
-                    text = delta.get("text") or ""
-                    if text:
-                        got = True
-                        yield ("text", text)
-            elif kind == "content_block_stop":
-                if tool is not None:
-                    got = True
-                    yield ("tool", {"id": tool["id"], "name": tool["name"],
-                                    "arguments": _parse_tool_args(tool["json"])})
-                    tool = None
-            elif kind == "message_delta":
-                stop = (event.get("delta") or {}).get("stop_reason") or stop
-                delta_usage = normalize_usage(event.get("usage"), "anthropic")
-                if delta_usage:
-                    usage = usage or {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0}
-                    usage["output"] = delta_usage["output"]
-                    if delta_usage["input"] and not usage["input"]:
-                        usage.update(input=delta_usage["input"], cache_read=delta_usage["cache_read"],
-                                     cache_write=delta_usage["cache_write"])
-            elif kind == "error":
-                raise RuntimeError((event.get("error") or {}).get("message") or "stream error")
-        elif provider_protocol in ("chatgpt", "openai-responses"):
-            kind = event.get("type") or ""
-            if kind == "response.output_text.delta":
-                text = event.get("delta") or ""
-                if text:
-                    got = True
-                    yield ("text", text)
-            elif kind == "response.output_item.added":
-                item = event.get("item") or {}
-                if item.get("type") == "function_call":
-                    items[item.get("id") or ""] = {
-                        "id": item.get("call_id") or item.get("id") or "",
-                        "name": item.get("name") or "", "json": ""}
-            elif kind == "response.function_call_arguments.delta":
-                slot = items.get(event.get("item_id") or "")
-                if slot is not None:
-                    slot["json"] += event.get("delta") or ""
-                    yield ("tool_delta", dict(slot))
-            elif kind == "response.output_item.done":
-                item = event.get("item") or {}
-                if item.get("type") == "function_call":
-                    got = True
-                    items.pop(item.get("id") or "", None)
-                    yield ("tool", {"id": item.get("call_id") or item.get("id") or "",
-                                    "name": item.get("name") or "",
-                                    "arguments": _parse_tool_args(item.get("arguments"))})
-            elif kind == "response.completed":
-                stop = (event.get("response") or {}).get("status") or "completed"
-                usage = normalize_usage((event.get("response") or {}).get("usage"),
-                                        provider_protocol) or usage
-            elif kind in ("response.failed", "error"):
-                error = (
-                    (event.get("response") or {}).get("error") or {}
-                    if kind == "response.failed"
-                    else event
-                )
-                raise RuntimeError(error.get("message") or "stream error")
-        else:
-            if event.get("error"):
-                raise RuntimeError((event["error"] or {}).get("message") or "stream error")
-            if event.get("usage"):
-                usage = normalize_usage(event["usage"], "openai") or usage
-            choice = (event.get("choices") or [{}])[0]
-            delta = choice.get("delta") or {}
-            text = delta.get("content") or ""
-            if text:
-                got = True
-                yield ("text", text)
-            for tc in delta.get("tool_calls") or []:
-                slot = pending.setdefault(tc.get("index", 0), {"id": "", "name": "", "args": ""})
-                if tc.get("id"):
-                    slot["id"] = tc["id"]
-                fn = tc.get("function") or {}
-                if fn.get("name"):
-                    slot["name"] = fn["name"]
-                if fn.get("arguments"):
-                    slot["args"] += fn["arguments"]
-                    yield ("tool_delta", {"id": slot["id"], "name": slot["name"],
-                                          "json": slot["args"]})
-            stop = choice.get("finish_reason") or stop
-    # OpenAI announces tool calls piecewise; emit them once the stream ends.
-    for _, slot in sorted(pending.items()):
-        got = True
-        yield ("tool", {"id": slot["id"], "name": slot["name"],
-                        "arguments": _parse_tool_args(slot["args"])})
-    if usage:
-        yield ("usage", usage)
-    if not got:
-        raise RuntimeError(
-            f"empty response (stop reason={stop or 'unknown'} — a reasoning model may have spent "
-            "the whole token budget thinking; try effort: low or a shorter request)"
-        )

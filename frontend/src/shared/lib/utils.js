@@ -1,8 +1,19 @@
 // Small shared helpers: API base, fetch wrapper, ids, hashing, formatting.
 
 import { useEffect, useState } from "react";
-import { makeBlockId } from "../model/blockModel";
-import { assetUrlInScope } from "./assetUrl";
+// The one id generator, owned by the pure block model (re-exported below).
+import { makeId } from "../model/blockModel";
+import { t } from "../../shared/i18n/i18n.js";
+import { fmtBytes } from "./format.js";
+import { keepaliveFetch } from "./keepalive.js";
+import { dispositionName, saveBlob } from "./saveFile.js";
+import { sha256Hex } from "./sha256.js";
+import { pdfProxyUrl } from "../../documents/pageDocument.js";
+// An incoming file is a PDF (re-exported below): the library's routing rule.
+import { isPdfFile } from "../../transfers/fileRouting.js";
+// The paper metadata source wording (re-exported below), a module of its own
+// so the node tests import it without the browser.
+import { isUnverifiedPaperMeta, metaSourceInfo } from "./metaSource.js";
 
 const API = "/api";
 
@@ -58,18 +69,24 @@ function withWorkspace(url) {
   if (!currentWorkspace || typeof url !== "string" || /[?&]ws=/.test(url)) return url;
   return `${url}${url.includes("?") ? "&" : "?"}ws=${encodeURIComponent(currentWorkspace)}`;
 }
+// The link to a block, as Copy link to block copies it: the app's origin
+// with ?block=<id>, in the current workspace.
+function blockLinkUrl(blockId) {
+  return withWorkspace(`${window.location.origin}/?block=${encodeURIComponent(blockId)}`);
+}
 
-// A same-origin asset URL — an upload (`/api/uploads/<hash>.ext`) or a native
-// asset (`/api/assets/<sha256>.<ext>`, the iPad's drawings, previews, audio
-// segments and replay derivatives) — for a browser-issued request: an <img>
-// src, an <audio> src, a download link, the replay loader. Those bypass the
-// fetch wrapper and so carry neither the workspace header nor the share token.
-// Block content stores the bare URL; every RENDER site passes it through here
-// so the server looks in the right library (a non-default workspace's image
-// would otherwise 404) and a share viewer is admitted. The rule itself lives in
-// assetUrl.js (pure, unit-tested); this is the window-aware call.
+// A same-origin picture URL — an upload (`/api/uploads/<hash>.ext`) or the
+// AI's page and handwriting pictures (`/api/ai/page-image/…`,
+// `/api/ai/ink-image/…`) — for a browser-issued request — an <img> src, a
+// download link — which bypasses the fetch wrapper and so carries neither the
+// workspace header nor the share token. Block content and the model's replies
+// hold the bare URL; every RENDER site passes it through here so the server
+// looks in the right library (a non-default workspace's picture would
+// otherwise 404 or show another workspace's page) and a share viewer is admitted.
+const ASSET_PREFIXES = [`${API}/uploads/`, `${API}/ai/page-image/`, `${API}/ai/ink-image/`];
 function assetUrl(url) {
-  return assetUrlInScope(url, { workspace: currentWorkspace, share: SHARE_TOKEN });
+  if (typeof url !== "string" || !ASSET_PREFIXES.some((p) => url.startsWith(p))) return url;
+  return withShare(withWorkspace(url));
 }
 
 // For the rare non-fetch transport (the backup-import XHR) that must carry
@@ -80,6 +97,18 @@ function getExpectedUser() {
 
 // Auth endpoints legitimately inspect or change the session — never guard them.
 const AUTH_PATHS = new Set([`${API}/login`, `${API}/login-guest`, `${API}/logout`, `${API}/session`]);
+
+// A change refused because its workspace is being deleted (423 with
+// X-Gamma-Workspace-Deleting, docs/dev/workspaces.md "Deleting a
+// workspace"): the window hears gamma-workspace-deleting {workspace}, on
+// which App turns the tab read-only and says why. The fetch wrapper and
+// xhrUpload both ask; `header(name)` reads the answer's header.
+const DELETING_HEADER = "X-Gamma-Workspace-Deleting";
+function noteDeletingWorkspace(status, header) {
+  const ws = status === 423 ? header(DELETING_HEADER) : null;
+  if (ws === null || ws === undefined) return;
+  window.dispatchEvent(new CustomEvent("gamma-workspace-deleting", { detail: { workspace: ws } }));
+}
 
 const rawFetch = window.fetch.bind(window);
 // A same-origin API path, whether the caller wrote it relative or absolute —
@@ -99,6 +128,9 @@ window.fetch = function (input, options) {
   const url = typeof input === "string" ? input : (input && input.url) || "";
   const path = apiPathOf(url);
   const isApi = path.startsWith(`${API}/`);
+  // Don't copy sign-in errors into diagnostics: a failed provider response
+  // could include the one-time code or other authorization details.
+  const sensitive = path.startsWith(`${API}/ai/claude-account/`);
   const method = String(options?.method || input?.method || "GET").toUpperCase();
   const expectedAtStart = expectedUser;
   const started = performance.now();
@@ -124,6 +156,7 @@ window.fetch = function (input, options) {
         { detail: { user: who } },
       ));
     }
+    noteDeletingWorkspace(r.status, (name) => r.headers.get(name));
     if (!isApi) return;
     const elapsed = Math.round(performance.now() - started);
     if (r.ok && !AUTH_PATHS.has(path) && elapsed < 2000) return;
@@ -144,7 +177,7 @@ window.fetch = function (input, options) {
         },
       }));
     };
-    if (r.ok) {
+    if (r.ok || sensitive) {
       emit("");
     } else {
       r.clone().json()
@@ -156,7 +189,7 @@ window.fetch = function (input, options) {
     const elapsed = Math.round(performance.now() - started);
     window.dispatchEvent(new CustomEvent("gamma-api-log", {
       detail: {
-        message: `API ${method} ${path} failed after ${elapsed} ms — ${error?.message || "network error"}`,
+        message: `API ${method} ${path} failed after ${elapsed} ms — ${(!sensitive && error?.message) || "network error"}`,
         tone: "error",
       },
     }));
@@ -165,25 +198,21 @@ window.fetch = function (input, options) {
 };
 // -----------------------------------------------------------------------------
 
-// One id generator for blocks, uploads and tasks alike (blockModel owns it
-// so the pure model stays import-free).
-const makeId = makeBlockId;
-
-function fmtBytes(n) {
-  if (n == null) return "";
-  if (n < 1024) return `${n} B`;
-  if (n < 1048576) return `${(n / 1024).toFixed(0)} KB`;
-  return `${(n / 1048576).toFixed(1)} MB`;
-}
-
+// ---- Hashing ------------------------------------------------------------------
+// SHA-256 of the text's UTF-8 as hex, the digest the server's ids and upload
+// names are made of. crypto.subtle exists only in secure contexts (https /
+// localhost), so a server reached over plain HTTP from another machine gets
+// the pure digest of sha256.js, which gives the same hex.
 async function sha256(text) {
   const data = new TextEncoder().encode(text);
-  const hash = await crypto.subtle.digest("SHA-256", data);
-  return Array.from(new Uint8Array(hash))
-    .map((b) => b.toString(16).padStart(2, "0"))
-    .join("");
+  const subtle = globalThis.crypto?.subtle;
+  if (!subtle) return sha256Hex(data);
+  const hash = await subtle.digest("SHA-256", data);
+  return Array.from(new Uint8Array(hash), (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+// The stem a PDF read from an address is kept under, its document's hash
+// (gamma/documents/model.py url_hash, the twin).
 async function getDocIdForUrl(sourceUrl) {
   return (await sha256(sourceUrl)).slice(0, 24);
 }
@@ -263,48 +292,6 @@ async function copyRich(html, plain) {
   return legacyCopy(plain, html);
 }
 
-// Metadata that nothing tied to THIS document — the UI flags it (red "!" on
-// the metadata button and beside the slide citation, red cell in the
-// Settings → Library table) so nobody cites it unchecked. The server stores
-// `meta.unverified` (AI paper records; DOIs/ISBNs printed in the text whose
-// registry title isn't); records from before the flag existed fall back to
-// the old rule: AI-extracted and claiming to be a paper (non-paper kinds have
-// no registry to verify against; a missing kind counts as paper, the safe
-// default).
-const isUnverifiedPaperMeta = (source, kind, unverified = null) =>
-  unverified == null ? source === "ai" && (kind || "paper") === "paper" : !!unverified;
-
-// Where a page's metadata came from, worded once for every surface that
-// shows it: the metadata popover's Source row, the share popover's citation
-// header, the Settings → Library table (`short`). `warn` = cite with care.
-const META_SOURCE_NAMES = {
-  arxiv: "arXiv", doi: "doi.org", crossref: "Crossref search", isbn: "ISBN lookup",
-  openlibrary: "Open Library", googlebooks: "Google Books", manual: "edited by hand",
-};
-function metaSourceInfo(meta) {
-  if (!meta?.source) return null;
-  const kind = meta.kind || "paper";
-  const unverified = isUnverifiedPaperMeta(meta.source, kind, meta.unverified);
-  if (meta.source === "ai") {
-    return unverified
-      ? { label: "AI-extracted — unverified", short: "AI", warn: true,
-          hint: "Read by AI from the PDF text and not confirmed by any registry (arXiv, Crossref, Open Library) — fields may be wrong, verify before citing" }
-      : { label: `AI-extracted (${kind})`, short: `AI (${kind})`, warn: false,
-          hint: "Not a published paper, so there is no registry record to verify against" };
-  }
-  const name = META_SOURCE_NAMES[meta.source] || meta.source;
-  if (unverified) {
-    return { label: `${name} — unconfirmed`, short: `${name} ?`, warn: true,
-             hint: "Resolved from an identifier printed in the PDF, but the record's title isn't in the text — it may belong to a work this document cites. Verify before citing" };
-  }
-  return { label: name, short: name, warn: false,
-           hint: meta.source === "manual" ? "Fields edited by hand" : `Registry record via ${name}` };
-}
-
-const isPdfFile = (f) => f.type === "application/pdf" || /\.pdf$/i.test(f.name || "");
-const isMarkdownFile = (f) => /\.(?:md|markdown)$/i.test(f.name || "")
-  || /^(?:text\/markdown|text\/x-markdown)$/i.test(f.type || "");
-
 // FastAPI errors come as {"detail": "..."} — show the human message, not raw JSON.
 // The thrown Error carries `status` and the parsed JSON body as `data`, so
 // callers can act on structured conflicts (e.g. a 409 naming another page).
@@ -313,55 +300,73 @@ async function apiError(r) {
   let err;
   try {
     const j = JSON.parse(text);
-    err = new Error(typeof j?.detail === "string" ? j.detail : text || `HTTP ${r.status}`);
+    err = new Error(proxyRefusal(r.status, j) || (typeof j?.detail === "string" ? j.detail : text || `HTTP ${r.status}`));
     err.data = j;
   } catch {
-    err = new Error(text || `HTTP ${r.status}`);
+    err = new Error(proxyRefusal(r.status, null) || text || `HTTP ${r.status}`);
   }
   err.status = r.status;
   return err;
 }
 
+// A 413 whose body is not Gamma's JSON came from a proxy in front of the
+// server (Cloudflare's or nginx's HTML page), whose request-body limit is
+// smaller than the file; Gamma's own 413s carry a {detail}, and Gamma caps
+// no file's size. Named, since the bare status reads as Gamma's refusal.
+// Big PDFs go up in parts for this reason (shared/lib/uploadParts.js).
+function proxyRefusal(status, data) {
+  if (status !== 413 || typeof data?.detail === "string") return "";
+  return t("refused as too large by a proxy in front of the server, not by Gamma (HTTP 413)");
+}
+
 // The share view (/?share=<token>): every same-origin API call carries the
 // token, so reads — and, when the link grants editing, writes — resolve to
 // the sharing owner's page rather than the visitor's own account. Callers
-// that already put a share= on the URL are left alone.
-const SHARE_TOKEN = new URLSearchParams(window.location.search).get("share") || "";
+// that already put a share= on the URL are left alone. A page host's pretty
+// address sets the token it resolved to before the app mounts (setShareView).
+let SHARE_TOKEN = new URLSearchParams(window.location.search).get("share") || "";
+let SHARE_VIEW = Boolean(SHARE_TOKEN);
+function setShareView(token) {
+  SHARE_TOKEN = token || "";
+  SHARE_VIEW = true;
+}
+// The share view's token (""), for in-app URLs that must stay in the share —
+// a folder share's library navigation (App's homeUrlFor).
+function getShareToken() {
+  return SHARE_TOKEN;
+}
 function withShare(url) {
   if (!SHARE_TOKEN || typeof url !== "string" || !url.startsWith(`${API}/`)) return url;
   if (/[?&]share=/.test(url)) return url;
   return `${url}${url.includes("?") ? "&" : "?"}share=${encodeURIComponent(SHARE_TOKEN)}`;
 }
 
-async function apiJson(url, options = {}) {
-  const r = await fetch(withShare(url), { ...options, credentials: "include" });
+// `keepalive`, a priority ('critical' | 'normal' | 'low'): the request goes
+// through the page's keepalive ledger (shared/lib/keepalive.js), with
+// keepalive when its body fits that priority's room, else as a plain fetch.
+async function apiJson(url, options = {}, { keepalive } = {}) {
+  const init = { ...options, credentials: "include" };
+  const r = await (keepalive ? keepaliveFetch(withShare(url), init, { priority: keepalive }) : fetch(withShare(url), init));
   if (r.status === 401) {
-    const isShareView = new URLSearchParams(window.location.search).get("share");
-    if (!isShareView) {
+    if (!SHARE_VIEW) {
       window.dispatchEvent(new CustomEvent("gamma-auth-expired"));
     }
-    throw new Error("401 Unauthorized");
+    throw Object.assign(new Error("401 Unauthorized"), { status: 401 });
   }
   if (!r.ok) throw await apiError(r);
   return r.json();
 }
 
-async function resolvePdfUrl(rawUrl, allowOa = true) {
+async function resolvePdfUrl(rawUrl, allowOa = true, { signal } = {}) {
   // {source_url, note} — note explains e.g. that an open-access preprint was
-  // substituted because the published PDF is paywalled.
+  // substituted because the published PDF is paywalled. `signal` stops it
+  // (the task row's Stop).
   return apiJson(`${API}/resolve-pdf`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ source_url: rawUrl, allow_oa: allowOa })
+    body: JSON.stringify({ source_url: rawUrl, allow_oa: allowOa }),
+    signal,
   });
-}
-
-// Same-origin proxy for an external PDF. `save` caches a copy in uploads;
-// `share` carries the read token in the public view.
-function pdfProxyUrl(sourceUrl, { save = false, share = "" } = {}) {
-  return `${API}/pdf?source_url=${encodeURIComponent(sourceUrl)}`
-    + (save ? "&save=1" : "")
-    + (share ? `&share=${encodeURIComponent(share)}` : "");
 }
 
 // Headers-only check that the proxy can really deliver this PDF: resolution
@@ -371,10 +376,23 @@ function pdfProxyUrl(sourceUrl, { save = false, share = "" } = {}) {
 // just needs its headers — the body is cancelled the moment they land, which
 // costs one upstream connection and no download (and never `save`: a
 // cancelled stream is not cached anyway).
-async function probePdfUrl(sourceUrl) {
-  const r = await fetch(pdfProxyUrl(sourceUrl), { credentials: "include" });
+async function probePdfUrl(sourceUrl, { signal } = {}) {
+  const r = await fetch(pdfProxyUrl(sourceUrl), { credentials: "include", signal });
   if (!r.ok) throw await apiError(r); // reads the error body — cancel only the good stream
   try { await r.body?.cancel(); } catch {}
+}
+
+// Fetch a file and save it (saveFile.js), named by the response's
+// Content-Disposition (its UTF-8 form first), else `fallbackName`; resolves
+// to the name. Fetch + blob rather than a navigation, so a refusal throws
+// with the server's words instead of replacing the app with an error page.
+// An app that will not take the file throws too.
+async function downloadFetched(url, options, fallbackName) {
+  const r = await fetch(url, { ...options, credentials: "include" });
+  if (!r.ok) throw await apiError(r);
+  const filename = dispositionName(r.headers.get("Content-Disposition"), fallbackName);
+  if (!(await saveBlob(await r.blob(), filename))) throw new Error(t("The app did not take {filename}.", { filename }));
+  return filename;
 }
 
 // Read an NDJSON response as it arrives: `onBatch(events)` once per network
@@ -395,4 +413,4 @@ async function readNdjson(res, onBatch) {
   }
 }
 
-export { API, makeId, fmtBytes, sha256, getDocIdForUrl, isPdfFile, isMarkdownFile, isUnverifiedPaperMeta, metaSourceInfo, apiJson, withShare, withWorkspace, assetUrl, setCurrentWorkspace, getCurrentWorkspace, setLinkName, getLinkName, resolvePdfUrl, pdfProxyUrl, probePdfUrl, setExpectedUser, getExpectedUser, usePersistedState, usePersistedFlag, copyText, copyRich, readNdjson };
+export { API, makeId, fmtBytes, sha256, getDocIdForUrl, isPdfFile, isUnverifiedPaperMeta, metaSourceInfo, apiJson, apiError, proxyRefusal, noteDeletingWorkspace, setShareView, getShareToken, withShare, withWorkspace, blockLinkUrl, assetUrl, setCurrentWorkspace, getCurrentWorkspace, setLinkName, getLinkName, resolvePdfUrl, probePdfUrl, setExpectedUser, getExpectedUser, usePersistedState, usePersistedFlag, copyText, copyRich, readNdjson, downloadFetched };

@@ -30,7 +30,7 @@ import base64
 import hashlib
 import re
 
-from . import accounts, config
+from . import accounts, config, settings
 from .accounts import Problem
 from .db import after, audit, new_token, now, token_hash
 from .providers import NAMES, Identity
@@ -44,9 +44,13 @@ def derive(token: str, purpose: str) -> str:
 
 
 def safe_next(raw: str) -> str:
-    """A local path to land on after signing in; anything else is ``/``."""
+    """A local path to land on after signing in; anything else is ``/``.
+    Whitespace, a control character or a backslash inside refuses it too:
+    a browser drops a tab or a line break from a URL and reads a backslash
+    as a slash, so ``/<tab>/evil.example`` would land on another host."""
     raw = (raw or "").strip()
-    if not raw.startswith("/") or raw.startswith("//") or "\\" in raw or len(raw) > 512:
+    if (not raw.startswith("/") or raw.startswith("//") or len(raw) > 512
+            or re.search(r"[\x00-\x20\x7f\\]", raw)):
         return "/"
     return raw
 
@@ -100,6 +104,9 @@ def of_account(conn, account_id: str) -> list[dict]:
 
 def link(conn, account_id: str, ident: Identity, actor: str = "") -> None:
     """One identity per provider per account, one account per identity."""
+    account = accounts.by_id(conn, account_id)
+    if not account or not account["email_verified_at"]:
+        raise Problem(403, "Confirm your e-mail address before connecting a sign-in provider.")
     row = conn.execute("SELECT account_id FROM identities WHERE provider = ? AND subject = ?",
                        (ident.provider, ident.subject)).fetchone()
     name = NAMES[ident.provider]
@@ -150,6 +157,9 @@ def resolve(conn, ident: Identity):
                            f"connect {name} under Settings.")
     if not account["email_verified_at"]:
         conn.execute("UPDATE accounts SET password_hash = NULL WHERE id = ?", (account["id"],))
+        # Older versions allowed the unverified registrant to attach their
+        # own provider. That identity is not proof of this inbox's ownership.
+        conn.execute("DELETE FROM identities WHERE account_id = ?", (account["id"],))
         accounts.revoke_everything(conn, account["id"])
         accounts.mark_verified(conn, account["id"])
         audit(conn, "account.claimed", account["id"], f"{ident.provider}:{ident.subject}", ident.email)
@@ -178,12 +188,13 @@ def suggest_username(conn, flow: dict) -> str:
 
 def create_from(conn, flow: dict, username: str, invite: str):
     """The signup form's answer: an account with the provider's verified
-    address and no password, linked to the identity."""
-    if config.REGISTRATION == "closed":
+    address and no password, linked to the identity. The invite rules and
+    the allowed mail domains are the password form's (``take_invite``)."""
+    if settings.registration() == "closed":
         raise Problem(403, "Registration is closed.")
     username = accounts.norm_username(username)
-    plan = accounts.take_invite(conn, invite)
-    account = accounts.create(conn, email=flow["email"], username=username, password=None, plan=plan,
-                              display_name=flow.get("name", ""), verified=True)
+    taken = accounts.take_invite(conn, invite, flow["email"])
+    account = accounts.create(conn, email=flow["email"], username=username, password=None,
+                              display_name=flow.get("name", ""), verified=True, **taken)
     link(conn, account["id"], Identity(flow["provider"], flow["subject"], flow["email"], True))
     return account

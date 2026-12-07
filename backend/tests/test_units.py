@@ -1,11 +1,13 @@
 """Pure-function units: DOI candidate extraction, BibTeX building, FTS query
-quoting, image validation, PDF annotation extraction."""
+quoting, image validation, PDF annotation extraction, stored times, the
+workspace directories."""
 
 import io
 
-from gamma.routers.metadata import _find_doi_candidates, _build_bibtex
+from gamma.bibtex import build_entry
+from gamma.routers.metadata import _find_doi_candidates
 from gamma.block_index import fts_query
-from gamma.routers.ai import _parse_images
+from gamma.ai_pictures import data_url_picture, sniff
 
 
 def test_doi_candidates_handle_glued_suffix():
@@ -23,7 +25,7 @@ def test_doi_candidates_keep_uppercase_suffixes():
 
 
 def test_build_bibtex_arxiv():
-    bib = _build_bibtex({
+    bib = build_entry({
         "title": "A Paper", "authors": ["Ada Lovelace", "Alan Turing"],
         "year": "2019", "venue": "", "arxiv_id": "1810.11086", "doi": "",
     })
@@ -57,19 +59,39 @@ def test_fuzzy_pattern_separator_tolerance():
     assert fuzzy_pattern("Qubit").search("QUBIT")                       # case-insensitive default
     assert not fuzzy_pattern("qubit", case=True).search("QUBIT")
     assert not fuzzy_pattern("fine", whole=True).search("refined")
-    assert fuzzy_pattern("(", regex=True) is None                       # invalid regex reported
+    assert fuzzy_pattern("(").search("a (b)")                           # the query is text, never a pattern
     assert fuzzy_pattern("   ") is None
 
 
-def test_parse_images_validates():
-    good = "data:image/png;base64,iVBORw0KGgo="
-    bad = ["data:text/html;base64,PGI+", "not a data url", good]
-    parsed = _parse_images(bad)
-    assert parsed == [("image/png", "iVBORw0KGgo=")]
+def test_data_url_pictures_are_validated_and_normalized():
+    """An older client's pasted figure (a data URL) is read, sized and
+    labelled; anything that is not a picture is dropped."""
+    import base64
+    from PIL import Image
+
+    out = io.BytesIO()
+    Image.new("RGB", (2000, 1000), "white").save(out, "PNG")
+    good = "data:image/png;base64," + base64.b64encode(out.getvalue()).decode()
+    assert data_url_picture("data:text/html;base64,PGI+") is None
+    assert data_url_picture("not a data url") is None
+    assert data_url_picture("data:image/png;base64,iVBORw0KGgo=") is None  # a header alone is no picture
+    shown = data_url_picture(good)
+    assert shown["group"] == "user" and (shown["width"], shown["height"]) == (1568, 784)
+    assert shown["part"][0] == "image/jpeg" and shown["label"] == "Pasted image, 1568×784 px"
+
+
+def test_picture_headers_are_read_without_pillow():
+    png = bytes.fromhex("89504e470d0a1a0a0000000d49484452") + (300).to_bytes(4, "big") + (200).to_bytes(4, "big")
+    assert sniff(png) == "image/png"
+    gif = b"GIF89a" + (64).to_bytes(2, "little") + (48).to_bytes(2, "little")
+    assert sniff(gif) == "image/gif"
+    jpeg = bytes.fromhex("ffd8ffe00002") + bytes.fromhex("ffc0001108") + (480).to_bytes(2, "big") + (640).to_bytes(2, "big")
+    assert sniff(jpeg) == "image/jpeg"
+    assert sniff(b"%PDF") == ""
 
 
 def test_parse_files_validates():
-    from gamma.routers.ai import _parse_files
+    from gamma.ai_context import parse_files as _parse_files
     good = {"name": "paper.pdf", "data": "data:application/pdf;base64,JVBERi0="}
     junk = [
         {"name": "x.png", "data": "data:image/png;base64,iVBORw0KGgo="},  # wrong type
@@ -81,8 +103,8 @@ def test_parse_files_validates():
 
 
 def test_extract_pdf_annotations_resolves_indirects():
-    from PyPDF2 import PdfWriter, PdfReader
-    from PyPDF2.generic import (ArrayObject, DictionaryObject, FloatObject,
+    from pypdf import PdfWriter, PdfReader
+    from pypdf.generic import (ArrayObject, DictionaryObject, FloatObject,
                                 NameObject, TextStringObject)
     from gamma.routers.imports import _extract_pdf_annotations
 
@@ -105,10 +127,12 @@ def test_extract_pdf_annotations_resolves_indirects():
     assert len(found) == 1
     a = found[0]
     assert a["content"] == "a note"
-    assert a["page"] == 1
+    pos = a["position"]
+    assert (pos["pageNumber"], pos["width"], pos["height"]) == (1, 612, 792)  # the page box, once
     # y flipped to top-left origin: 792 - 720 = 72
-    assert abs(a["position"]["boundingRect"]["y1"] - 72.0) < 0.01
-    assert a["color"].startswith("rgba(255, 229,")
+    assert abs(pos["boundingRect"]["y1"] - 72.0) < 0.01 and list(pos["boundingRect"]) == ["x1", "y1", "x2", "y2"]
+    # #rrggbbaa, the stored form; 0.3 × 255 = 76.5 and 0.9 × 255 = 229.5 rounded
+    assert a["color"] == "#ffe64c73"
 
 
 # --- selection-centered chat context (gamma/ai_context.py) -------------------
@@ -241,19 +265,16 @@ def test_text_unreliable_flags_formulas_not_prose():
     assert text_unreliable("   ")
 
 
-def test_request_selections_reads_both_shapes():
+def test_request_selections_keep_usable_passages_and_positions():
     from types import SimpleNamespace
     from gamma.ai_context import request_selections
 
-    old = SimpleNamespace(selection="first passage\n\n---\n\nsecond passage", selections=[])
-    assert [p["text"] for p in request_selections(old)] == ["first passage", "second passage"]
-    assert all(p["page"] == 0 and p["box"] is None for p in request_selections(old))
-    new = SimpleNamespace(selection="ignored", selections=[
+    payload = SimpleNamespace(selections=[
         {"text": " a passage ", "page": 3, "box": [0.1, 0.2, 0.9, 0.3]},
         {"text": "bad box", "page": 2, "box": [0.5, 0.5, 0.4, 0.6]},
         {"text": "no page", "page": "7", "box": [0.1, 0.1, 0.2, 0.2]},
         {"text": ""}, "not a dict"])
-    assert request_selections(new) == [
+    assert request_selections(payload) == [
         {"text": "a passage", "page": 3, "box": (0.1, 0.2, 0.9, 0.3)},
         {"text": "bad box", "page": 2, "box": None},
         {"text": "no page", "page": 0, "box": None}]
@@ -263,7 +284,7 @@ def test_final_prompt_labels_passages():
     from types import SimpleNamespace
     from gamma.ai_context import final_prompt
 
-    payload = SimpleNamespace(prompt="explain", selection="", note_passages=[],
+    payload = SimpleNamespace(prompt="explain", note_selections=[],
                               selections=[{"text": "H = ∑ ω", "page": 4, "box": [0, 0, 1, 1]}])
     assert "Selected passage (PDF page 4):" in final_prompt(payload)
     text = final_prompt(payload, [{"page": 4, "section": "Methods › Noise", "found": False, "crop": True}])
@@ -290,9 +311,34 @@ def test_selection_crops_render_unreliable_regions(monkeypatch):
     ]
     located = [{"page": p["page"], "section": "", "found": i != 2, "crop": False}
                for i, p in enumerate(passages)]
-    images = ai_context.selection_crops("u", "d" * 24, passages, located)
-    assert images == [("image/png", "aW1n"), ("image/png", "aW1n")]
+    images = ai_context.selection_crops("u", "d" * 24, passages, located, "A Paper")
+    assert [i["part"] for i in images] == [("image/png", "aW1n"), ("image/png", "aW1n")]
+    assert images[0]["group"] == "selection"
+    assert images[0]["label"] == ("Selected passage 2 of 4 on PDF page 3 of “A Paper” "
+                                  "(its text reads as a formula or table), 10×10 px")
+    assert "was not found" in images[1]["label"]
     assert [w["crop"] for w in located] == [False, True, True, False]
+    # The rendered box is saved with the entry (the chat shows it again).
+    assert [w.get("box") for w in located] == [None, list(rendered[0][1]), list(rendered[1][1]), None]
     # A tiny box (one symbol) is grown to a readable strip of its line.
     page_no, (x0, y0, x1, y1) = rendered[0]
     assert page_no == 3 and x1 - x0 >= 0.3 and y1 - y0 >= 0.05
+
+
+def test_stored_times_read_back_and_unreadable_ones_are_none():
+    from datetime import datetime, timezone
+
+    from gamma.db import format_stamp, page_now, parse_stamp
+    now = page_now()
+    assert format_stamp(parse_stamp(now)) == now
+    assert parse_stamp("2026-01-02T03:04:05.000006Z") == datetime(2026, 1, 2, 3, 4, 5, 6, tzinfo=timezone.utc)
+    assert [parse_stamp(bad) for bad in ("", "garbage", None, 12)] == [None] * 4
+
+
+def test_workspace_ids_are_the_directories_an_id_can_name(data_dir):
+    from gamma.db import workspace_ids
+    assert workspace_ids() == []
+    for name in ("wsB", "wsA", "not a workspace", ".partial"):
+        (data_dir / "workspaces" / name).mkdir(parents=True)
+    (data_dir / "workspaces" / "wsFile").write_text("a file, not a workspace")
+    assert workspace_ids() == ["wsA", "wsB"]

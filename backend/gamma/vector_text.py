@@ -1,14 +1,17 @@
 """Math and CJK → glyph placements plus leftover vector shapes.
 
-Two things the note boxes can't draw with the base-14 fonts:
+Two things the PDF writers can't draw with the base-14 fonts:
 
 * **Math.** Approximating it as unicode (``note_markup.latex_spans``) is fine
   for ``\\phi_j`` and hopeless for a fraction of two sums — which is exactly
   what a derivation note looks like. ``math()`` lays it out with ziamath.
 * **CJK.** The non-embedded STSong-Light CID font only renders where the viewer
-  can substitute an Asian font. pdf.js — what Gamma's own viewer uses — can't,
-  and paints the two-byte codes as latin gibberish. ``glyphs()`` uses the
-  outlines of an installed font instead, so they look the same in every viewer.
+  can substitute an Asian font, and only reads where the viewer has the
+  ``UniGB-UCS2-H`` CMap. pdf.js — what Gamma's own viewer uses — loads CMaps
+  only from a ``cMapUrl`` the viewer does not pass, so there the font fails to
+  load and its characters are neither drawn nor extracted; MuPDF and pdfium
+  read them through the font's ToUnicode map. ``glyphs()`` uses the outlines
+  of an installed font instead, so they look the same in every viewer.
 
 Both produce a :class:`Drawing`: the *glyph placements* (which glyph, standing
 for which character, where, at what size) and, separately, content-stream path
@@ -23,13 +26,13 @@ tree gives every glyph's identity and baseline position, which a flattened
 ``<path>`` no longer has. The non-glyph leaves (bars, boxes, strikes) draw
 themselves into a scratch SVG element exactly as ziamath would, and that is
 converted to path ops. SVG's y axis points down — the same direction as
-``pdf_notes``' display frame — so positions drop straight in with only a
+``pdf_typeset``'s y-down frame — so positions drop straight in with only a
 translate. The drawing's top-left is (0, 0); ``ascent`` is where its baseline
 sits below that, which is what inline placement needs to line up with the
 surrounding text.
 
-Everything is best-effort: unparsable LaTeX, a missing ziamath, or no CJK font
-on the box returns None and the caller falls back to what it can draw.
+Everything is best-effort: LaTeX ziamath cannot lay out, or no CJK font on the
+box, returns None and the caller falls back to what it can draw.
 """
 
 import re
@@ -147,10 +150,10 @@ def _paint(el):
                    else b"S" if stroke else b"n")
 
 
-def header(drawing: Drawing) -> bytes:
+def header(drawing: Drawing, color=TEXT_COLOR) -> bytes:
     """Colour + the translate that puts the drawing's top-left at (0, 0)."""
-    return b"\n".join([b"%s %s %s rg" % tuple(_fmt(c) for c in TEXT_COLOR),
-                       b"%s %s %s RG" % tuple(_fmt(c) for c in TEXT_COLOR),
+    return b"\n".join([b"%s %s %s rg" % tuple(_fmt(c) for c in color),
+                       b"%s %s %s RG" % tuple(_fmt(c) for c in color),
                        b"1 0 0 1 %s %s cm" % (_fmt(-drawing.vx), _fmt(-drawing.vy))])
 
 
@@ -239,9 +242,7 @@ def math(tex: str, size: float = 8.0):
     """
     try:
         import ziamath
-    except ImportError:
-        return None
-    try:
+
         m = ziamath.Math.fromlatex(tex, size=size)
         bbox, margin = m.node.bbox, m.margin
         vx, vy = bbox.xmin - margin, -bbox.ymax - margin
@@ -263,9 +264,6 @@ def math(tex: str, size: float = 8.0):
 # system CJK fonts (msyh.ttc, simsun.ttc, NotoSansCJK.ttc). The Docker image
 # installs fonts-droid-fallback for the first entry.
 _CJK_FONTS = (
-    # Optional signed app-bundle resource for the embedded iOS backend. Desktop
-    # installations keep the existing system-font search unchanged.
-    str(Path(__file__).parent / "resources" / "fonts" / "DroidSansFallbackFull.ttf"),
     "/usr/share/fonts/truetype/droid/DroidSansFallbackFull.ttf",
     "/usr/share/fonts/truetype/droid/DroidSansFallback.ttf",
     "/usr/share/fonts/truetype/arphic/uming.ttf",
@@ -280,10 +278,8 @@ _CJK_FONTS = (
 @lru_cache(maxsize=1)
 def cjk_font():
     """The first usable CJK outline font on this box, or None."""
-    try:
-        import ziafont
-    except ImportError:
-        return None
+    import ziafont
+
     for path in _CJK_FONTS:
         if not Path(path).is_file():
             continue

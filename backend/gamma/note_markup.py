@@ -1,43 +1,162 @@
-"""Note source (markdown + LaTeX) → drawable items for the on-page note boxes.
+"""Spans the PDF writers draw, and LaTeX approximated as them.
 
-Notes are markdown with ``$…$`` / ``$$…$$`` math (the editor renders them with
-KaTeX) and ``![](/api/uploads/…)`` image refs. Drawing the raw source into the
-PDF box would show ``$\\frac{1}{2}$`` and a naked URL, so this module turns a
-note into the small item list ``pdf_notes`` lays out:
+A span here is ``(TEXT, string, level)`` — level 0, +1 superscript, -1
+subscript — or ``(MATH, latex, 0)`` for inline math, which ``vector_text``
+typesets; ``pdf_typeset`` adds a style to each. The notes are parsed from
+their Markdown by ``pdf_document.chunks``.
 
-    {"kind": "text",  "spans": [(kind, payload, level), …]}
-    {"kind": "image", "src": "/api/uploads/ab12.png", "alt": "…"}
-    {"kind": "math",  "tex": "…"}          one display ($$…$$) expression
-
-A span is ``(TEXT, string, level)`` — level 0, +1 superscript, -1 subscript —
-or ``(MATH, latex, 0)`` for inline math, which ``vector_text`` typesets as
-vector paths.
-
-``latex_spans`` here is the *fallback* for when that renderer is unavailable or
+``latex_spans`` is the *fallback* for when that renderer is unavailable or
 chokes on an expression: commands become their unicode symbol (drawn with the
 base-14 Symbol font, which every viewer has), ``^``/``_`` become genuinely
 raised/lowered runs, and structures collapse to inline forms
 (``\\frac{a}{b}`` → ``a/b``, ``\\sqrt x`` → ``√x``). Unknown commands fall back
 to their own name, which is what you want for ``\\sin``, ``\\log``, ``\\max``.
+It also keeps the inline grammar (``INLINE_RE``) that both ``pdf_document``
+and the Zotero notes (``zotero_notes``) read a block's text with, the
+``[[ref]]`` syntax (``BLOCK_REF_RE``) and the image-size syntax every backend
+reader shares.
 """
 
 import re
 
+from .paste_math import map_prose
+
 SUP, SUB = 1, -1
 # A span is (kind, payload, level): TEXT carries a string, MATH the LaTeX source
-# of an inline expression that pdf_notes typesets as vector paths.
+# of an inline expression that vector_text typesets.
 TEXT, MATH = "t", "m"
 
-# Image sizes are stored in the Obsidian dialect ``![alt|N](url)``. The legacy
-# Logseq ``![alt](url){:width N}`` suffix is normalized away by the one-time
-# normalization pass (gamma/normalize.py) and on export; this is the ONE place that
-# knows the old syntax.
-LEGACY_WIDTH_RE = re.compile(r"(!\[[^\]]*)(\]\([^)]+\))\{:width\s+(\d+)\}")
+# One pass over a paragraph of markdown. Order matters: ** before *, ![[ before [[,
+# \( math before a backslash escape (CommonMark's: a backslash before ASCII
+# punctuation is that character, so "\*" or "\$" reads as typed, as on
+# screen). A closing mark never follows a backslash, which escapes it. The
+# marks and a link's label may cross the paragraph's line breaks, as on
+# screen ("**a⏎b**" is bold on both lines); ==mark== and the rest stay
+# within a line, and every line break stays in the text. LITERAL_SPANS are
+# its first alternatives, the spans read as written (code, math, an escape):
+# nothing inside one is markup, which a reader that takes images out first
+# (zotero_notes) has to know too.
+#
+# A link's target, an image's source and a bare web address hold a "(" only
+# as one of a balanced pair (one level deep), as on screen: an Elsevier DOI
+# "…/S0140-6736(20)30183-5" or "…/Foo_(bar)" reads whole, and "(see
+# https://x.org)" leaves its ")" out. A title follows the target after a
+# space, so a target never stops short at a "(" and LINK_PARTS, which reads
+# the target alone, takes the one the link was read with.
+LINK_TARGET = r"(?:[^()\s]|\([^()\s]*\))+"
+BARE_URL = r"https?://(?:[^\s<>()\[\]]|\([^\s<>()\[\]]*\))+"
+LITERAL_SPANS = (
+    r"(?P<code>``[^`\n]+``|`[^`\n]+`)"
+    r"|(?P<dmath>\$\$[^\n]+?\$\$)"
+    r"|(?P<math>\$[^$\n]+?\$|\\\([^\n]+?\\\))"
+    r"|(?P<esc>\\[!-/:-@\[-`{-~])"
+)
+INLINE_RE = re.compile(
+    LITERAL_SPANS
+    + r"|(?P<underline><u>(?s:.+?)</u>)"
+    r'|(?P<color><span style="[^"<>]*">(?s:.*?)</span>)'
+    r"|(?P<bold>\*\*(?=\S)(?s:.+?)(?<=[^\s\\])\*\*|__(?=\S)(?s:.+?)(?<=[^\s\\])__)"
+    r"|(?P<italic>\*(?=\S)[^*]+?(?<=[^\s\\])\*|(?<![\w_])_(?=\S)[^_]+?(?<=[^\s\\])_(?![\w_]))"
+    r"|(?P<strike>~~(?=\S)(?s:.+?)(?<=[^\s\\])~~)"
+    r"|(?P<mark>==(?=\S).+?(?<=[^\s\\])==)"
+    r"|(?P<embed>!\[\[[^\]\n]+\]\])"
+    r"|(?P<ref>\[\[[^\]\n]+\]\])"
+    r"|(?P<link>\[[^\]]*\]\([ \t]*" + LINK_TARGET + r"(?:[ \t][^)\n]*)?\))"
+    r"|(?P<url>" + BARE_URL + ")"
+)
+LINK_PARTS = re.compile(r"\[([^\]]*)\]\(\s*(" + LINK_TARGET + ")")
+
+# A link to a page or a note as the editor writes it: ``[[id]]``, or
+# ``[[id|words]]`` showing those words in place of what it names (``\|`` too,
+# the pipe a table's cell escapes, as Obsidian writes it); ``![[id]]`` embeds
+# the note, and an embed's words are none. Groups: the "!", the id, the
+# words. The editor's twin is editor/refLabels.js REF_RE.
+BLOCK_REF_RE = re.compile(r"(!?)\[\[([A-Za-z0-9_-]+)(?:\\?\|([^\[\]\n]*))?\]\]")
+
+
+def ref_alias(m) -> str | None:
+    """The words a ``BLOCK_REF_RE`` match shows in place of what it names,
+    or None: its target's own (no words, blank ones, or an embed)."""
+    return None if m[1] else (m[3] or "").strip() or None
+
+
+def table_pipe(text: str, at: int) -> str:
+    """The pipe a link's words take at ``at`` in ``text``: ``\\|`` on a
+    table's row, whose cells a bare one would split, else ``|``."""
+    return "\\|" if text[text.rfind("\n", 0, at) + 1:at].lstrip(" \t").startswith("|") else "|"
+
+
+def ref_token(block_id: str, alias: str | None = None, bang: str = "", pipe: str = "|") -> str:
+    """``[[id]]``, ``![[id]]`` or ``[[id|words]]`` (``pipe`` ``\\|`` in a
+    table's row), as ``BLOCK_REF_RE`` reads it back: the words on one line,
+    without the brackets that would end the link; an embed takes none."""
+    words = " ".join(re.sub(r"[\[\]]", "", alias or "").split())
+    return f"{bang}[[{block_id}{pipe + words if words and not bang else ''}]]"
+
+
+def link_target(url: str) -> str:
+    """``url`` as a markdown link's target: no space or parenthesis bare."""
+    return url.replace(" ", "%20").replace("(", "%28").replace(")", "%29")
+
+
+def markdown_link(text: str, url: str) -> str:
+    """``[text](url)``, the shape a file chip and a link block hold: no
+    brackets in the text (the frontend's file-chip markdown drops them too)."""
+    text = re.sub(r"[\[\]]", "", text or "").strip() or url
+    return f"[{text}]({link_target(url)})"
+
+
+def ref_parts(token: str) -> tuple[str, str | None]:
+    """An ``INLINE_RE`` ``ref`` or ``embed`` token — an id, or a title typed
+    by hand that no page answered — as its target and the words it shows in
+    place of the target's (``ref_alias``'s rule)."""
+    embed = token.startswith("!")
+    target, pipe, alias = token[3 if embed else 2:-2].partition("|")
+    if pipe and target.endswith("\\"):
+        target = target[:-1]
+    return target.strip(), None if embed else alias.strip() or None
+
+# Image sizes. Gamma keeps an image's display width at the end of its alt,
+# as Obsidian does and the editor writes it: ``![alt|300](url)``
+# (``|300x200``: the height is ignored; ``\|300`` on a table's row, whose
+# cells a bare pipe would split: ``table_pipe``), ALT_SIZE_RE. Logseq writes it after
+# the image, ``![alt](url){:width 300}`` (WIDTH_SUFFIX). The Markdown and
+# Logseq imports and the Markdown exports rewrite that to the alt's size
+# (``obsidian_image_sizes``). Stored rows keep it: a paste, the API or a
+# mirror peer store text as sent, an earlier release's imports stored it
+# as written, and a restore rewrites it only on a copy stamped below
+# ``migrations.WS_VERSION_BASE`` (a backup from before the stamps, or a
+# scoped Gamma export; gamma/normalize.py), leaving a newer copy's rows
+# as they were. So every reader of an image takes both, through
+# ``alt_and_width``. The editor's twin is mdMarks.js scanImageSyntax.
+ALT_SIZE_RE = re.compile(r"(.*?)\\?\|(\d+)(?:x\d+)?", re.S)
+WIDTH_SUFFIX = r"\{:width\s+(?P<lw>\d+)\}"
+_SIZED_AFTER_RE = re.compile(
+    r"!\[(?P<alt>[^\]\n]*)\]\((?P<src>[ \t]*" + LINK_TARGET + r"(?:[ \t][^)\n]*)?)\)" + WIDTH_SUFFIX)
+
+
+def alt_and_width(alt, width=None):
+    """An image's alt and display width (a string of digits, or None): the
+    size closing the alt taken off it, and a Logseq ``width`` read after
+    the image winning over it, as on screen."""
+    size = ALT_SIZE_RE.fullmatch(alt or "")
+    if size:
+        return size.group(1), width or size.group(2)
+    return alt, width
 
 
 def obsidian_image_sizes(md: str) -> str:
-    """``![a](u){:width N}`` → ``![a|N](u)`` (text without the suffix is returned unchanged)."""
-    return LEGACY_WIDTH_RE.sub(lambda m: f"{m.group(1)}|{m.group(3)}{m.group(2)}", md or "")
+    """``![a](u){:width N}`` → ``![a|N](u)``, outside code fences and code
+    spans; text without the suffix is returned unchanged."""
+    md = md or ""
+    if "{:width" not in md:
+        return md
+
+    def one(m):
+        alt, width = alt_and_width(m.group("alt"), m.group("lw"))
+        return f"![{alt}{table_pipe(m.string, m.start())}{width}]({m.group('src')})"
+    return map_prose(md, lambda prose: _SIZED_AFTER_RE.sub(one, prose))
+
 
 # LaTeX command → unicode. Every value here is either WinAnsi- or Symbol-font
 # encodable (see pdf_typeset.font_of), so it can actually be drawn.
@@ -82,21 +201,6 @@ _TRANSPARENT = {"text", "textrm", "textbf", "textit", "mathrm", "mathbf",
                 "mathit", "mathsf", "mathtt", "mathcal", "mathbb", "mathfrak",
                 "boldsymbol", "operatorname", "mbox", "hbox", "bm", "pmb",
                 "overline", "underline", "tilde", "hat", "bar", "vec", "dot"}
-
-# The optional size — Obsidian's ``![alt|300](url)`` pipe or the legacy
-# Logseq ``{:width N}`` suffix — is consumed so it never leaks into the note
-# text (boxes size images to fit themselves; the hint is display-only).
-_IMG_RE = re.compile(r"!\[([^\]]*)\]\(\s*([^)\s]+)[^)]*\)(?:\{:width\s+\d+\})?")
-_ALT_WIDTH_RE = re.compile(r"\|\d+(?:x\d+)?$")
-_LINK_RE = re.compile(r"\[([^\]]*)\]\(\s*([^)\s]+)[^)]*\)")
-_MATH_RE = re.compile(
-    r"\$\$(.+?)\$\$"          # display $$ … $$
-    r"|\\\[(.+?)\\\]"         # display \[ … \]
-    r"|\$([^$\n]+?)\$"        # inline $ … $
-    r"|\\\((.+?)\\\)",        # inline \( … \)
-    re.S,
-)
-
 
 def _read_group(tex: str, i: int):
     """The argument starting at ``i``: a {...} group, a \\command, or one char."""
@@ -208,18 +312,6 @@ def _latex_pairs(tex: str, level: int = 0):
     return _merge_pairs(out)
 
 
-def _plain(md: str) -> str:
-    """Markdown → the text a reader sees (emphasis markers, code ticks and
-    link targets stripped; images are pulled out before this runs)."""
-    md = re.sub(r"^\s{0,3}#{1,6}\s+", "", md)
-    md = re.sub(r"^\s*>\s?", "", md)
-    md = _LINK_RE.sub(r"\1", md)
-    md = re.sub(r"\*\*(.+?)\*\*|__(.+?)__", lambda m: m.group(1) or m.group(2), md)
-    md = re.sub(r"(?<![\w*])\*(?!\s)(.+?)(?<!\s)\*(?![\w*])", r"\1", md)
-    md = re.sub(r"`+([^`]*)`+", r"\1", md)
-    return md
-
-
 def _merge_pairs(pairs):
     """Collapse neighbouring (text, level) pairs that share a level."""
     out = []
@@ -240,56 +332,3 @@ def merge_spans(spans):
         elif kind == MATH or payload:
             out.append((kind, payload, level))
     return [s for s in out if s[0] == MATH or s[1]]
-
-
-def parse_note(text: str):
-    """Note source → [item]; see the module docstring for the item shapes."""
-    items, line = [], []
-
-    def flush():
-        if line:
-            spans = merge_spans(line)
-            if any(kind == MATH or payload.strip() for kind, payload, _ in spans):
-                items.append({"kind": "text", "spans": spans})
-            line.clear()
-
-    def add_spans(spans):
-        for kind, payload, level in spans:
-            if kind != TEXT:
-                line.append((kind, payload, level))
-                continue
-            for k, part in enumerate(payload.split("\n")):
-                if k:
-                    flush()
-                if part:
-                    line.append((TEXT, part, level))
-
-    def add_plain(chunk: str):
-        for k, raw in enumerate(chunk.split("\n")):
-            if k:
-                flush()
-            pos = 0
-            for m in _IMG_RE.finditer(raw):
-                add_spans([(TEXT, _plain(raw[pos:m.start()]), 0)])
-                flush()
-                items.append({"kind": "image", "src": m.group(2),
-                              "alt": _ALT_WIDTH_RE.sub("", m.group(1))})
-                pos = m.end()
-            add_spans([(TEXT, _plain(raw[pos:]), 0)])
-
-    pos = 0
-    for m in _MATH_RE.finditer(text):
-        add_plain(text[pos:m.start()])
-        display = bool(m.group(1) or m.group(2))
-        tex = (m.group(1) or m.group(2) or m.group(3) or m.group(4) or "").strip()
-        if display:
-            # Display math gets its own centred item; inline math rides along in
-            # the line and is typeset (or approximated) where it sits.
-            flush()
-            items.append({"kind": "math", "tex": tex})
-        elif tex:
-            add_spans([(MATH, tex, 0)])
-        pos = m.end()
-    add_plain(text[pos:])
-    flush()
-    return items

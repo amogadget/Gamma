@@ -6,7 +6,8 @@ under a role (owner / editor / viewer). A request picks its workspace with
 import pytest
 from fastapi.testclient import TestClient
 
-from conftest import login, make_page, make_user, workspace_of
+from conftest import account_of, guest_name, login, make_page, make_user, workspace_of
+from zotero_engine import drop_link_row, link_row
 
 
 @pytest.fixture(scope="module")
@@ -71,6 +72,26 @@ def test_requests_land_in_the_personal_workspace_by_default(ann, lab):
     assert ann.get(f"/api/blocks/{page['id']}", params={"ws": workspace_of("ws_ann")}, headers=_in(lab)).status_code == 200
 
 
+def test_the_connector_names_the_library_it_saves_into(ann, ben, cid, lab):
+    """The browser extension picks a library with the same header
+    (docs/dev/extension.md): its clip lands there and nowhere else, another
+    member's clip joins it, and a viewer is refused the save."""
+    def clip(client, text, **kw):
+        return client.post("/api/clip/note", json={"text": text, "source_url": f"https://example.org/{text}"}, **kw)
+
+    first = clip(ann, "a", headers=_in(lab))
+    assert first.status_code == 200, first.text
+    page = first.json()["page_id"]
+    assert ann.get(f"/api/blocks/{page}", headers=_in(lab)).status_code == 200
+    assert ann.get(f"/api/blocks/{page}").status_code == 404  # not in her own library
+    assert clip(ann, "b").json()["page_id"] != page           # which has its own clips page
+    assert clip(ben, "c", headers=_in(lab)).json()["page_id"] == page  # an editor joins hers
+    assert clip(cid, "d", headers=_in(lab)).status_code == 403  # a viewer is no destination
+    # The popup's pickers read whatever library the save would go to.
+    assert ann.get("/api/library/folders", headers=_in(lab)).status_code == 200
+    assert cid.get("/api/library/folders", headers=_in(lab)).status_code == 200
+
+
 def test_non_members_and_viewers(ann, ben, cid, lab):
     other = make_user("ws_dan", "danpw12345")  # not a member
     dan = login("ws_dan", "danpw12345")
@@ -91,12 +112,12 @@ def test_non_members_and_viewers(ann, ben, cid, lab):
     assert cid.post("/api/pages", json={"title": "x"}, headers=_in(lab)).status_code == 403
     assert cid.post("/api/uploads", files={"file": ("a.pdf", b"%PDF-1.4 x", "application/pdf")},
                     headers=_in(lab)).status_code == 403
-    # an editor's op carries their own name
+    # an editor's op carries their own account
     r = ben.post(f"/api/pages/{page['id']}/ops", headers=_in(lab), json={
         "client": "c", "ops": [{"op": "set", "id": page["id"], "content": "Lab page!"}]})
     assert r.status_code == 200, r.text
     log = ann.get(f"/api/pages/{page['id']}/ops", params={"since": 0}, headers=_in(lab)).json()
-    assert log["batches"][-1]["actor"] == "ws_ben"
+    assert log["batches"][-1]["actor"] == account_of("ws_ben")
 
 
 def test_owner_only_management_and_rails(ann, ben, cid, lab):
@@ -108,7 +129,8 @@ def test_owner_only_management_and_rails(ann, ben, cid, lab):
     # bad roles, unknown accounts, the guest, the last owner
     assert ann.put(f"/api/workspaces/{lab}/members/ws_cid", json={"role": "king"}).status_code == 400
     assert ann.put(f"/api/workspaces/{lab}/members/nobody-here", json={"role": "viewer"}).status_code == 400
-    assert ann.put(f"/api/workspaces/{lab}/members/guest", json={"role": "viewer"}).status_code == 400
+    from gamma import guests
+    assert ann.put(f"/api/workspaces/{lab}/members/{guests.new_guest()[1]}", json={"role": "viewer"}).status_code == 400
     assert ann.put(f"/api/workspaces/{lab}/members/ws_ann", json={"role": "editor"}).status_code == 400
     assert ann.delete(f"/api/workspaces/{lab}/members/ws_ann").status_code == 400
     # a second owner can be named, then the first may step down
@@ -129,7 +151,20 @@ def test_owner_only_management_and_rails(ann, ben, cid, lab):
     assert members == {"ws_ann": "owner", "ws_ben": "editor", "ws_cid": "viewer"}
 
 
-def test_several_personal_workspaces(ann, ben, boss):
+def test_invites_by_cloud_username_need_cloud_sign_in(ann, ben, cid, lab, monkeypatch):
+    # the whole flow is tests/test_pending_memberships.py; here the rails
+    from gamma import cloud_auth
+    monkeypatch.setattr(cloud_auth, "settings", lambda: {"enabled": False, "issuer": ""})
+    r = ann.post(f"/api/workspaces/{lab}/invites", json={"username": "someone", "role": "viewer"})
+    assert r.status_code == 400 and "not set up" in r.json()["detail"]
+    assert ben.post(f"/api/workspaces/{lab}/invites", json={"username": "someone"}).status_code == 403
+    # any member reads them (those by e-mail only the owners and admins: test_email_invites.py)
+    assert cid.get(f"/api/workspaces/{lab}/invites").json() == {"invites": [], "email_invites": []}
+    assert ann.delete(f"/api/workspaces/{lab}/invites/nobody").status_code == 404
+    assert not any(m.get("pending") for m in ann.get(f"/api/workspaces/{lab}").json()["members"])
+
+
+def test_several_personal_workspaces(ann, ben, boss, lab):
     """work / life / play: all personal, all metered against the account;
     the first is the default until another is made default; the last one
     cannot be deleted."""
@@ -167,9 +202,9 @@ def test_several_personal_workspaces(ann, ben, boss):
     assert ann.delete(f"/api/workspaces/{play['id']}").status_code == 200
     assert ann.get("/api/session").json()["default_workspace"] == home
     assert ann.delete(f"/api/workspaces/{home}").status_code == 400
-    # a shared workspace cannot be made someone's default
-    lab_ws = next(w for w in ann.get("/api/session").json()["workspaces"] if w["kind"] == "shared")
-    assert ann.put(f"/api/workspaces/{lab_ws['id']}", json={"default": True}).status_code == 400
+    # a shared workspace cannot be made someone's default (this module's own: another
+    # module's public one would answer 403, ann being no member of it)
+    assert ann.put(f"/api/workspaces/{lab}", json={"default": True}).status_code == 400
 
 
 def test_admin_converts_between_kinds(boss, ann, ben):
@@ -192,6 +227,131 @@ def test_admin_converts_between_kinds(boss, ann, ben):
     assert r.status_code == 200 and r.json()["personal_of"] == "ws_ann"
     assert ann.put(f"/api/workspaces/{home}", json={"default": True}).status_code == 200
     assert ann.delete(f"/api/workspaces/{work}").status_code == 200
+
+
+def test_a_workspace_a_zotero_link_or_a_clone_keeps_cannot_change_its_kind(client):
+    from gamma import workspaces
+    from gamma.db import connect_users_db, page_now
+    make_user("ws_zotero_kind", "pw-ws_zotero_kind")
+    owner = account_of("ws_zotero_kind")
+    ws = workspaces.create("Linked", owner)["id"]  # not the account's only personal workspace
+    try:
+        for mode in ("two-way", "off"):  # detached too: a reattach would go on with the owner's key
+            link_row(ws, owner, mode=mode)
+            with pytest.raises(ValueError, match="Zotero"):
+                workspaces.update(ws, {"kind": "shared"})
+            assert workspaces.get(ws)["kind"] == "personal"
+            drop_link_row(ws)
+        with connect_users_db() as conn:
+            conn.execute("INSERT INTO mirrors (workspace_id, remote_url, remote_ws, token, owner, mode, status, "
+                         "created_at) VALUES (?, 'http://testserver', 'r', '', ?, 'off', '{}', ?)",
+                         (ws, owner, page_now()))
+            conn.commit()
+        for page_filter in (None, '["p1"]'):  # a clone (detached too), a publication with a page
+            with connect_users_db() as conn:
+                conn.execute("UPDATE mirrors SET page_filter = ? WHERE workspace_id = ?", (page_filter, ws))
+                conn.commit()
+            with pytest.raises(ValueError, match="clone or publishes"):
+                workspaces.update(ws, {"kind": "shared"})
+        with connect_users_db() as conn:  # a publication whose last page went: its row stays, unseen
+            conn.execute("UPDATE mirrors SET page_filter = '[]' WHERE workspace_id = ?", (ws,))
+            conn.commit()
+        assert workspaces.update(ws, {"name": "Linked again"})["name"] == "Linked again"  # other edits stand
+        assert workspaces.update(ws, {"kind": "shared"})["kind"] == "shared"  # once nothing keeps it
+    finally:
+        drop_link_row(ws)
+        with connect_users_db() as conn:
+            conn.execute("DELETE FROM mirrors WHERE workspace_id = ?", (ws,))
+            conn.commit()
+        workspaces.delete(ws)
+
+
+def test_the_workspace_list_says_whether_a_zotero_link_is_detached(client):
+    from gamma import workspaces
+    from gamma.db import connect_users_db
+    make_user("ws_zotero_detached", "pw-ws_zotero_detached")
+    owner = account_of("ws_zotero_detached")
+    ws = workspaces.create("Detached", owner)["id"]
+
+    def listed():
+        w = next(w for w in workspaces.list_for_user(owner) if w["id"] == ws)
+        return w["zotero_detached"], w["zotero_of"]
+
+    try:
+        assert listed() == (False, "")
+        link_row(ws, owner)
+        with connect_users_db() as conn:
+            conn.execute("UPDATE zotero_links SET library_name = 'My Library' WHERE workspace_id = ?", (ws,))
+            conn.commit()
+        assert listed() == (False, "My Library")
+        with connect_users_db() as conn:
+            conn.execute("UPDATE zotero_links SET mode = 'off' WHERE workspace_id = ?", (ws,))
+            conn.commit()
+        assert listed() == (True, "")
+    finally:
+        drop_link_row(ws)
+        workspaces.delete(ws)
+
+
+def test_the_workspace_list_says_whether_a_clone_is_detached_wherever_the_pdf_refusal_counts_one(client):
+    """``mirror_detached``: a whole-workspace clone whose mode is off still
+    brings its pages' Zotero PDFs once reattached, so the attach refusal
+    (routers/pages._zotero_keeps) counts it, while ``mirror_of`` names live
+    clones only. In every state the row names a link (live or detached, a
+    Zotero link or a clone) exactly when the refusal counts one, so the
+    page's PDF card offers no attach the server refuses (frontend
+    syncLinks.zoteroPdfSource)."""
+    from gamma import workspaces
+    from gamma.db import connect_users_db, page_now
+    from gamma.routers import pages
+
+    make_user("ws_clone_off", "pw-ws_clone_off")
+    owner = account_of("ws_clone_off")
+    ws = workspaces.create("Clone off", owner)["id"]
+
+    def row():
+        return next(w for w in workspaces.list_for_user(owner) if w["id"] == ws)
+
+    def agrees():
+        w = row()
+        named = bool(w["zotero_of"] or w["zotero_detached"] or w["mirror_of"] or w["mirror_detached"])
+        assert named == pages._zotero_keeps(ws), w
+        return w["mirror_detached"], w["mirror_of"], w["publishing"]
+
+    def mirror(mode, page_filter):
+        with connect_users_db() as conn:
+            conn.execute("DELETE FROM mirrors WHERE workspace_id = ?", (ws,))
+            conn.execute("INSERT INTO mirrors (workspace_id, remote_url, remote_ws, remote_name, token, owner, mode, "
+                         "status, created_at, page_filter) "
+                         "VALUES (?, 'http://testserver', 'r', 'Lab', '', ?, ?, '{}', ?, ?)",
+                         (ws, owner, mode, page_now(), page_filter))
+            conn.commit()
+
+    try:
+        assert agrees() == (False, "", False)  # nothing
+        for mode in ("two-way", "off"):  # a live Zotero link, a detached one
+            link_row(ws, owner, mode=mode)
+            with connect_users_db() as conn:
+                conn.execute("UPDATE zotero_links SET library_name = 'My Library' WHERE workspace_id = ?", (ws,))
+                conn.commit()
+            assert agrees() == (False, "", False)
+            drop_link_row(ws)
+        mirror("two-way", None)  # a live clone
+        assert agrees() == (False, "Lab", False)
+        mirror("pull", None)
+        assert agrees() == (False, "Lab", False)
+        mirror("off", None)  # a detached clone
+        assert agrees() == (True, "", False)
+        mirror("two-way", '["p1"]')  # a publication brings no PDF here, live or detached
+        assert agrees() == (False, "", True)
+        mirror("off", '["p1"]')
+        assert agrees() == (False, "", False)
+    finally:
+        with connect_users_db() as conn:
+            conn.execute("DELETE FROM mirrors WHERE workspace_id = ?", (ws,))
+            conn.commit()
+        drop_link_row(ws)
+        workspaces.delete(ws)
 
 
 def test_guest_cannot_create_or_join(guest):
@@ -229,7 +389,7 @@ def test_workspace_update_is_atomic(boss, ann):
 def test_public_access_does_not_consume_workspace_creation_slots(boss, ann, monkeypatch):
     from gamma import workspaces
     public = boss.post("/api/workspaces", json={"name": "Public reading room", "kind": "shared", "access": "public"}).json()["id"]
-    monkeypatch.setattr(workspaces, "MAX_WORKSPACES_PER_USER", workspaces.membership_count("ws_ann") + 1)
+    monkeypatch.setattr(workspaces, "MAX_WORKSPACES_PER_USER", workspaces.membership_count(account_of("ws_ann")) + 1)
     created = ann.post("/api/workspaces", json={"name": "My extra library"})
     assert created.status_code == 200, created.text
     assert ann.post("/api/workspaces", json={"name": "Over the limit"}).status_code == 400
@@ -240,8 +400,8 @@ def test_public_access_does_not_consume_workspace_creation_slots(boss, ann, monk
 def test_account_preferences_do_not_require_workspace_access(ann):
     headers = _in("inaccessible-workspace")
     value = {"theme": "dark"}
-    assert ann.put("/api/prefs/appearance", headers=headers, json={"value": value}).status_code == 200
-    assert ann.get("/api/prefs/appearance", headers=headers).json()["value"] == value
+    assert ann.put("/api/prefs/profile", headers=headers, json={"value": value}).status_code == 200
+    assert ann.get("/api/prefs/profile", headers=headers).json()["value"] == value
     assert ann.get("/api/prefs/open-tabs", headers=headers).status_code == 403
     assert ann.put("/api/prefs/open-tabs", headers=headers, json={"value": []}).status_code == 403
     assert ann.get("/api/prefs/ai-settings", headers=headers).status_code == 400
@@ -302,9 +462,76 @@ def test_prefs_follow_account_and_workspace(ann, lab):
     assert ann.put("/api/prefs/open-tabs", json={"value": ["lab1"]}, headers=_in(lab)).status_code == 200
     assert ann.get("/api/prefs/open-tabs", headers=_in(mine)).json()["value"] == ["p1"]
     assert ann.get("/api/prefs/open-tabs", headers=_in(lab)).json()["value"] == ["lab1"]
-    # appearance and the AI provider choice are account-wide
-    assert ann.put("/api/prefs/appearance", json={"value": {"theme": "dark", "pdfDark": False}}, headers=_in(lab)).status_code == 200
-    assert ann.get("/api/prefs/appearance", headers=_in(mine)).json()["value"]["theme"] == "dark"
+    # the preference profile and the AI provider choice are account-wide
+    assert ann.put("/api/prefs/profile", json={"value": {"theme": "dark", "pdfDarkPage": False}}, headers=_in(lab)).status_code == 200
+    assert ann.get("/api/prefs/profile", headers=_in(mine)).json()["value"]["theme"] == "dark"
+
+
+def _prefs_in(ws):
+    """The workspace's ``workspace_prefs`` rows, as {(account id, key)}."""
+    from gamma.db import connect_pages_db
+    with connect_pages_db(ws) as conn:
+        return set(conn.execute("SELECT user_id, key FROM workspace_prefs"))
+
+
+def test_a_member_who_goes_takes_their_prefs_there(boss, ann, ben):
+    # removed by an owner or leaving: the account's tabs, recents and reading
+    # positions in that workspace go (and their copies from before step 34
+    # in users.db), and its conversations with the agent on its computer;
+    # everyone else's stay
+    from gamma.db import connect_users_db, page_now
+    room = boss.post("/api/workspaces", json={"name": "Prefs room", "kind": "shared", "owner": "ws_ann"}).json()["id"]
+    a, b = account_of("ws_ann"), account_of("ws_ben")
+    assert ann.put(f"/api/workspaces/{room}/members/ws_ben", json={"role": "editor"}).status_code == 200
+    for client in (ann, ben):
+        assert client.put("/api/prefs/open-tabs", json={"value": ["t"]}, headers=_in(room)).status_code == 200
+    assert ben.put("/api/prefs/read-pos", json={"value": {"d": 1}}, headers=_in(room)).status_code == 200
+    with connect_users_db() as conn:
+        conn.execute("INSERT INTO user_prefs VALUES (?, ?, 'recent-views', '[]', ?)", (b, room, page_now()))
+    assert _prefs_in(room) == {(a, "open-tabs"), (b, "open-tabs"), (b, "read-pos")}
+    # and their conversations with the agent on their computer (private to them)
+    from gamma.db import connect_pages_db
+    with connect_pages_db(room) as conn:
+        for chat_id, who in (("cvAnn", a), ("cvBen", b)):
+            conn.execute("INSERT INTO computer_chats (id, bucket, user_id, agent, created_at, updated_at) "
+                         "VALUES (?, 'p1', ?, 'codex', 'x', 'x')", (chat_id, who))
+
+    assert ann.delete(f"/api/workspaces/{room}/members/ws_ben").status_code == 200
+    assert _prefs_in(room) == {(a, "open-tabs")}
+    with connect_pages_db(room) as conn:
+        assert [r[0] for r in conn.execute("SELECT id FROM computer_chats")] == ["cvAnn"]
+    with connect_users_db() as conn:
+        assert not conn.execute("SELECT 1 FROM user_prefs WHERE user_id = ? AND workspace_id = ?", (b, room)).fetchone()
+    assert ann.put(f"/api/workspaces/{room}/members/ws_ben", json={"role": "viewer"}).status_code == 200
+    assert ben.get("/api/prefs/open-tabs", headers=_in(room)).json()["value"] is None
+    assert ben.put("/api/prefs/open-tabs", json={"value": ["again"]}, headers=_in(room)).status_code == 200
+    assert ben.delete(f"/api/workspaces/{room}/members/ws_ben").json()["left"] is True
+    assert _prefs_in(room) == {(a, "open-tabs")}
+    assert boss.delete(f"/api/workspaces/{room}").status_code == 200
+
+
+def test_set_member_says_whether_it_added_and_tells_the_new_member(boss, ann, ben):
+    from gamma import workspaces
+    from gamma.db import connect_users_db
+    room = boss.post("/api/workspaces", json={"name": "Invite room", "kind": "shared", "owner": "ws_ann"}).json()["id"]
+    a, b = account_of("ws_ann"), account_of("ws_ben")
+
+    def invited():
+        with connect_users_db() as conn:
+            return conn.execute("SELECT actor, snippet FROM inbox_items WHERE kind = 'invited' AND user_id = ? "
+                                "AND workspace_id = ?", (b, room)).fetchall()
+
+    assert workspaces.set_member(room, b, "viewer", by=a) is True
+    assert invited() == [(a, "Invite room")]
+    assert workspaces.set_member(room, b, "editor", by=a) is False  # a new role: no new invitation
+    assert invited() == [(a, "Invite room")]
+    # the router's PUT goes the same way; leaving takes the items along
+    assert ann.delete(f"/api/workspaces/{room}/members/ws_ben").status_code == 200
+    assert invited() == []
+    assert ann.put(f"/api/workspaces/{room}/members/ws_ben", json={"role": "viewer"}).status_code == 200
+    assert invited() == [(a, "Invite room")]
+    assert boss.delete(f"/api/workspaces/{room}").status_code == 200
+    assert invited() == []  # the workspace's items went with it
 
 
 def test_only_personal_workspaces_count_as_usage(boss, ann, ben, lab):
@@ -320,7 +547,7 @@ def test_only_personal_workspaces_count_as_usage(boss, ann, ben, lab):
                  headers=_in(lab))
     assert r.status_code == 200, r.text
     assert ann.get("/api/quota").json()["used_bytes"] == ann_before
-    assert ben.get("/api/quota").json()["used_bytes"] == ben_before == server_settings.usage_bytes("ws_ben")
+    assert ben.get("/api/quota").json()["used_bytes"] == ben_before == server_settings.usage_bytes(account_of("ws_ben"))
     assert ann.get("/api/quota", headers=_in(lab)).json()["workspace_bytes"] > 0
     # the workspace's own quota: admin-only, 0/null = unlimited, enforced on upload
     assert ann.put(f"/api/workspaces/{lab}", json={"quota_mb": 1}).status_code == 403
@@ -339,7 +566,7 @@ def test_only_personal_workspaces_count_as_usage(boss, ann, ben, lab):
 def test_accounts_directory(ann, guest):
     """The invite / owner pickers list every non-guest account."""
     names = [a["username"] for a in ann.get("/api/accounts").json()["accounts"]]
-    assert "ws_ann" in names and "ws_ben" in names and "guest" not in names
+    assert "ws_ann" in names and "ws_ben" in names and guest_name() not in names
     assert guest.get("/api/accounts").status_code == 403
 
 
@@ -367,7 +594,9 @@ def test_admin_creates_a_workspace_for_someone_and_hands_out_ownership(boss, ann
     assert ann.post("/api/workspaces", json={"name": "x", "owner": "ws_ben"}).status_code == 403
     assert ann.post("/api/workspaces", json={"name": "x", "access": "public"}).status_code == 403
     assert boss.post("/api/workspaces", json={"name": "x", "kind": "shared", "owner": "nobody"}).status_code == 400
-    assert boss.post("/api/workspaces", json={"name": "x", "kind": "shared", "owner": "guest"}).status_code == 400
+    from gamma import guests
+    assert boss.post("/api/workspaces", json={"name": "x", "kind": "shared",
+                                              "owner": guests.new_guest()[1]}).status_code == 400
     r = boss.post("/api/workspaces", json={"name": "Ann's course", "kind": "shared", "owner": "ws_ann"})
     assert r.status_code == 200, r.text
     ws = r.json()
@@ -446,11 +675,21 @@ def test_deleting_an_account_keeps_workspaces_with_other_owners(boss):
     solo = eve.post("/api/workspaces", json={"name": "Eve solo"}).json()["id"]  # a second personal one
     duo = boss.post("/api/workspaces", json={"name": "Eve+Fay", "kind": "shared", "owner": "ws_eve"}).json()["id"]
     assert eve.put(f"/api/workspaces/{duo}/members/ws_fay", json={"role": "owner"}).status_code == 200
+    # the account's prefs in the workspaces that stay: one it is a member
+    # of, and a public one it only reads
+    hall = boss.post("/api/workspaces", json={"name": "Eve's hall", "kind": "shared", "access": "public",
+                                              "public_role": "viewer"}).json()["id"]
+    for client, ws in ((eve, duo), (fay, duo), (eve, hall)):
+        assert client.put("/api/prefs/open-tabs", json={"value": ["t"]}, headers=_in(ws)).status_code == 200
+    e, f = account_of("ws_eve"), account_of("ws_fay")
+    assert _prefs_in(duo) == {(e, "open-tabs"), (f, "open-tabs")} and (e, "open-tabs") in _prefs_in(hall)
     personal = workspace_of("ws_eve")
     r = boss.delete("/api/admin/users/ws_eve")
     assert r.status_code == 200, r.text
     assert sorted(r.json()["deleted_workspaces"]) == sorted([personal, solo])
     from gamma import workspaces
-    assert workspaces.get(duo) and workspaces.role_of(duo, "ws_fay") == "owner"
+    assert workspaces.get(duo) and workspaces.role_of(duo, account_of("ws_fay")) == "owner"
     assert workspaces.get(solo) is None and workspaces.get(personal) is None
     assert fay.get("/api/blocks/root/children", headers=_in(duo)).status_code == 200
+    assert _prefs_in(duo) == {(f, "open-tabs")} and not {row for row in _prefs_in(hall) if row[0] == e}
+    assert boss.delete(f"/api/workspaces/{hall}").status_code == 200
